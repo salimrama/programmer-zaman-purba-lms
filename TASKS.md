@@ -1,0 +1,144 @@
+# TASKS.md — Peta Eksekusi Bertahap & Paralel
+
+Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan **Sub-Agent OpenCode**. Pastikan setiap item dicentang (`[x]`) setelah diuji dan lulus `npx tsc --noEmit` serta `npm run lint`.
+
+---
+
+## TAHAP 0: Fondasi Bersama (Dikerjakan Berurutan oleh 1 Agen Utama)
+> **Wajib selesai 100% sebelum memecah pekerjaan ke Sub-Agent Paralel.**
+
+### 0.1 Infrastruktur Docker & Penyimpanan Lokal
+- [ ] Buat `Dockerfile` berbasis Node 20 LTS yang menginstal paket sistem `libreoffice-impress` / `libreoffice-writer` (untuk konversi `.ppt`/`.pptx` ke `.pdf` secara *headless*) serta dukungan font standar.
+- [ ] Buat `docker-compose.yml` dengan layanan:
+  - `app` (Next.js port `3000`, *bind mount* `./storage:/app/storage`).
+  - `db` (PostgreSQL 16 dengan *bind mount* `./docker-data:/var/lib/postgresql/data` dan *healthcheck*).
+  - `mailpit` (SMTP lokal port `1025`, Web UI port `8025`).
+- [ ] Siapkan utilitas manajemen file lokal di `src/lib/storage.ts` (validasi ekstensi, ukuran maks 2 MB untuk gambar/bukti transfer, pembuatan path aman di `STORAGE_ROOT` untuk `articles/`, `avatars/`, `certificates/`, `proofs/`, `slides/`, `videos/`).
+- [ ] Buat Route Handler terproteksi `src/app/api/files/[...path]/route.ts` untuk menyajikan file dari `STORAGE_ROOT` (termasuk dukungan *HTTP Range Request `206 Partial Content`* untuk streaming video `.mp4`, serta validasi hak akses sesi/admin/enrollment).
+
+### 0.2 Database Prisma 7 & Seeding Awal
+- [ ] Implementasikan seluruh enum dan model pada `prisma/schema.prisma` sesuai `SCHEMA.md` (pertahankan `prisma7.config.ts`).
+- [ ] Konfigurasikan klien database singleton dengan adapter PostgreSQL Prisma 7 (`pg` + `@prisma/adapter-pg`) di `src/lib/db.ts`.
+- [ ] Buat utilitas generator kode urut berbasis transaksi (`INV-YYMM-XXXX`, `KLS-YYMM-XXXX`, `PKT-YYMM-XXXX`, `KPN-YYMM-XXXX`, `SIS-YYMM-XXXX`, `ADM-YYMM-XXXX`, `PZP-...`) di `src/lib/sequence.ts`.
+- [ ] Buat script `prisma/seed.ts` (jalankan via `tsx`) yang mengisi:
+  - 1 akun `SUPER_ADMIN` default dari variabel `.env` (`ADMIN_DEFAULT_*`).
+  - 1 akun `STUDENT` demo (`siswa.demo@example.com` / `SiswaDemo123!`) untuk pengujian.
+  - Rekening bank awal (`BCA` aktif, `Mandiri` nonaktif).
+  - Contoh kelas awal (`Golang untuk Pemula`, `React Fundamentals`, `Dasar JavaScript`, `HTML & CSS Fundamental`, `Database SQL`) lengkap dengan bab, 4 tipe materi contoh, serta 1 paket *bundling* (`Paket Fullstack`).
+
+### 0.3 Autentikasi, Middleware & Helper Inti
+- [ ] Konfigurasikan `better-auth` di `src/lib/auth.ts` dan `src/app/api/auth/[...all]/route.ts` lengkap dengan plugin `admin` dan `twoFactor` (TOTP).
+- [ ] Buat `src/middleware.ts` untuk:
+  - Melindungi seluruh rute `/admin/*` (kecuali `/admin/masuk`) agar hanya bisa diakses oleh `ADMIN` dan `SUPER_ADMIN` berstatus `ACTIVE`.
+  - Melindungi rute siswa (`/kelas-saya`, `/belajar`, `/checkout`, `/pesanan`, `/profil`, `/notifikasi`) dan mengarahkan sesi habis ke `/sesi-berakhir`.
+- [ ] Buat helper pencatat `AuditLog` (`src/lib/audit.ts`), helper notifikasi dalam aplikasi (`src/lib/notify.ts`), dan pengirim email Nodemailer + pencatat `EmailLog` (`src/lib/mailer.ts`).
+
+### 0.4 Design System & Komponen UI Bersama
+- [ ] Konfigurasikan font *Serif* (`Playfair Display`) dan *Sans-Serif* (`Plus Jakarta Sans`) serta token warna dan *hard offset shadow* pada `src/app/layout.tsx` dan `src/app/globals.css` sesuai `DESIGN_SYSTEM.md`.
+- [ ] Bangun komponen primitif UI di `src/components/ui/`: `Button`, `Card`, `Badge`, `Input`, `Select`, `Textarea`, `Modal` (Radix Dialog), `Accordion` (Radix Accordion), `Tabs` (Radix Tabs), `Switch` (Radix Switch), `Pagination`, `EmptyState`, dan `ToastProvider` (`sonner`).
+- [ ] Bangun komponen kerangka layout di `src/components/layout/`:
+  - `PublicNavbar.tsx` (Floating pill navbar + dropdown akun siswa).
+  - `PublicFooter.tsx` (Footer 3 kolom).
+  - `AdminSidebar.tsx` (Sidebar tetap `#182218` lengkap dengan counter badge `Forum` dan tombol `Lihat situs` / `keluar`).
+- [ ] Verifikasi Tahap 0: jalankan `npx prisma validate`, `npx tsc --noEmit`, dan `npm run lint`.
+
+---
+
+## TAHAP 1: Eksekusi Paralel (4 Sub-Agent Bekerja Bersamaan)
+> **Setiap Sub-Agent hanya boleh mengubah file di wilayahnya sesuai `AGENTS.md`.**
+
+### Track 1A — Autentikasi, Onboarding, Publik & Katalog
+*Wilayah file: `src/app/(auth)/**`, `src/app/(public)/**`, `src/app/not-found.tsx`, `src/app/error.tsx`, `src/app/offline/**`, `src/app/sesi-berakhir/**`, `src/app/api/public/**`, `src/app/api/onboarding/**`.*
+
+- [ ] **Halaman Autentikasi (`src/app/(auth)/`):**
+  - `/masuk`: Split-card 2 kolom (form login + kartu limau `01`), dukungan verifikasi kode 2FA TOTP jika aktif.
+  - `/daftar`: Split-card 2 kolom (kartu ungu `02` + form registrasi dengan validasi password $\ge 8$ karakter huruf & angka), otomatis arahkan ke `/onboarding`.
+  - `/admin/masuk`: Split-card 2 kolom (form login admin + kartu limau berikon gembok), validasi role `ADMIN` / `SUPER_ADMIN`.
+- [ ] **Onboarding 4 Langkah (`src/app/(auth)/onboarding/page.tsx` & `src/app/api/onboarding/route.ts`):**
+  - Stepper 4 langkah dengan progress bar atas dan tombol `Lewati dulu`: (1) Fokus belajar, (2) Tingkat pengalaman, (3) Minat teknologi maks 3 pilihan, (4) Target waktu belajar mingguan -> simpan ke `User.onboardingData`.
+- [ ] **Halaman Publik & Katalog (`src/app/(public)/`):**
+  - `/` (Beranda): Hero section editorial, sorotan paket unggulan, rekomendasi kelas berdasarkan `onboardingData` (atau kelas populer untuk pengunjung), dan CTA daftar.
+  - `/kelas`: Header + ilustrasi *stacked cards* `AI Agent`, pencarian real-time, filter kategori pill (`Semua`, `AI Agent`, `Arsitektur`, `Database`, `DevOps`, `Framework`, `Fundamental`, `Mobile`, `Pemrograman`, `Quality Assurance`, `Tools`), grid kartu tema (`Coral`, `Lime`, `Purple`) dengan harga coret diskon, paginasi, dan empty state `Tidak ada kelas yang cocok` + `Reset filter`.
+  - `/kelas/[slug]`: Detail kelas, daftar kurikulum BAB & Materi (buka modal/player preview untuk materi `isFreePreview = true`), info sertifikat, dan tombol `Beli kelas` atau `Lanjutkan belajar`.
+  - `/paket` & `/paket/[slug]`: Header + ilustrasi *stacked cards* `Paket Fullstack`, kartu hero `PALING LENGKAP` + badge hemat, grid kartu paket lainnya, FAQ accordion 3 item, kartu bantuan `Masih ragu? Tanya admin`, serta halaman detail paket (`Yang akan dipelajari`, `Persyaratan`, `Beli paket`).
+- [ ] **Legal, Kontak Admin & Halaman Sistem:**
+  - `/syarat`, `/privasi`, `/kebijakan-refund` (layout 2 kolom dengan navigasi daftar isi `Di halaman ini`).
+  - `/kontak` + `POST /api/public/contact` (simpan pesan ke `SupportMessage`).
+  - `src/app/not-found.tsx` (`404`), `src/app/error.tsx` (`500`), `src/app/sesi-berakhir/page.tsx`, dan `src/app/offline/page.tsx`.
+
+### Track 1B — Checkout, Pembayaran Manual & Manajemen Pesanan Siswa
+*Wilayah file: `src/app/(student)/checkout/**`, `src/app/(student)/pesanan/**`, `src/app/api/orders/**`, `src/app/api/coupons/validate/**`, `src/lib/payment/**`.*
+
+- [ ] **Arsitektur Payment Adapter (`src/lib/payment/`):**
+  - Buat antarmuka `PaymentGateway` (`adapter.ts`) dan implementasi `ManualBankTransferProvider` (`manual-bank.ts`) agar siap ditambah payment gateway otomatis di masa depan.
+- [ ] **Halaman Checkout (`src/app/(student)/checkout/page.tsx` & `POST /api/coupons/validate` & `POST /api/orders`):**
+  - Tampilkan ringkasan kelas/paket yang dibeli (cegah pembelian ganda jika siswa sudah punya `Enrollment` aktif untuk kelas tersebut).
+  - Pilihan rekening bank aktif (`BankAccount`) dengan tombol `Salin` nomor rekening.
+  - Input kode kupon (`Terapkan`) dengan validasi tanggal berlaku, kuota, minimal belanja, cakupan produk (`ALL` / `SPECIFIC_COURSES` / `SPECIFIC_PACKAGES`), dan perhitungan potongan `%` atau `Rp`.
+  - Buat `Order` (`PENDING_PAYMENT`, `expiresAt = now + 24 jam`, catat `timelineLogs` awal) dan antrekan email `order_created`.
+- [ ] **Unggah Bukti Transfer & Konfirmasi (`src/app/(student)/pesanan/[invoice]/bayar/page.tsx` & `POST /api/orders/[invoice]/proof`):**
+  - Kartu `Transfer ke` + tombol `Salin`, kartu `Nota pembayaran`, tombol `Batalkan pesanan` (`POST /api/orders/[invoice]/cancel`).
+  - Area unggah bukti transfer (`.jpg`/`.png` maks 2 MB) ke `storage/proofs/`, pratinjau gambar, tombol `Ganti foto` & `Hapus bukti`.
+  - Kirim bukti -> ubah status ke `PENDING_VERIFICATION` -> tampilkan layar konfirmasi **`Pembayaran terkirim`** dengan stepper 3 tahap.
+- [ ] **Riwayat Pesanan & Pengajuan Refund (`src/app/(student)/pesanan/page.tsx`, `[invoice]/page.tsx`, `POST /api/orders/[invoice]/refund`):**
+  - Daftar pesanan siswa dengan banner limau pengingat `Unggah bukti` dan tab filter status.
+  - Halaman detail pesanan: 3 kartu KPI, kartu `Akses kelas` (`Buka kelas ->`), unduh bukti bayar, `Riwayat status` (*timeline*), serta modal/form **`Ajukan refund`** (hanya aktif jika `status === 'APPROVED'` dan $\le 24$ jam sejak `verifiedAt`).
+
+### Track 1C — Portal Belajar Siswa, Course Player, Kuis, Sertifikat & Profil
+*Wilayah file: `src/app/(student)/kelas-saya/**`, `src/app/(student)/belajar/**`, `src/app/(student)/notifikasi/**`, `src/app/(student)/profil/**`, `src/components/player/**`, `src/components/student/**`, `src/app/api/learning/**`, `src/app/api/forum/**`, `src/app/api/profile/**`, `src/lib/pdf/**`.*
+
+- [ ] **Dashboard Kelas Saya (`src/app/(student)/kelas-saya/page.tsx`):**
+  - Kartu sorotan limau `Terakhir dipelajari` dengan progress bar, filter tab (`Semua`, `Sedang dipelajari`, `Selesai`), dan grid kartu kelas siswa.
+- [ ] **Engine Sequential Learning & Course Player (`src/app/(student)/belajar/[slug]/page.tsx` & `src/components/player/*`):**
+  - Verifikasi `Enrollment.status === 'ACTIVE'`.
+  - Terapkan penguncian berurutan (*sequential learning*): materi ke-$n$ terkunci hingga materi ke-$(n-1)$ selesai (`MaterialProgress.isCompleted = true`).
+  - **VideoPlayer:** Pemutar `@vidstack/react` untuk video lokal `.mp4` (`/api/files/videos/...`) & YouTube + tombol `Tandai selesai`.
+  - **ArticleViewer:** Renderer JSON Tiptap + gambar artikel + tag + tombol `Tandai selesai`.
+  - **SlideViewer:** Penampil PDF interaktif `react-pdf` dengan navigasi halaman (`4 / 24`) + tombol `Unduh PDF` & `Unduh PPTX`.
+  - **QuizPlayer (`src/app/api/learning/quiz/[materialId]/route.ts`):** Acak urutan soal dan urutan 4 opsi jawaban tiap kali kuis dimuat/diulang; hitung skor di server; lulus jika `scorePercent >= 80` (otomatis `isCompleted = true` + tampilkan review jawaban & **Pembahasan**); jika gagal tampilkan skor & tombol ulangi kuis acak.
+- [ ] **Diskusi Materi & Soal (`src/components/player/MaterialDiscussion.tsx` & `src/app/api/forum/*`):**
+  - Form kirim pertanyaan baru per materi, tombol `Suka` (*toggle like*), tampilan balasan berbingkai tegas dengan badge hitam `Admin`.
+- [ ] **Generator Sertifikat PDF & Halaman Kelulusan (`src/lib/pdf/certificate.ts` & `src/app/(student)/belajar/[slug]/selesai/page.tsx`):**
+  - Saat progres kelas mencapai `100%`, generate nomor urut `{certPrefix}-XXXX`, tempelkan Nama Siswa, Nama Kelas, Tanggal Terbit, dan Kode Sertifikat ke `storage/templates/certificate-base.pdf` menggunakan `pdf-lib`, simpan ke `storage/certificates/`, buat record `Certificate`, kirim notifikasi, dan antrekan email `certificate_issued`.
+  - Tampilkan halaman kelulusan (`Selamat, kelas selesai!`, kartu pratinjau sertifikat, tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan belajar, dan 2 rekomendasi kelas berikutnya).
+- [ ] **Notifikasi & Profil Siswa (`src/app/(student)/notifikasi/page.tsx`, `profil/page.tsx` & `src/app/api/profile/*`):**
+  - Daftar notifikasi + tandai sudah dibaca.
+  - Halaman Profil: unggah avatar (`storage/avatars/`), modal `Ubah data pribadi`, modal `Ubah kata sandi`, aktivasi `Verifikasi dua langkah` (TOTP QR & verifikasi kode), serta *switch* `Preferensi email`.
+
+### Track 1D — Seluruh Panel Admin & Background Cron Worker
+*Wilayah file: `src/app/admin/**`, `src/components/admin/**`, `src/app/api/admin/**`, `src/lib/cron/**`, `src/lib/slide-converter/**`.*
+
+- [ ] **Dashboard Admin (`src/app/admin/page.tsx`):**
+  - 4 KPI cards (`Total siswa`, `Pesanan baru`, `Pendapatan 30 hari`, `Antrean email`), widget `Antrean email` (Menunggu, Terkirim, Gagal + tabel log), tabel `Pesanan terbaru`, daftar `Aktivitas terbaru` (AuditLog), dan kartu hijau `Ringkasan`.
+- [ ] **Manajemen Pesanan, Verifikasi & Refund (`src/app/admin/pesanan/**` & `src/app/api/admin/orders/**`):**
+  - Sub-tab `Semua pesanan`, `Verifikasi pembayaran`, dan `Refund` (dengan counter jumlah menunggu).
+  - Halaman detail pesanan: pratinjau bukti transfer, aksi `Setujui pembayaran` (aktifkan `Enrollment`, increment `Coupon.usedCount`, email `access_granted`, tulis `AuditLog`) dan `Tolak pembayaran` (dengan alasan).
+  - Halaman detail refund: tampilkan **progres belajar siswa** dan **rekomendasi persentase otomatis** (`0%` -> `100%`, `1–20%` -> `50%`, `>20%` -> `0%`), input persentase/nominal akhir admin, serta proses status hingga `COMPLETED` (otomatis ubah `Enrollment.status = REVOKED` & `Order.status = REFUNDED`).
+- [ ] **Manajemen Kelas, BAB, Materi & Konversi Slide (`src/app/admin/kelas/**`, `src/lib/slide-converter/libreoffice.ts`):**
+  - Daftar kelas, Tambah kelas (`KLS-YYMM-XXXX`), Edit kelas, tombol `Buat/Edit sertifikat` (atur `certPrefix` & kalibrasi koordinat teks sertifikat; kunci status `Terbit` sebelum sertifikat diatur), dan zona hapus kelas.
+  - Kelola BAB (tambah, hapus, sembunyikan/tampilkan) & halaman `Tambah/Edit materi` untuk 4 tipe: `Video` (upload `.mp4` ke `storage/videos/` atau YouTube URL + toggle `Jadikan preview gratis`), `Artikel` (upload gambar `1200x630` + editor rich-text Tiptap), `Kuis` (tambah soal dinamis + 4 pilihan + kunci jawaban + pembahasan), dan `Slide` (upload `.pdf` atau `.ppt/.pptx`; konversi otomatis PPT/PPTX ke PDF via LibreOffice headless & hitung jumlah halaman).
+- [ ] **Manajemen Paket, Siswa, Admin, Kupon & Sertifikat:**
+  - `/admin/paket` (`/tambah`, `/[id]/edit`): kelola paket (`PKT-YYMM-XXXX`), pilih kelas anggota paket, penanda `Paling lengkap`, dan 3 mode harga.
+  - `/admin/siswa` (`/[id]`, `/[id]/kelas`): KPI siswa, tambah siswa manual, aktif/nonaktifkan siswa, rincian kelas & progres belajar siswa.
+  - `/admin/admin` (`/tambah`, `/[id]/edit`): khusus `SUPER_ADMIN` untuk menambah/edit/nonaktifkan/hapus admin.
+  - `/admin/kupon` (`/tambah`, `/[id]/edit`): kelola kupon (`KPN-YYMM-XXXX`), potongan `Persen`/`Nominal`, cakupan produk, masa berlaku, kuota, dan zona hapus.
+  - `/admin/sertifikat`: tabel seluruh sertifikat terbit & unduh PDF.
+- [ ] **Audit Log, Forum Q&A, Pendapatan, Rekening & Akun Admin:**
+  - `/admin/audit-log`: tabel rekaman aksi + filter + `Ekspor CSV` + info retensi 90 hari.
+  - `/admin/forum` & `/admin/forum/[courseId]`: daftar kelas dengan counter pertanyaan menunggu, rincian per bab & materi, dan form balas pertanyaan sebagai `Admin` (mengirim notifikasi ke siswa).
+  - `/admin/pendapatan`: KPI pendapatan, tabel riwayat transaksi terverifikasi, dan `Ekspor CSV`.
+  - `/admin/rekening` (`/tambah`, `/[id]/edit`): kelola rekening bank tujuan transfer dengan kartu `Pratinjau` langsung dan tabel `Riwayat rekening`.
+  - `/admin/profil` & `/admin/pengaturan`: ubah profil (dengan konfirmasi password saat ini), ganti password, dan *checkbox* notifikasi email admin.
+- [ ] **Cron Worker (`src/lib/cron/scheduler.ts`):**
+  - Jalankan via Next.js `instrumentation.ts`: (1) setiap 5 menit ubah pesanan `PENDING_PAYMENT` dengan `expiresAt < now` menjadi `EXPIRED`; (2) setiap hari pukul 02.00 hapus `AuditLog` berusia `> 90 hari`.
+
+---
+
+## TAHAP 2: Integrasi Akhir & Uji Alur Penuh (Orchestrator)
+- [ ] Jalankan pengecekan global: `npx prisma validate`, `npx tsc --noEmit`, `npm run lint`, dan `npm run build`.
+- [ ] Bangun dan jalankan seluruh layanan di Docker: `docker compose up -d --build`.
+- [ ] Jalankan `docker compose exec app npx prisma db push` dan `docker compose exec app npx tsx prisma/seed.ts`.
+- [ ] Verifikasi alur *end-to-end* menggunakan aset uji di `docs/test-assets/`:
+  1. Login `SUPER_ADMIN`, tambah rekening/kelas/materi (video, artikel, kuis, slide PPTX terkonversi PDF), dan kalibrasi sertifikat.
+  2. Daftar akun siswa baru, selesaikan onboarding 4 langkah, checkout dengan kupon, unggah bukti transfer.
+  3. Setujui pembayaran di panel admin, uji penguncian materi berurutan, gagal & lulus kuis $\ge 80\%$ dengan soal teracak, terbitkan & unduh sertifikat PDF, serta uji alur pengajuan *refund* dan pencabutan akses.

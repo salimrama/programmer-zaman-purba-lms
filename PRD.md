@@ -1,0 +1,170 @@
+# PRD.md — Programmer Zaman Purba LMS
+
+## 1. Ringkasan & Tujuan Produk
+**Programmer Zaman Purba** adalah platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan alur belajar berurutan (*sequential learning*), pembelian kelas satuan maupun paket *bundling*, verifikasi pembayaran transfer bank manual (dengan arsitektur *Payment Adapter* yang siap ditambah *payment gateway* otomatis di masa depan), kuis evaluasi acak, sertifikat kelulusan PDF otomatis, serta panel administrasi terpadu.
+
+---
+
+## 2. Peran Pengguna & Matriks Hak Akses
+1. **Pengunjung Publik (Belum Login):**
+   - Mengakses Beranda, Katalog Kelas, Detail Kelas, materi bertanda `Free Preview`, Katalog Paket, Detail Paket, halaman Legal (`Syarat`, `Privasi`, `Kebijakan refund`), dan form `Kontak admin`.
+2. **Siswa (`STUDENT`):**
+   - Registrasi & Login (mendukung 2FA TOTP), Onboarding 4 langkah, Checkout kelas/paket, unggah bukti transfer, mengajukan *refund*, belajar materi berurutan, mengerjakan kuis acak, berdiskusi di forum materi, mengunduh sertifikat PDF, serta mengelola profil & notifikasi.
+3. **Admin (`ADMIN`):**
+   - Mengelola seluruh operasional panel admin: verifikasi pembayaran pesanan, memproses pengajuan *refund*, mengelola kelas/bab/materi/kuis/sertifikat, paket *bundling*, kupon diskon, data siswa, forum tanya-jawab, serta laporan pendapatan & rekening.
+4. **Admin Utama (`SUPER_ADMIN`):**
+   - Memiliki seluruh hak akses `ADMIN` ditambah manajemen akun Admin (menambah admin baru, mengubah peran `Admin`/`Admin utama`, menonaktifkan, atau menghapus akun admin).
+   - Akun `SUPER_ADMIN` pertama otomatis dibuat saat inisialisasi database (*seeding*) menggunakan variabel `ADMIN_DEFAULT_*` di `.env`.
+
+---
+
+## 3. Spesifikasi Sisi Publik & Autentikasi
+
+### 3.1 Autentikasi, Sesi & Halaman Sistem
+- **Masuk (`/masuk`) & Daftar (`/daftar`):**
+  - Menggunakan tata letak *split-card* 2 kolom (`01` kartu limau untuk Masuk; `02` kartu ungu untuk Daftar).
+  - Validasi kata sandi wajib minimal 8 karakter dengan kombinasi huruf dan angka.
+  - Jika siswa mengaktifkan **Verifikasi dua langkah (2FA)**, sistem menampilkan langkah verifikasi kode OTP 6 digit setelah email & kata sandi valid.
+- **Onboarding 4 Langkah (`/onboarding`):**
+  - Ditampilkan otomatis setelah registrasi berhasil, dilengkapi tombol `Lewati dulu` di pojok kanan atas:
+    1. **Fokus / Tujuan Belajar:** Pilih 1 fokus (`Dasar Pemrograman`, `Backend Development`, `Frontend Development`, `Fullstack Web Development`, `DevOps & Cloud`).
+    2. **Tingkat Pengalaman:** Pilih tingkat pengalaman coding saat ini.
+    3. **Minat Teknologi:** Pilih maksimal 3 bahasa/teknologi yang diminati.
+    4. **Target Waktu Belajar:** Pilih ritme mingguan (`Santai 1–3 jam`, `Rutin 4–7 jam`, `Intensif 8+ jam`).
+  - Hasil onboarding disimpan di `User.onboardingData` untuk menampilkan rekomendasi kelas di Beranda dan halaman kelulusan.
+- **Halaman Sistem & Error:**
+  - `/not-found` (`404 Halaman tidak ditemukan` dengan tombol `Kembali ke beranda` dan `Jelajahi kelas`).
+  - `/error` (`500 Ada gangguan sistem` dengan tombol `Coba lagi` dan `Hubungi admin`).
+  - `/sesi-berakhir` (`Sesi kamu berakhir` dengan tombol `Masuk` dan `Kembali ke beranda`).
+  - Halaman fallback offline (`Koneksi terputus`).
+
+### 3.2 Katalog Kelas & Paket Bundling
+- **Beranda (`/`):** Menampilkan *hero section* editorial, sorotan kategori populer, paket unggulan, daftar kelas pilihan/rekomendasi, serta ajakan mendaftar.
+- **Semua Kelas (`/kelas`):**
+  - Input pencarian *real-time* berdasarkan judul kelas dan filter kategori berbentuk *pill* (`Semua`, `AI Agent`, `Arsitektur`, `Database`, `DevOps`, `Framework`, `Fundamental`, `Mobile`, `Pemrograman`, `Quality Assurance`, `Tools`).
+  - Grid kartu kelas berwarna tema (`Coral`, `Lime`, `Purple`) menampilkan kategori, level, judul, label `Akses selamanya · Sertifikat`, harga (menampilkan harga coret jika ada diskon), dan tombol `Lihat kelas`.
+  - Dilengkapi paginasi dan tampilan kosong (`Tidak ada kelas yang cocok`) beserta tombol `Reset filter`.
+- **Detail Kelas (`/kelas/[slug]`):**
+  - Menampilkan deskripsi lengkap, daftar kurikulum BAB & Materi (materi bertanda `Free Preview` dapat langsung diputar/dibaca oleh pengunjung), pratinjau info sertifikat, harga, dan tombol `Beli kelas` (atau `Lanjutkan belajar` jika siswa sudah memiliki akses aktif).
+- **Paket Kelas (`/paket`) & Detail Paket (`/paket/[slug]`):**
+  - Menampilkan kartu *hero* paket unggulan berlabel `PALING LENGKAP` dengan harga coret dan badge nominal hemat (contoh: `Hemat Rp150.000`), diikuti grid kartu paket lainnya dan bagian FAQ *accordion* 3 pertanyaan umum + kartu bantuan `Masih ragu? Tanya admin`.
+  - Halaman detail paket menampilkan daftar kelas yang termasuk di dalam paket (`Yang akan dipelajari`), daftar `Persyaratan`, dan tombol `Beli paket`.
+
+### 3.3 Legal & Kontak Admin
+- Halaman informasi 2 kolom (konten pasal bernomor di kiri, navigasi daftar isi `Di halaman ini` di kanan) untuk rute `/syarat`, `/privasi`, dan `/kebijakan-refund`.
+- Halaman `/kontak` berisi formulir `Kontak admin` (Nama, Email, Kategori kendala: `Pembayaran`, `Akses kelas`, `Login`, `Refund`, `Teknis`, `Lainnya`, dan Pesan) yang tersimpan ke tabel `SupportMessage`.
+
+---
+
+## 4. Alur Checkout, Pembayaran & Refund
+
+### 4.1 Checkout & Payment Adapter
+- Arsitektur pembayaran dibungkus dalam antarmuka `PaymentGateway` (`src/lib/payment/adapter.ts`) dengan implementasi aktif `ManualBankTransferProvider`, sehingga integrasi *payment gateway* otomatis (Midtrans/Xendit) dapat ditambahkan di kemudian hari tanpa mengubah struktur tabel `Order`.
+- **Halaman Checkout (`/checkout`):**
+  1. Menampilkan ringkasan produk (kelas satuan atau paket *bundling*).
+  2. Memilih salah satu rekening bank aktif (`BankAccount`) beserta tombol `Salin` nomor rekening.
+  3. Kolom kode kupon (`Terapkan`) dengan validasi server: kupon aktif, berada di rentang `validFrom`–`validUntil`, `usedCount < maxUsage`, memenuhi `minPurchase`, dan cocok dengan cakupan produk (`ALL` / `SPECIFIC_COURSES` / `SPECIFIC_PACKAGES`). Mendukung potongan `PERCENT` maupun `NOMINAL`.
+  4. Klik `Lanjutkan ke pembayaran` membuat record `Order` baru dengan `invoiceNumber` unik (`INV-YYMM-XXXX`), `status = PENDING_PAYMENT`, dan **`expiresAt = createdAt + 24 jam`**.
+
+### 4.2 Unggah Bukti Transfer & Verifikasi
+- **Selesaikan Pembayaran (`/pesanan/[invoice]/bayar`):**
+  - Menampilkan kartu `Transfer ke` (bank, nomor rekening + tombol `Salin`, atas nama), kartu `Nota pembayaran` (rincian subtotal, diskon produk, potongan kupon, total bayar), tombol `Batalkan pesanan`, dan area `Upload bukti transaksi` (format `.jpg`/`.png`, maksimal `2 MB`).
+  - Sebelum dikirim, siswa dapat melihat pratinjau gambar bukti, menekan `Ganti foto`, atau `Hapus bukti`.
+  - Setelah dikirim, status pesanan berubah menjadi `PENDING_VERIFICATION` dan tampil halaman konfirmasi **`Pembayaran terkirim`** berisi *stepper* 3 langkah (`Pembayaran dikirim` -> `Verifikasi admin` -> `Akses kelas aktif`).
+
+### 4.3 Pesanan Saya & Pengajuan Refund
+- **Pesanan Saya (`/pesanan`):**
+  - Banner hijau limau di bagian atas jika ada pesanan yang menunggu unggah bukti (`Unggah bukti`).
+  - Filter tab (`Semua`, `Menunggu verifikasi`, `Terverifikasi`, `Ditolak / Kedaluwarsa / Refund`).
+- **Detail Pesanan (`/pesanan/[invoice]`):**
+  - Menampilkan 3 kartu KPI (`Total dibayar`, `Metode`, `Status`), rincian pesanan, kartu hijau tua `Akses kelas` (`Buka kelas ->`) jika sudah `APPROVED`, pratinjau + tombol `Unduh bukti`, `Riwayat status` (*timeline*), dan kartu **`Refund`**.
+  - **Aturan Tombol `Ajukan refund`:**
+    - Hanya aktif jika `Order.status === 'APPROVED'`, waktu saat ini $\le 24$ jam sejak `Order.verifiedAt`, dan belum pernah mengajukan *refund* untuk pesanan tersebut.
+    - Siswa mengisi alasan pengajuan dan informasi rekening bank tujuan pengembalian dana -> status pesanan berubah menjadi `REFUND_REQUESTED`.
+
+---
+
+## 5. Portal Belajar Siswa & Course Player
+
+### 5.1 Kelas Saya (`/kelas-saya`)
+- Menampilkan kartu sorotan limau `Terakhir dipelajari` dengan progress bar dan tombol `Lanjutkan belajar ->`.
+- Filter tab (`Semua`, `Sedang dipelajari`, `Selesai`) di atas grid kartu kelas milik siswa.
+
+### 5.2 Course Player (`/belajar/[slug]`)
+- Memverifikasi bahwa pengguna memiliki `Enrollment` dengan `status = ACTIVE` untuk kelas tersebut (kecuali materi bertanda `isFreePreview = true`).
+- **Aturan Sequential Learning (Wajib):**
+  - Seluruh materi diurutkan berjenjang berdasarkan urutan BAB (`Chapter.order`) dan urutan Materi (`Material.order`).
+  - Materi ke-$n$ berstatus **terkunci** (ikon gembok pada sidebar `BAB & Materi`, tidak bisa dibuka) hingga materi ke-$(n-1)$ memiliki `MaterialProgress.isCompleted = true`.
+- **4 Tipe Materi:**
+  1. **Video:** Pemutar `@vidstack/react` yang mendukung streaming video lokal `.mp4` melalui `/api/files/videos/...` (dengan dukungan *HTTP Range Request `206 Partial Content`*) maupun embed YouTube, disertai tombol `Tandai selesai`.
+  2. **Artikel:** Merender konten *rich-text* JSON Tiptap dengan gambar sampul, tag kategori, blok kode sintaks, dan tombol `Tandai selesai`.
+  3. **Slide:** Penampil dokumen PDF interaktif menggunakan `react-pdf` dengan navigasi halaman (`4 / 24`), tombol `Unduh PDF`, dan tombol `Unduh PPTX` (jika admin mengunggah `.ppt`/`.pptx`, backend otomatis mengonversinya menjadi `.pdf` via LibreOffice headless).
+  4. **Kuis:**
+     - Menampilkan soal pilihan ganda satu per satu lengkap dengan progress bar soal.
+     - **Passing Grade:** Kuis dinyatakan lulus apabila **skor jawaban benar $\ge 80\%$**.
+     - Jika lulus (`>= 80%`), sistem otomatis menandai materi selesai (`isCompleted = true`) dan menampilkan mode tinjauan (*review*) berisi status benar/salah tiap soal beserta **Pembahasan** dari admin.
+     - Jika gagal (`< 80%`) atau siswa menekan tombol mengulang kuis, **urutan soal dan urutan opsi jawaban (A/B/C/D) wajib diacak ulang** oleh server.
+- **Diskusi Materi & Soal:**
+  - Tersedia di bawah setiap materi. Siswa dapat mengirim pertanyaan baru dan menekan tombol `Suka` pada pertanyaan lain. Balasan dari admin ditampilkan dalam kotak berbingkai tegas dengan badge hitam `Admin`.
+
+### 5.3 Kelulusan & Sertifikat PDF (`/belajar/[slug]/selesai`)
+- Ketika materi terakhir diselesaikan (`progressPercent === 100`), sistem dalam 1 transaksi database:
+  1. Menghasilkan kode unik `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`).
+  2. Menggunakan `pdf-lib` untuk menempelkan **Nama Siswa**, **Nama Kelas**, **Tanggal Terbit**, dan **Kode Sertifikat** ke atas template `storage/templates/certificate-base.pdf` sesuai konfigurasi koordinat kelas, lalu menyimpannya ke `storage/certificates/`.
+  3. Membuat record `Certificate`, mengirim notifikasi dalam aplikasi, dan mengantrekan email `certificate_issued`.
+- Halaman kelulusan menampilkan banner limau `Selamat, kelas selesai!`, kartu pratinjau sertifikat dengan tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan jumlah materi/bab/kuis, serta 2 kartu rekomendasi kelas berikutnya.
+
+### 5.4 Notifikasi & Profil Siswa
+- **Notifikasi (`/notifikasi`):** Menampilkan daftar pemberitahuan transaksi, aktivasi kelas, balasan admin di forum, dan terbitnya sertifikat beserta tombol tandai sudah dibaca.
+- **Profil (`/profil`):** Kartu ringkasan akun + `Ubah foto` (maks 2 MB), modal `Ubah data pribadi` (nama, WhatsApp, kota), modal `Ubah kata sandi` (dengan indikator kekuatan password), aktivasi `Verifikasi dua langkah` (QR code TOTP + kode verifikasi), serta *switch* `Preferensi email`.
+
+---
+
+## 6. Spesifikasi Panel Admin (`/admin/*`)
+Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware yang mewajibkan peran `ADMIN` atau `SUPER_ADMIN` dengan status `ACTIVE`. Setiap aksi perubahan data wajib menulis entri ke `AuditLog`.
+
+1. **Dashboard (`/admin`):**
+   - Menampilkan KPI utama (Total pendapatan, Pesanan menunggu verifikasi, Siswa aktif, Pertanyaan forum menunggu jawaban) serta daftar pesanan terbaru yang perlu segera diverifikasi.
+2. **Pesanan & Verifikasi (`/admin/pesanan` & `/admin/pesanan/[invoice]`):**
+   - Sub-tab navigasi: `Semua pesanan`, `Verifikasi pembayaran`, dan `Refund` (disertai counter jumlah permintaan menunggu).
+   - KPI cards (`Menunggu verifikasi`, `Disetujui`, `Ditolak`, `Kedaluwarsa`), pencarian invoice/email, filter status, dan filter rentang tanggal.
+   - Halaman detail pesanan: melihat bukti transfer ukuran penuh, menekan **`Setujui pembayaran`** (mengaktifkan `Enrollment` kelas/paket, menambah `usedCount` kupon, mengirim email `access_granted`) atau **`Tolak pembayaran`** (mengisi alasan penolakan).
+3. **Manajemen Refund (`/admin/pesanan?tab=refund` & detail refund):**
+   - Menampilkan **persentase progres belajar siswa** saat *refund* diajukan dan **rekomendasi persentase pengembalian dana otomatis**:
+     - Progres `0%` $\rightarrow$ Rekomendasi **`100%`**
+     - Progres `1% – 20%` $\rightarrow$ Rekomendasi **`50%`**
+     - Progres `> 20%` $\rightarrow$ Rekomendasi **`0%`**
+   - Admin dapat menerima angka rekomendasi atau memasukkan persentase/nominal akhir sesuai kebijakan, lalu memproses status (`Diproses` $\rightarrow$ `Selesai` atau `Ditolak`). Saat status menjadi `Selesai` (`REFUNDED`), sistem otomatis mencabut akses belajar siswa (`EnrollmentStatus.REVOKED`).
+4. **Manajemen Kelas & Materi (`/admin/kelas`, `/tambah`, `/[id]/edit`):**
+   - Form metadata kelas (`ID kelas` terkunci otomatis `KLS-YYMM-XXXX`, nama kelas, kategori, harga, status `Draft`/`Terbit`, deskripsi singkat).
+   - **Sertifikat Kelas:** Status `Terbit` baru bisa dipilih setelah admin menekan `Buat sertifikat` / `Edit sertifikat` untuk mengatur awalan kode sertifikat (`certPrefix`) dan mengkalibrasi koordinat teks pada template PDF.
+   - **BAB & Materi:** Tambah/hapus/urutkan BAB (dengan tombol `Sembunyikan`/`Tampilkan` isi bab), tambah/edit 4 tipe materi (`Video` lokal/YouTube + toggle `Free preview`, `Artikel` editor Tiptap + gambar sampul, `Kuis` bank soal + 4 pilihan + kunci + pembahasan, `Slide` unggah PDF/PPTX + konversi otomatis ke PDF).
+5. **Manajemen Paket (`/admin/paket`, `/tambah`, `/[id]/edit`):**
+   - Kelola paket *bundling* (`PKT-YYMM-XXXX`), pilih kelas-kelas di dalam paket, aktifkan penanda `Paling lengkap`, dan pilih 3 metode harga (`Potongan nominal`, `Diskon persen`, atau `Harga tetap`).
+6. **Manajemen Siswa (`/admin/siswa`, `/[id]`, `/[id]/kelas`):**
+   - KPI (`Total siswa`, `Siswa aktif`, `Siswa baru 7 hari`), pencarian, filter status & kelas, tambah siswa manual, aktif/nonaktifkan akun siswa, serta halaman rincian kelas dan progres belajar per siswa.
+7. **Manajemen Admin (`/admin/admin`, `/tambah`, `/[id]/edit`) — Khusus `SUPER_ADMIN`:**
+   - Menambah admin baru, mengubah data dan peran (`Admin` / `Admin utama`), opsi kirim email pemberitahuan perubahan, serta menonaktifkan atau menghapus akun admin.
+8. **Manajemen Kupon (`/admin/kupon`, `/tambah`, `/[id]/edit`):**
+   - ID kupon terkunci (`KPN-YYMM-XXXX`), kode promo, jenis potongan (`Persen` atau `Nominal`), nilai potongan, cakupan (`Semua produk`, `Kelas tertentu`, `Paket tertentu`), minimal belanja, tanggal berlaku dari–sampai, maksimal pemakaian, status `Aktif`/`Nonaktif`, dan zona berbahaya `Hapus kupon`.
+9. **Sertifikat (`/admin/sertifikat`):**
+   - Tabel daftar seluruh sertifikat yang telah terbit (`Kode sertifikat`, `Siswa`, `Kelas`, `Tanggal terbit`), pencarian, dan tombol unduh PDF.
+10. **Audit Log (`/admin/audit-log`):**
+    - Tabel rekaman aksi admin (`Waktu`, `Admin`, `Aksi`, `Target`, `Detail`), filter berdasarkan admin dan jenis aksi, tombol `Ekspor CSV`, serta catatan retensi otomatis 90 hari.
+11. **Forum Tanya-Jawab (`/admin/forum`):**
+    - Daftar pertanyaan siswa dari seluruh materi dengan badge counter di sidebar untuk pertanyaan yang belum dijawab, filter status jawaban, dan form balas langsung sebagai `Admin` (mengirim notifikasi ke siswa penanya).
+12. **Laporan Pendapatan & Rekening (`/admin/pendapatan`, `/admin/rekening`, `/tambah`):**
+    - **Pendapatan:** KPI (`Total pendapatan`, `Bulan ini`, `Menunggu verifikasi`), tabel riwayat transaksi terverifikasi, dan tombol `Ekspor CSV`.
+    - **Rekening:** Tabel rekening bank tujuan transfer (`Bank`, `Nomor rekening`, `Atas nama`, `Status`, `Edit`), form tambah/edit rekening dengan kartu `Pratinjau` langsung, kartu ringkasan total transaksi per rekening, dan tabel `Riwayat rekening`.
+13. **Profil & Pengaturan Akun Admin (`/admin/profil`, `/admin/pengaturan`):**
+    - Halaman profil admin dengan modal `Ubah profil` (memerlukan konfirmasi kata sandi saat ini untuk menyimpan perubahan) dan modal `Ganti password`.
+    - Halaman pengaturan akun untuk mengubah kata sandi dan mengatur *checkbox* notifikasi email admin (`Email pesanan baru`, `Email pembayaran masuk`, `Ringkasan harian`).
+
+---
+
+## 7. Otomasi Latar Belakang & Notifikasi Email
+- **Scheduler (`node-cron`):**
+  - Setiap 5 menit: mengecek pesanan `PENDING_PAYMENT` yang telah melewati `expiresAt` (24 jam) dan mengubah statusnya menjadi `EXPIRED`.
+  - Setiap hari pukul 02.00 WIB: menghapus data `AuditLog` yang berusia lebih dari 90 hari.
+- **Email Transaksional (`nodemailer` -> Mailpit di Docker / SMTP di produksi):**
+  - Mencatat setiap pengiriman di `EmailLog` untuk template: `order_created`, `access_granted`, `certificate_issued`, `password_reset`, serta notifikasi operasional admin.

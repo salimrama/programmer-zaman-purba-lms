@@ -1,0 +1,382 @@
+# SCHEMA.md — Database Prisma 7 & State Machine
+
+## 1. Catatan Teknis Prisma 7
+- Pertahankan file `prisma7.config.ts` yang sudah ada di root proyek; jangan mengubahnya kembali ke format Prisma 5/6.
+- Gunakan driver PostgreSQL resmi (`pg` + `@prisma/adapter-pg`) pada `src/lib/db.ts` sesuai konfigurasi Prisma 7.
+- Seluruh operasi pembuatan nomor urut (`INV-...`, `KLS-...`, `PKT-...`, `PZP-...`) dan perubahan status transaksi wajib dijalankan di dalam `prisma.$transaction(...)`.
+
+---
+
+## 2. Daftar Enums
+
+```prisma
+enum Role {
+  STUDENT
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CourseLevel {
+  PEMULA
+  MENENGAH
+  MAHIR
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum CardTheme {
+  CORAL
+  LIME
+  PURPLE
+}
+
+enum MaterialType {
+  VIDEO
+  ARTICLE
+  QUIZ
+  SLIDE
+}
+
+enum VideoSource {
+  LOCAL
+  YOUTUBE
+}
+
+enum PackagePricingMode {
+  DISCOUNT_NOMINAL
+  DISCOUNT_PERCENT
+  FIXED
+}
+
+enum CouponType {
+  PERCENT
+  NOMINAL
+}
+
+enum CouponScope {
+  ALL
+  SPECIFIC_COURSES
+  SPECIFIC_PACKAGES
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PENDING_VERIFICATION
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+  REFUND_REQUESTED
+  REFUND_PROCESSING
+  REFUNDED
+  REFUND_REJECTED
+}
+
+enum RefundStatus {
+  PENDING_REVIEW
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+---
+
+## 3. Entitas & Relasi Database
+
+### 3.1 Autentikasi & Pengguna (Terintegrasi Better-Auth)
+Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`, `twoFactor`) dan lengkapi model `User` dengan kolom berikut:
+- **`User`**:
+  - `id` (`String @id @default(cuid())`)
+  - `code` (`String @unique`) — Format: `SIS-YYMM-XXXX` (Siswa) atau `ADM-YYMM-XXXX` (Admin)
+  - `name` (`String`)
+  - `email` (`String @unique`)
+  - `emailVerified` (`Boolean @default(false)`)
+  - `image` (`String?`) — Path relatif di `storage/avatars/`
+  - `phone` (`String?`)
+  - `city` (`String?`)
+  - `role` (`Role @default(STUDENT)`)
+  - `status` (`UserStatus @default(ACTIVE)`)
+  - `twoFactorEnabled` (`Boolean @default(false)`)
+  - `onboardingData` (`Json?`) — Jawaban 4 langkah onboarding (fokus, pengalaman, minat teknologi maks 3, target waktu)
+  - `prefWeeklySummary` (`Boolean @default(true)`)
+  - `prefPromo` (`Boolean @default(false)`)
+  - `prefAdminNewOrder` (`Boolean @default(true)`)
+  - `prefAdminPaymentReceived` (`Boolean @default(true)`)
+  - `prefAdminDailySummary` (`Boolean @default(false)`)
+  - `lastActiveAt` (`DateTime?`)
+  - `createdAt` (`DateTime @default(now())`)
+  - `updatedAt` (`DateTime @updatedAt`)
+
+### 3.2 Katalog Kelas, Bab, Materi & Kuis
+- **`Course`**:
+  - `id` (`String @id @default(cuid())`)
+  - `code` (`String @unique`) — Format: `KLS-YYMM-XXXX`
+  - `slug` (`String @unique`)
+  - `title` (`String`)
+  - `category` (`String`) — `AI Agent`, `Arsitektur`, `Database`, `DevOps`, `Framework`, `Fundamental`, `Mobile`, `Pemrograman`, `Quality Assurance`, `Tools`
+  - `level` (`CourseLevel @default(PEMULA)`)
+  - `price` (`Int`) — Harga normal dalam Rupiah
+  - `discountPrice` (`Int?`) — Harga setelah diskon kelas (opsional)
+  - `status` (`PublishStatus @default(DRAFT)`) — Hanya bisa diubah ke `PUBLISHED` jika template sertifikat sudah dibuat
+  - `description` (`String @db.Text`)
+  - `cardTheme` (`CardTheme @default(CORAL)`)
+  - `hasCertificateTemplate` (`Boolean @default(false)`)
+  - `certPrefix` (`String @default("PZP-KLS")`) — Contoh: `PZP-GO-2026`
+  - `certCoordConfig` (`Json`) — Koordinat PDF `{ name: {x, y, size}, course: {x, y, size}, date: {x, y, size}, code: {x, y, size} }`
+  - `createdAt` (`DateTime @default(now())`)
+  - `updatedAt` (`DateTime @updatedAt`)
+- **`Chapter`**:
+  - `id` (`String @id @default(cuid())`)
+  - `courseId` (`String`) -> relasi `Course` (`onDelete: Cascade`)
+  - `title` (`String`)
+  - `order` (`Int`)
+- **`Material`**:
+  - `id` (`String @id @default(cuid())`)
+  - `chapterId` (`String`) -> relasi `Chapter` (`onDelete: Cascade`)
+  - `title` (`String`)
+  - `type` (`MaterialType`)
+  - `order` (`Int`)
+  - `isFreePreview` (`Boolean @default(false)`)
+  - `durationSeconds` (`Int?`) — Durasi video dalam detik atau estimasi baca artikel
+  - `videoSource` (`VideoSource?`)
+  - `videoPathOrUrl` (`String?`) — Path di `storage/videos/` atau ID/URL YouTube
+  - `articleContent` (`Json?`) — Dokumen JSON Tiptap
+  - `articleImagePath` (`String?`) — Path di `storage/articles/` (`1200x630`)
+  - `articleTags` (`Json?`) — Array string tag artikel (misal `["React", "Fundamental", "Komponen"]`)
+  - `slideOriginalPath` (`String?`) — Path file asli `.pdf` atau `.pptx` di `storage/slides/`
+  - `slidePdfPath` (`String?`) — Path file `.pdf` hasil konversi LibreOffice di `storage/slides/`
+  - `slidePageCount` (`Int?`)
+  - `slideFileSizeBytes` (`Int?`)
+- **`QuizQuestion`**:
+  - `id` (`String @id @default(cuid())`)
+  - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
+  - `questionText` (`String @db.Text`)
+  - `options` (`Json`) — Array 4 string pilihan jawaban (`[A, B, C, D]`)
+  - `correctIndex` (`Int`) — Index jawaban benar (`0` sampai `3`)
+  - `explanation` (`String? @db.Text`) — Pembahasan yang muncul setelah siswa menjawab
+  - `order` (`Int`)
+
+### 3.3 Paket Bundling
+- **`BundlePackage`**:
+  - `id` (`String @id @default(cuid())`)
+  - `code` (`String @unique`) — Format: `PKT-YYMM-XXXX`
+  - `slug` (`String @unique`)
+  - `title` (`String`)
+  - `tagline` (`String`)
+  - `description` (`String @db.Text`)
+  - `isFeatured` (`Boolean @default(false)`) — Menampilkan badge `PALING LENGKAP`
+  - `pricingMode` (`PackagePricingMode @default(DISCOUNT_NOMINAL)`)
+  - `priceValue` (`Int`) — Nilai potongan nominal, persentase diskon, atau harga langsung
+  - `finalPrice` (`Int`) — Harga akhir paket dalam Rupiah
+  - `cardTheme` (`CardTheme @default(LIME)`)
+  - `status` (`PublishStatus @default(DRAFT)`)
+  - `requirements` (`Json`) — Array string persyaratan belajar
+  - `createdAt` (`DateTime @default(now())`)
+  - `updatedAt` (`DateTime @updatedAt`)
+- **`PackageCourse`**:
+  - `packageId` (`String`) -> relasi `BundlePackage` (`onDelete: Cascade`)
+  - `courseId` (`String`) -> relasi `Course` (`onDelete: Cascade`)
+  - `order` (`Int`)
+  - `@@id([packageId, courseId])`
+
+### 3.4 Rekening, Kupon, Pesanan & Refund
+- **`BankAccount`**:
+  - `id` (`String @id @default(cuid())`)
+  - `bankName` (`String`) — Contoh: `BCA`, `BRI`, `BNI`, `Mandiri`
+  - `accountNumber` (`String`)
+  - `accountHolder` (`String`)
+  - `isActive` (`Boolean @default(true)`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`Coupon`**:
+  - `id` (`String @id @default(cuid())`)
+  - `code` (`String @unique`) — Format: `KPN-YYMM-XXXX`
+  - `promoCode` (`String @unique`) — Kode promo huruf kapital, misal `AURORA25` / `HEMAT50`
+  - `type` (`CouponType`)
+  - `value` (`Int`)
+  - `scope` (`CouponScope @default(ALL)`)
+  - `targetIds` (`Json`) — Array ID kelas atau paket jika scope spesifik
+  - `minPurchase` (`Int @default(0)`)
+  - `validFrom` (`DateTime`)
+  - `validUntil` (`DateTime`)
+  - `maxUsage` (`Int`)
+  - `usedCount` (`Int @default(0)`)
+  - `isActive` (`Boolean @default(true)`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`Order`**:
+  - `id` (`String @id @default(cuid())`)
+  - `invoiceNumber` (`String @unique`) — Format: `INV-YYMM-XXXX`
+  - `userId` (`String`) -> relasi `User`
+  - `courseId` (`String?`) -> relasi `Course`
+  - `packageId` (`String?`) -> relasi `BundlePackage`
+  - `bankAccountId` (`String`) -> relasi `BankAccount`
+  - `couponId` (`String?`) -> relasi `Coupon`
+  - `subtotal` (`Int`)
+  - `productDiscount` (`Int @default(0)`)
+  - `couponDiscount` (`Int @default(0)`)
+  - `totalAmount` (`Int`)
+  - `status` (`OrderStatus @default(PENDING_PAYMENT)`)
+  - `paymentProofPath` (`String?`) — Path di `storage/proofs/`
+  - `paymentProofName` (`String?`)
+  - `paymentProofSize` (`Int?`)
+  - `transferredAt` (`DateTime?`)
+  - `rejectionReason` (`String?`)
+  - `expiresAt` (`DateTime`) — Otomatis `createdAt + 24 jam`
+  - `verifiedAt` (`DateTime?`)
+  - `verifiedById` (`String?`)
+  - `timelineLogs` (`Json`) — Array `{ event: string, timestamp: string, note?: string }`
+  - `createdAt` (`DateTime @default(now())`)
+  - `updatedAt` (`DateTime @updatedAt`)
+- **`RefundRequest`**:
+  - `id` (`String @id @default(cuid())`)
+  - `orderId` (`String @unique`) -> relasi `Order`
+  - `reason` (`String @db.Text`)
+  - `studentBankInfo` (`String`) — Bank & nomor rekening tujuan pengembalian dana
+  - `progressAtRequest` (`Float`) — Persentase progres siswa saat mengajukan refund (`0` - `100`)
+  - `recommendedPercent` (`Int`) — Rekomendasi sistem (`100`, `50`, atau `0`)
+  - `approvedPercent` (`Int?`) — Persentase akhir yang ditetapkan admin
+  - `refundedAmount` (`Int?`) — Nominal Rupiah yang dikembalikan
+  - `status` (`RefundStatus @default(PENDING_REVIEW)`)
+  - `adminNote` (`String? @db.Text`)
+  - `processedAt` (`DateTime?`)
+  - `processedById` (`String?`)
+  - `createdAt` (`DateTime @default(now())`)
+
+### 3.5 Progres Belajar, Kuis & Sertifikat
+- **`Enrollment`**:
+  - `id` (`String @id @default(cuid())`)
+  - `userId` (`String`) -> relasi `User`
+  - `courseId` (`String`) -> relasi `Course`
+  - `orderId` (`String?`) -> relasi `Order`
+  - `status` (`EnrollmentStatus @default(ACTIVE)`)
+  - `progressPercent` (`Int @default(0)`)
+  - `completedAt` (`DateTime?`)
+  - `lastAccessedAt` (`DateTime?`)
+  - `createdAt` (`DateTime @default(now())`)
+  - `@@unique([userId, courseId])`
+- **`MaterialProgress`**:
+  - `id` (`String @id @default(cuid())`)
+  - `enrollmentId` (`String`) -> relasi `Enrollment` (`onDelete: Cascade`)
+  - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
+  - `isCompleted` (`Boolean @default(false)`)
+  - `completedAt` (`DateTime?`)
+  - `@@unique([enrollmentId, materialId])`
+- **`QuizAttempt`**:
+  - `id` (`String @id @default(cuid())`)
+  - `userId` (`String`) -> relasi `User`
+  - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
+  - `scorePercent` (`Int`)
+  - `passed` (`Boolean`) — `true` jika `scorePercent >= 80`
+  - `answers` (`Json`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`Certificate`**:
+  - `id` (`String @id @default(cuid())`)
+  - `certificateCode` (`String @unique`) — Format: `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`)
+  - `userId` (`String`) -> relasi `User`
+  - `courseId` (`String`) -> relasi `Course`
+  - `pdfPath` (`String`) — Path di `storage/certificates/`
+  - `issuedAt` (`DateTime @default(now())`)
+  - `@@unique([userId, courseId])`
+
+### 3.6 Forum Tanya-Jawab, Notifikasi, Kontak Admin, Audit Log & Email
+- **`ForumThread`**:
+  - `id` (`String @id @default(cuid())`)
+  - `courseId` (`String`) -> relasi `Course` (`onDelete: Cascade`)
+  - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
+  - `userId` (`String`) -> relasi `User`
+  - `content` (`String @db.Text`)
+  - `likesCount` (`Int @default(0)`)
+  - `isAnsweredByAdmin` (`Boolean @default(false)`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`ForumReply`**:
+  - `id` (`String @id @default(cuid())`)
+  - `threadId` (`String`) -> relasi `ForumThread` (`onDelete: Cascade`)
+  - `userId` (`String`) -> relasi `User`
+  - `isAdminReply` (`Boolean @default(false)`)
+  - `content` (`String @db.Text`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`ForumLike`**:
+  - `threadId` (`String`) -> relasi `ForumThread` (`onDelete: Cascade`)
+  - `userId` (`String`) -> relasi `User`
+  - `@@id([threadId, userId])`
+- **`Notification`**:
+  - `id` (`String @id @default(cuid())`)
+  - `userId` (`String`) -> relasi `User` (`onDelete: Cascade`)
+  - `title` (`String`)
+  - `message` (`String`)
+  - `link` (`String?`)
+  - `isRead` (`Boolean @default(false)`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`SupportMessage`**:
+  - `id` (`String @id @default(cuid())`)
+  - `userId` (`String?`) -> relasi `User`
+  - `senderName` (`String`)
+  - `senderEmail` (`String`)
+  - `category` (`String`) — `Pembayaran` | `Akses kelas` | `Login` | `Refund` | `Teknis` | `Lainnya`
+  - `message` (`String @db.Text`)
+  - `isResolved` (`Boolean @default(false)`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`AuditLog`**:
+  - `id` (`String @id @default(cuid())`)
+  - `actorId` (`String`) -> relasi `User`
+  - `action` (`String`) — Contoh: `Menyetujui pesanan`, `Menambah kelas`, `Menonaktifkan siswa`
+  - `target` (`String`) — Contoh: `INV-2601-0001`, `Kelas Golang`
+  - `detail` (`String`)
+  - `createdAt` (`DateTime @default(now())`)
+- **`EmailLog`**:
+  - `id` (`String @id @default(cuid())`)
+  - `template` (`String`) — `order_created` | `access_granted` | `certificate_issued` | `password_reset`
+  - `recipient` (`String`)
+  - `status` (`EmailStatus @default(PENDING)`)
+  - `errorMessage` (`String?`)
+  - `createdAt` (`DateTime @default(now())`)
+
+---
+
+## 4. State Machine & Aturan Transaksi
+
+### 4.1 Siklus Hidup Pesanan (`Order`)
+1. **Checkout dibuat:** `status = PENDING_PAYMENT`, `expiresAt = now + 24 jam`.
+2. **Kedaluwarsa otomatis:** Worker `node-cron` memeriksa pesanan `PENDING_PAYMENT` dengan `expiresAt < now` setiap 5 menit dan mengubahnya menjadi `EXPIRED`.
+3. **Unggah bukti transfer:** Siswa mengunggah bukti bayar -> `status = PENDING_VERIFICATION`.
+4. **Verifikasi Admin:**
+   - **Disetujui (`APPROVED`):** Dalam 1 transaksi database, sistem mengaktifkan `Enrollment` (`status = ACTIVE`) untuk kelas satuan atau seluruh kelas dalam `BundlePackage`, menambah `Coupon.usedCount`, mengirim notifikasi dalam aplikasi + email `access_granted`, dan mencatat `AuditLog`.
+   - **Ditolak (`REJECTED`):** Menyimpan `rejectionReason` dan memberi notifikasi agar siswa dapat mengunggah ulang bukti transfer baru.
+
+### 4.2 Siklus Hidup Refund (`RefundRequest`)
+1. **Syarat Pengajuan:** Pesanan berstatus `APPROVED`, waktu saat ini <= 24 jam sejak `Order.verifiedAt`, dan belum ada `RefundRequest` sebelumnya.
+2. **Perhitungan Rekomendasi Otomatis:**
+   - Sistem menghitung rata-rata `progressPercent` dari `Enrollment` terkait pesanan tersebut:
+     - `progress == 0%` -> `recommendedPercent = 100`
+     - `0% < progress <= 20%` -> `recommendedPercent = 50`
+     - `progress > 20%` -> `recommendedPercent = 0`
+3. **Keputusan Admin:**
+   - Admin memasukkan `approvedPercent` (`0`–`100`), sistem menghitung `refundedAmount = Math.round(Order.totalAmount * approvedPercent / 100)`.
+   - Jika disetujui hingga selesai (`COMPLETED`): `Order.status = REFUNDED` dan seluruh `Enrollment` terkait `orderId` tersebut otomatis diubah menjadi `EnrollmentStatus.REVOKED`.
+
+### 4.3 Sequential Learning, Kuis & Sertifikat
+1. **Penguncian Berurutan:** Urutan seluruh materi dalam satu `Course` diratakan berdasarkan `(Chapter.order ASC, Material.order ASC)`. Materi pada indeks `i` hanya dapat diakses jika `i === 0` atau materi pada indeks `i - 1` sudah memiliki `MaterialProgress.isCompleted = true`.
+2. **Evaluasi Kuis:**
+   - Setiap kali siswa membuka atau mengulang materi bertipe `QUIZ`, server mengacak urutan `QuizQuestion` dan urutan 4 opsi jawabannya (dengan memetakan indeks jawaban benar secara aman di server).
+   - Kuis lulus jika `scorePercent >= 80`. Kelulusan otomatis menandai `MaterialProgress.isCompleted = true`.
+3. **Penerbitan Sertifikat:**
+   - Saat materi terakhir pada sebuah kelas ditandai selesai (`progressPercent == 100`), sistem otomatis menghasilkan nomor urut `{certPrefix}-XXXX`, mencetak file PDF menggunakan `pdf-lib` di atas `storage/templates/certificate-base.pdf`, menyimpannya ke `storage/certificates/`, dan membuat record `Certificate`.
