@@ -111,10 +111,9 @@ export default async function OrdersPage() {
             <Link
               href={`/pesanan/${firstPendingInvoice}/bayar`}
               className={buttonVariants({
-                variant: "secondary",
+                variant: "surface",
                 size: "sm",
-                className:
-                  "shrink-0 rounded-full border-[1.5px] border-ink bg-surface px-5 font-semibold text-ink shadow-hard-sm hover:bg-sand",
+                className: "shrink-0 px-5 font-semibold",
               })}
             >
               Unggah bukti

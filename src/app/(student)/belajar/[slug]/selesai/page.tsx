@@ -557,7 +557,7 @@ export default async function BelajarSelesaiPage({
                 return (
                   <article
                     key={recommendation.id}
-                    className={`flex flex-col rounded-2xl border-[1.5px] border-ink p-5 shadow-hard ${
+                    className={`card-3d flex flex-col rounded-2xl p-5 ${
                       THEME_CLASSES[theme]
                     }`}
                   >

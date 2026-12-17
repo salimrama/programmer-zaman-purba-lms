@@ -228,7 +228,7 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
 
       <section
         aria-label="Ringkasan kelas"
-        className={`mt-8 rounded-2xl border-[1.5px] border-ink p-6 shadow-hard sm:p-8 ${getCardBgClass(course.cardTheme)}`}
+        className={`card-3d mt-8 rounded-2xl p-6 sm:p-8 ${getCardBgClass(course.cardTheme)}`}
       >
         <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]">
           <div>

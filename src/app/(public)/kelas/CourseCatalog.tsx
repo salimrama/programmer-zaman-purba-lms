@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
-import { Button, Pagination } from "@/components/ui";
+import { Button, Pagination, buttonVariants } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { CourseCard, type CourseCardData } from "../_components/CourseCard";
 import {
@@ -187,7 +187,11 @@ export function CourseCatalog({
             ) : (
               <Link
                 href="/kontak"
-                className="mt-5 inline-flex min-h-11 items-center rounded-full border-[1.5px] border-ink bg-surface px-5 text-sm font-medium text-ink shadow-hard-sm"
+                className={buttonVariants({
+                  variant: "surface",
+                  size: "md",
+                  className: "mt-5",
+                })}
               >
                 Hubungi admin
               </Link>

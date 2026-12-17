@@ -24,6 +24,7 @@ import {
   Input,
   Modal,
   Switch,
+  buttonVariants,
 } from "@/components/ui";
 import { cn, getInitials } from "@/lib/utils";
 import { buildFileUrl } from "@/components/student/utils";
@@ -760,7 +761,11 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
             </p>
             <Link
               href="/kontak"
-              className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full border-[1.5px] border-ink bg-surface px-4 text-sm font-medium text-ink shadow-hard-sm transition-all hover:bg-cream active:translate-x-[1px] active:translate-y-[1px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              className={buttonVariants({
+                variant: "surface",
+                size: "md",
+                className: "mt-4 w-full",
+              })}
             >
               Hubungi admin
             </Link>

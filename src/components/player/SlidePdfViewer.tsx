@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/api/learning/pdf-worker";
 
@@ -56,17 +57,18 @@ export default function SlidePdfViewer({
           Berkas PDF tidak dapat ditampilkan saat ini. Periksa koneksi lalu coba
           lagi.
         </p>
-        <button
+        <Button
           type="button"
+          variant="surface"
+          size="md"
           onClick={() => {
             setLoadError(false);
             setRetryKey((value) => value + 1);
           }}
-          className="inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-5 text-sm font-medium text-ink shadow-hard-sm transition-all hover:border-ink active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
         >
           <RefreshCw aria-hidden="true" className="h-4 w-4" />
           Coba lagi
-        </button>
+        </Button>
       </div>
     );
   }

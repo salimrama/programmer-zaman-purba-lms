@@ -188,7 +188,7 @@ export default async function AdminForumPage({
             {filteredCourses.map((course) => (
               <article
                 key={course.id}
-                className="flex flex-col justify-between rounded-2xl border-[1.5px] border-ink bg-surface p-5"
+                className="card-3d flex flex-col justify-between rounded-2xl bg-surface p-5"
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -236,7 +236,11 @@ export default async function AdminForumPage({
                   </p>
                   <Link
                     href={`/admin/forum/${course.id}`}
-                    className="inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-ink bg-surface px-4 text-xs font-medium shadow-[2px_2px_0px_#182218] transition-all hover:bg-sand active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+                    className={buttonVariants({
+                      variant: "surfaceAdmin",
+                      size: "sm",
+                      className: "whitespace-nowrap",
+                    })}
                   >
                     Lihat pertanyaan
                   </Link>

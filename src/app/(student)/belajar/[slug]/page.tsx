@@ -376,7 +376,11 @@ export default async function BelajarPage({
             {courseCompleted ? (
               <Link
                 href={`/belajar/${course.slug}/selesai`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-lime px-4 text-xs font-semibold text-ink shadow-hard-sm"
+                className={buttonVariants({
+                  variant: "primary",
+                  size: "sm",
+                  className: "font-semibold",
+                })}
               >
                 <Check aria-hidden="true" className="h-4 w-4" />
                 Selesai

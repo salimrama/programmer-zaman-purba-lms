@@ -27,7 +27,7 @@ export function FeaturedPackageCard({
     finalPrice: pkg.finalPrice,
     courses: pkg.courses,
   });
-  const cardClass = `rounded-2xl border-[1.5px] border-ink p-6 shadow-hard sm:p-8 ${getCardBgClass(pkg.cardTheme)} ${className ?? ""}`;
+  const cardClass = `card-3d rounded-2xl p-6 sm:p-8 ${getCardBgClass(pkg.cardTheme)} ${className ?? ""}`;
   const titleClass =
     "mt-3 font-serif text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl";
 

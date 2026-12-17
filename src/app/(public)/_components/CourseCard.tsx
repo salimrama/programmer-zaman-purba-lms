@@ -24,7 +24,7 @@ export function CourseCard({ course }: { course: CourseCardData }) {
 
   return (
     <article
-      className={`flex h-full flex-col rounded-2xl border-[1.5px] border-ink p-6 shadow-hard ${getCardBgClass(course.cardTheme)}`}
+      className={`card-3d flex h-full flex-col rounded-2xl p-6 ${getCardBgClass(course.cardTheme)}`}
     >
       <div className="flex items-start justify-between gap-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink">
         <span>{course.category}</span>

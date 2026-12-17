@@ -274,11 +274,11 @@ export function CheckoutClient({
 
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant="surface"
                       size="sm"
                       onClick={() => void handleCopyAccount(account)}
                       aria-label={`Salin nomor rekening ${account.bankName} ${account.accountNumber}`}
-                      className="min-h-11 shrink-0 self-start rounded-full border-[1.5px] border-ink bg-surface px-4 font-semibold text-ink shadow-hard-sm hover:bg-sand sm:self-auto"
+                      className="min-h-11 shrink-0 self-start px-4 font-semibold sm:self-auto"
                     >
                       {copiedBankId === account.id ? (
                         <>

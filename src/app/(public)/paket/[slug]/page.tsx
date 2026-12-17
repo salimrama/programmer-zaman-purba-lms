@@ -39,7 +39,7 @@ function DetailHero({ pkg }: { pkg: PackageView }) {
   return (
     <section
       aria-label="Ringkasan paket"
-      className={`rounded-2xl border-[1.5px] border-ink p-6 shadow-hard sm:p-8 ${getCardBgClass(pkg.cardTheme)}`}
+      className={`card-3d rounded-2xl p-6 sm:p-8 ${getCardBgClass(pkg.cardTheme)}`}
     >
       <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <div>

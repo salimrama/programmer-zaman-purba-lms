@@ -132,7 +132,11 @@ async function HomeContent() {
           </div>
           <Link
             href="/kelas"
-            className="absolute -bottom-2 right-0 inline-flex min-h-11 items-center rounded-full border-[1.5px] border-ink bg-purple px-5 py-2 text-sm font-medium text-ink shadow-hard-sm transition-all hover:bg-[#8c7da1] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+            className={buttonVariants({
+              variant: "purple",
+              size: "md",
+              className: "absolute -bottom-2 right-0 px-5 py-2",
+            })}
           >
             Belajar
           </Link>
@@ -153,7 +157,7 @@ async function HomeContent() {
           {KEUNGGULAN_ITEMS.map((item) => (
             <div
               key={item.number}
-              className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard"
+              className="card-3d rounded-2xl bg-surface p-5"
             >
               <span
                 className={`flex h-9 w-9 items-center justify-center rounded-lg border-[1.5px] border-ink text-xs font-bold ${item.tone}`}

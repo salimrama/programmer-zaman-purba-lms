@@ -58,15 +58,23 @@ Konfigurasikan dua keluarga font melalui `next/font/google`:
 - **Kartu KPI Admin (Grid 3–4 Kolom):**
   `rounded-xl border-[1.5px] border-[#182218] p-5` — Kartu pertama wajib berlatar `#B8E356`, kartu kedua dan seterusnya berlatar `#FAF9F5`.
 - **Tombol Pill Utama (Publik & Siswa):**
-  `rounded-full border-[1.5px] border-[#182218] shadow-[2px_2px_0px_#182218] font-medium transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`
+  `rounded-full border-[1.5px] border-[#182218] shadow-[3px_3px_0_#182218] font-medium` dengan interaksi 3D pada Bagian 4.1.
 - **Tombol Aksi Admin & Tabel (`Tambah ...`, `Simpan ...`, `Buka detail`, `Edit`):**
-  `rounded-xl border-[1.5px] border-[#182218] shadow-[2px_2px_0px_#182218] font-medium transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`
+  `rounded-xl border-[1.5px] border-[#182218] shadow-[3px_3px_0_#182218] font-medium` dengan interaksi 3D pada Bagian 4.1.
 - **Tombol Sekunder / Netral (`Batal`, `Kembali`, `Ubah`, `Sebelumnya`):**
   `rounded-xl border border-[#D8D4C9] bg-[#FAF9F5] text-[#182218] hover:border-[#182218]`
 - **Input, Textarea & Select:**
   `rounded-xl border border-[#D8D4C9] bg-[#FAF9F5] px-3.5 py-2.5 text-sm text-[#182218] placeholder:text-[#8E948C] focus:border-[#182218] focus:outline-none`
   - Input error: `border-[#A6261E]` dengan pesan error kecil di bawahnya (`text-xs text-[#A6261E]`).
   - Input terkunci (`readOnly` ID): `bg-[#EAE6DC] border-[#D8D4C9] text-[#5C635A]` dengan ikon gembok kecil di kiri.
+
+### 4.1 Interaksi 3D Tombol & Kartu Interaktif
+- **Tombol 3D (`.btn-3d`):** Posisi normal `translate-x-0 translate-y-0 border-[1.5px] border-[#182218] shadow-[3px_3px_0_#182218]`. Saat hover tertarik keluar `-translate-x-[2px] -translate-y-[2px]` dengan bayangan `5px 5px 0 #182218`. Saat active tertekan rata `translate-x-[3px] translate-y-[3px] shadow-none`. Transisi `150ms ease-out` untuk `transform`, `box-shadow`, dan `background-color`.
+- **Tombol Besar/CTA (`.btn-3d.btn-3d-lg`):** Border `2px`, bayangan normal `4px 4px 0 #182218`, hover `6px 6px 0 #182218`, active `translate-x-[4px] translate-y-[4px] shadow-none`.
+- **Tombol Disabled:** `pointer-events-none`, `opacity-50`, dan posisi kembali `translate-x-0 translate-y-0` tanpa efek hover/active.
+- **Kartu / Blok Interaktif (`.card-3d` atau `Card` dengan prop `interactive`):** Border `2px`, bayangan normal `4px 4px 0 #182218`, hover tertarik keluar `-translate-x-[3px] -translate-y-[3px]` dengan bayangan `7px 7px 0 #182218`. Transisi `180ms ease-out` untuk `transform` dan `box-shadow` serta `will-change-transform`.
+- **Active Kartu:** `translate-x-[2px] translate-y-[2px]` dengan bayangan `2px 2px 0 #182218` hanya untuk kartu yang seluruh permukaannya berupa `<Link>` atau `<button>`. Kartu yang memiliki tombol di dalamnya cukup memakai efek hover agar tidak bentrok dengan active tombol dalam.
+- **Cakupan:** Terapkan tombol 3D dan kartu interaktif pada tombol berbayangan, kartu kelas/paket, rekomendasi, kelas saya, keunggulan, dan daftar kelas forum admin. Jangan terapkan animasi gerak pada container form besar, area tabel, modal, atau box input statis.
 
 ---
 

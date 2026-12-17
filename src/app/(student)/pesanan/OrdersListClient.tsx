@@ -183,10 +183,9 @@ export function OrdersListClient({ orders }: { orders: OrderListItem[] }) {
                             href={`/pesanan/${order.invoiceNumber}`}
                             aria-label={`Lihat detail pesanan ${order.invoiceNumber}`}
                             className={buttonVariants({
-                              variant: "secondary",
+                              variant: "surface",
                               size: "sm",
-                              className:
-                                "rounded-full border-[1.5px] border-ink bg-surface px-4 font-semibold shadow-hard-sm",
+                              className: "px-4 font-semibold",
                             })}
                           >
                             Lihat detail

@@ -12,18 +12,26 @@ const VARIANTS: Record<CardVariant, string> = {
 
 export interface CardProps extends ComponentProps<"div"> {
   variant?: CardVariant;
+  interactive?: boolean;
 }
 
 export function Card({
   variant = "default",
+  interactive = false,
   className,
   ...props
 }: CardProps) {
+  const variantClass = interactive
+    ? variant === "default"
+      ? "card-3d rounded-2xl bg-surface"
+      : cn(VARIANTS[variant], "card-3d")
+    : VARIANTS[variant];
+
   return (
     <div
       className={cn(
         "p-6",
-        VARIANTS[variant],
+        variantClass,
         variant === "kpi" && "p-5",
         className,
       )}

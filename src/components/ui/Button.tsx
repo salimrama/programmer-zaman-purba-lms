@@ -8,27 +8,40 @@ export type ButtonVariant =
   | "secondary"
   | "admin"
   | "danger"
-  | "ghost";
+  | "ghost"
+  | "surface"
+  | "surfaceAdmin"
+  | "purple";
 
 export type ButtonSize = "sm" | "md" | "lg" | "icon";
 
 const BASE_CLASS =
-  "inline-flex shrink-0 items-center justify-center gap-2 font-sans font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex shrink-0 items-center justify-center gap-2 font-sans font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary:
-    "rounded-full border-[1.5px] border-ink bg-lime text-ink shadow-hard-sm hover:bg-[#a9d64a] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none",
-  coral:
-    "rounded-full border-[1.5px] border-ink bg-coral text-ink shadow-hard-sm hover:bg-[#e55435] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none",
-  dark: "rounded-full border-[1.5px] border-ink bg-olive text-surface shadow-hard-sm hover:bg-olive-hover active:translate-x-[1px] active:translate-y-[1px] active:shadow-none",
+  primary: "rounded-full bg-lime text-ink hover:bg-[#a9d64a]",
+  coral: "rounded-full bg-coral text-ink hover:bg-[#e55435]",
+  dark: "rounded-full bg-olive text-surface hover:bg-olive-hover",
   secondary:
     "rounded-xl border border-subtle bg-surface text-ink hover:border-ink",
-  admin:
-    "rounded-xl border-[1.5px] border-ink bg-lime text-ink shadow-hard-sm hover:bg-[#a9d64a] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none",
-  danger:
-    "rounded-xl border-[1.5px] border-ink bg-[#c62828] text-white shadow-hard-sm hover:bg-[#a6261e] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none",
+  admin: "rounded-xl bg-lime text-ink hover:bg-[#a9d64a]",
+  danger: "rounded-xl bg-[#c62828] text-white hover:bg-[#a6261e]",
   ghost: "rounded-xl text-ink hover:bg-sand",
+  surface: "rounded-full bg-surface text-ink hover:bg-cream",
+  surfaceAdmin: "rounded-xl bg-surface text-ink hover:bg-sand",
+  purple: "rounded-full bg-purple text-ink hover:bg-[#8c7da1]",
 };
+
+const THREE_D_VARIANTS: ReadonlySet<ButtonVariant> = new Set([
+  "primary",
+  "coral",
+  "dark",
+  "admin",
+  "danger",
+  "surface",
+  "surfaceAdmin",
+  "purple",
+]);
 
 const SIZES: Record<ButtonSize, string> = {
   sm: "min-h-11 px-4 text-xs",
@@ -48,7 +61,14 @@ export function buttonVariants({
   size = "md",
   className,
 }: ButtonStyleOptions = {}) {
-  return cn(BASE_CLASS, VARIANTS[variant], SIZES[size], className);
+  return cn(
+    BASE_CLASS,
+    VARIANTS[variant],
+    THREE_D_VARIANTS.has(variant) && "btn-3d",
+    THREE_D_VARIANTS.has(variant) && size === "lg" && "btn-3d-lg",
+    SIZES[size],
+    className,
+  );
 }
 
 export interface ButtonProps

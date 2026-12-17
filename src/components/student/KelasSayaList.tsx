@@ -119,7 +119,7 @@ export function KelasSayaList({ items }: KelasSayaListProps) {
             <article
               key={item.enrollmentId}
               className={cn(
-                "flex min-h-72 flex-col rounded-2xl border-[1.5px] border-ink p-5 shadow-hard",
+                "card-3d flex min-h-72 flex-col rounded-2xl p-5",
                 THEME_CLASSES[item.theme] ?? THEME_CLASSES.CORAL,
               )}
             >
@@ -168,7 +168,11 @@ export function KelasSayaList({ items }: KelasSayaListProps) {
 
                 <Link
                   href={item.actionHref}
-                  className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-full border-[1.5px] border-ink bg-surface px-5 text-sm font-medium text-ink shadow-hard-sm transition-all hover:bg-cream active:translate-x-[1px] active:translate-y-[1px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                  className={buttonVariants({
+                    variant: "surface",
+                    size: "md",
+                    className: "mt-3 w-full",
+                  })}
                 >
                   {item.actionLabel}
                 </Link>

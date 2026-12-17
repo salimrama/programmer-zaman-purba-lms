@@ -260,7 +260,11 @@ export default async function AdminCouponsPage({
                   <AdminTd>
                     <Link
                       href={`/admin/kupon/${coupon.id}/edit`}
-                      className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-xl border-[1.5px] border-ink bg-surface px-4 text-xs font-medium shadow-[2px_2px_0px_#182218] transition-all hover:bg-sand active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+                      className={buttonVariants({
+                        variant: "surfaceAdmin",
+                        size: "sm",
+                        className: "whitespace-nowrap",
+                      })}
                     >
                       Edit
                     </Link>

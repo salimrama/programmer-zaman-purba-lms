@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { buttonVariants } from "@/components/ui";
 import { StudentShell } from "@/components/student/StudentShell";
 import {
   getUnreadNotificationCount,
@@ -145,7 +146,7 @@ export default async function KelasSayaPage() {
       {highlight && (
         <section
           aria-labelledby="terakhir-dipelajari-heading"
-          className="mt-8 rounded-2xl border-[1.5px] border-ink bg-lime p-6 shadow-hard sm:p-8"
+          className="card-3d mt-8 rounded-2xl bg-lime p-6 sm:p-8"
         >
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0 flex-1">
@@ -180,7 +181,11 @@ export default async function KelasSayaPage() {
 
             <Link
               href={highlightHref}
-              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-6 text-sm font-medium text-ink shadow-hard-sm transition-all hover:bg-cream active:translate-x-[1px] active:translate-y-[1px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              className={buttonVariants({
+                variant: "surface",
+                size: "md",
+                className: "min-h-12 shrink-0 px-6",
+              })}
             >
               Lanjutkan belajar
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
