@@ -100,5 +100,9 @@ export function registerScheduler() {
     { timezone: "Asia/Jakarta" },
   );
 
+  console.log(
+    "[cron] Worker terdaftar: cek pesanan kedaluwarsa tiap 5 menit dan bersihkan AuditLog pukul 02.00 WIB.",
+  );
+
   return true;
 }

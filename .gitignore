@@ -46,11 +46,10 @@ next-env.d.ts
 /src/generated/prisma
 
 # local docker data
-/docker-data/*
-!/docker-data/.gitkeep
+/docker-data/
 
 # local persistent storage
 /storage/**
 !/storage/**/
 !/storage/**/.gitkeep
-!/storage/templates/**
+!/storage/templates/certificate-base.pdf

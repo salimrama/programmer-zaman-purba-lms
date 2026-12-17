@@ -42,7 +42,9 @@ Saat bekerja di **Tahap 1 (Paralel)**, setiap sub-agent **DILARANG KERAS** mengu
 ---
 
 ## 4. Aturan Git & Verifikasi Kualitas
-- **DILARANG KERAS menjalankan `git commit`, `git push`, `git reset --hard`, atau perintah pengubah riwayat Git.** Pengguna akan memeriksa perubahan melalui `git diff` dan melakukan commit secara manual via Git CLI.
+- **Hanya Orchestrator (Agen Utama)** yang diizinkan menjalankan `git add`, `git commit`, dan `git push` secara otomatis setelah seluruh verifikasi tahap/integrasi lulus tanpa error. Sub-agent tetap dilarang menjalankan operasi Git yang mengubah riwayat repositori.
+- **TETAP DILARANG KERAS:** `git reset --hard`, `git push --force` (termasuk `--force-with-lease`), `git clean -fd`, dan perintah pengubah riwayat Git lainnya.
+- Pastikan file `.env`, `.env.*` (kecuali `.env.example`), `docker-data/`, `node_modules/`, serta file unggahan/hasil runtime di `storage/` selain `storage/templates/certificate-base.pdf` tetap di-ignore dan tidak pernah ikut di-commit atau di-push.
 - Setiap kali 1 tahap atau sub-agent selesai, wajib jalankan dan pastikan lulus tanpa error:
   - `npx prisma validate` (khusus Tahap 0)
   - `npx tsc --noEmit`
