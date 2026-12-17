@@ -55,11 +55,17 @@ const createOrderSchema = z.object({
 
 class OrderError extends Error {
   status: number;
+  details?: Record<string, unknown>;
 
-  constructor(message: string, status = 400) {
+  constructor(
+    message: string,
+    status = 400,
+    details?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = "OrderError";
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -114,6 +120,10 @@ export async function POST(request: Request) {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "user" WHERE id = ${student.id} FOR UPDATE
+      `;
+
       const now = new Date();
       const product: ProductSummary | null =
         productType === "course"
@@ -146,11 +156,42 @@ export async function POST(request: Request) {
         );
       }
 
-      const access = await checkProductAccess(student.id, product, tx);
+      const access = await checkProductAccess(student.id, product, tx, now);
       if (access.owned) {
+        const continueHref =
+          access.continueHref ??
+          (product.productType === "course"
+            ? `/belajar/${product.slug}`
+            : "/kelas-saya");
         throw new OrderError(
-          access.message ?? "Kamu sudah memiliki akses untuk produk ini.",
+          product.productType === "course"
+            ? "Kamu sudah memiliki kelas ini."
+            : "Kamu sudah memiliki paket ini.",
           409,
+          {
+            code: "PRODUCT_ALREADY_OWNED",
+            productType: product.productType,
+            slug: product.slug,
+            continueHref,
+          },
+        );
+      }
+
+      if (access.pendingOrder) {
+        const pendingOrder = access.pendingOrder;
+        throw new OrderError(
+          "Kamu masih memiliki pesanan yang menunggu diselesaikan atau diverifikasi untuk produk ini.",
+          409,
+          {
+            code: "PENDING_ORDER_EXISTS",
+            productType: product.productType,
+            slug: product.slug,
+            existingOrderId: pendingOrder.id,
+            existingOrderInvoiceNumber: pendingOrder.invoiceNumber,
+            existingOrderStatus: pendingOrder.status,
+            existingOrderHref: pendingOrder.href,
+            continueHref: pendingOrder.href,
+          },
         );
       }
 
@@ -307,7 +348,10 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     if (error instanceof OrderError) {
-      return jsonError(error.message, error.status);
+      return NextResponse.json(
+        { error: error.message, ...(error.details ?? {}) },
+        { status: error.status },
+      );
     }
     console.error("Gagal membuat pesanan:", error);
     return jsonError(

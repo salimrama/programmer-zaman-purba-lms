@@ -50,6 +50,10 @@ interface CouponValidateResponse {
 
 interface CreateOrderResponse {
   error?: string;
+  code?: string;
+  existingOrderId?: string;
+  existingOrderHref?: string;
+  continueHref?: string;
   order?: {
     invoiceNumber?: string;
   };
@@ -203,6 +207,17 @@ export function CheckoutClient({
       if (!response.ok || !payload?.order?.invoiceNumber) {
         const message =
           payload?.error ?? "Pesanan gagal dibuat. Silakan coba lagi.";
+        const continueHref =
+          payload?.continueHref ?? payload?.existingOrderHref ?? null;
+
+        if (response.status === 409 && continueHref) {
+          toast.info("Pesanan untuk produk ini sudah ada", {
+            description: message,
+          });
+          router.push(continueHref);
+          return;
+        }
+
         setSubmitError(message);
         toast.error("Pesanan gagal dibuat", { description: message });
         return;

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { buttonVariants } from "@/components/ui";
+import { Badge, buttonVariants, type BadgeVariant } from "@/components/ui";
 import { cn, formatRupiah } from "@/lib/utils";
 import type { PackagePricingResult } from "../_lib/packages";
 
@@ -8,6 +8,8 @@ export interface PackagePriceBlockProps {
   ctaHref: string;
   ctaLabel: string;
   note?: string;
+  badgeLabel?: string;
+  badgeVariant?: BadgeVariant;
   variant?: "panel" | "inline";
   className?: string;
 }
@@ -17,6 +19,8 @@ export function PackagePriceBlock({
   ctaHref,
   ctaLabel,
   note,
+  badgeLabel,
+  badgeVariant = "neutral",
   variant = "panel",
   className,
 }: PackagePriceBlockProps) {
@@ -85,6 +89,11 @@ export function PackagePriceBlock({
           <span className="inline-flex rounded-full bg-lime px-3 py-1 text-[11px] font-semibold text-ink">
             Hemat {formatRupiah(pricing.savings)}
           </span>
+        </p>
+      ) : null}
+      {badgeLabel ? (
+        <p className="mt-2">
+          <Badge variant={badgeVariant}>{badgeLabel}</Badge>
         </p>
       ) : null}
       <Link

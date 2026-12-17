@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { ArrowLeft, Award, CheckCircle2 } from "lucide-react";
-import { buttonVariants } from "@/components/ui";
+import { Badge, buttonVariants } from "@/components/ui";
+import { checkProductAccess, type ProductAccessResult } from "@/lib/payment/access";
 import { prisma } from "@/lib/db";
 import { formatRupiah } from "@/lib/utils";
 import { PublicLoading } from "../../_components/PublicLoading";
@@ -111,18 +112,17 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
   }
 
   const sessionUser = await getPublicSessionUser();
-  let hasActiveEnrollment = false;
+  let access: ProductAccessResult = { owned: false, pendingOrder: null };
   if (sessionUser?.id) {
-    const enrollment = await prisma.enrollment.findFirst({
-      where: {
-        userId: sessionUser.id,
-        courseId: course.id,
-        status: "ACTIVE",
-      },
-      select: { id: true },
+    access = await checkProductAccess(sessionUser.id, {
+      productType: "course",
+      productId: course.id,
+      slug: course.slug,
+      title: course.title,
+      courseIds: [course.id],
     });
-    hasActiveEnrollment = Boolean(enrollment);
   }
+  const pendingOrder = access.owned ? null : access.pendingOrder;
 
   const chapters: CurriculumChapterData[] = course.chapters.map((chapter) => ({
     id: chapter.id,
@@ -208,9 +208,31 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
     "Mengerti cara mengoperasikan komputer",
   ];
 
-  const enrollHref = hasActiveEnrollment
+  const enrollHref = access.owned
     ? `/belajar/${course.slug}`
-    : `/checkout?course=${encodeURIComponent(course.slug)}`;
+    : pendingOrder
+      ? pendingOrder.href
+      : `/checkout?course=${encodeURIComponent(course.slug)}`;
+  const enrollLabel = access.owned
+    ? "Buka kelas"
+    : pendingOrder
+      ? pendingOrder.ctaLabel
+      : "Beli kelas";
+  const statusBadge: {
+    label: string;
+    variant: "success" | "warning";
+  } | null = access.owned
+    ? { label: "Sudah dimiliki", variant: "success" }
+    : pendingOrder
+      ? { label: pendingOrder.statusLabel, variant: "warning" }
+      : null;
+  const purchaseNote = access.owned
+    ? "Kamu sudah memiliki akses aktif ke kelas ini."
+    : pendingOrder
+      ? pendingOrder.status === "PENDING_PAYMENT"
+        ? `Pesanan ${pendingOrder.invoiceNumber} masih menunggu pembayaran. Lanjutkan pembayaran sebelum batas waktu.`
+        : `Pesanan ${pendingOrder.invoiceNumber} sedang menunggu verifikasi admin.`
+      : "Akses semua materi kelas ini, berlaku selamanya.";
 
   return (
     <div className="animate-page-enter mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
@@ -278,21 +300,24 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
                 </span>
               </p>
             ) : null}
+            {statusBadge ? (
+              <p className="mt-2">
+                <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+              </p>
+            ) : null}
             <Link
               href={enrollHref}
               className={buttonVariants({
                 variant: "primary",
                 size: "md",
-                className: "mt-4 w-full",
+                className: statusBadge ? "mt-3 w-full" : "mt-4 w-full",
               })}
             >
-              {hasActiveEnrollment ? "Lanjutkan belajar" : "Beli kelas"}
+              {enrollLabel}
             </Link>
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                {hasActiveEnrollment
-                  ? "Kamu sudah memiliki akses aktif ke kelas ini."
-                  : "Akses semua materi kelas ini, berlaku selamanya."}
-              </p>
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              {purchaseNote}
+            </p>
             </div>
           </div>
         </section>

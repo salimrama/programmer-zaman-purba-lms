@@ -132,54 +132,28 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     );
   }
 
-  const [access, bankAccounts] = await Promise.all([
-    checkProductAccess(student.id, product),
-    prisma.bankAccount.findMany({
-      where: { isActive: true },
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        bankName: true,
-        accountNumber: true,
-        accountHolder: true,
-      },
-    }),
-  ]);
-
+  const access = await checkProductAccess(student.id, product);
   if (access.owned) {
-    return (
-      <CheckoutShell navbarUser={navbarUser}>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-          PEMBAYARAN
-        </p>
-        <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl">
-          Selesaikan pembelian
-        </h1>
-        <div className="mt-8">
-          <EmptyState
-            title="Kamu sudah memiliki akses"
-            description={access.message}
-            action={
-              <div className="flex flex-wrap justify-center gap-3">
-                <Link
-                  href={access.continueHref ?? "/kelas-saya"}
-                  className={buttonVariants({ variant: "primary", size: "md" })}
-                >
-                  Lanjutkan belajar
-                </Link>
-                <Link
-                  href="/kelas-saya"
-                  className={buttonVariants({ variant: "secondary", size: "md" })}
-                >
-                  Kelas saya
-                </Link>
-              </div>
-            }
-          />
-        </div>
-      </CheckoutShell>
+    redirect(
+      product.productType === "course"
+        ? `/belajar/${product.slug}`
+        : "/kelas-saya",
     );
   }
+  if (access.pendingOrder) {
+    redirect(access.pendingOrder.href);
+  }
+
+  const bankAccounts = await prisma.bankAccount.findMany({
+    where: { isActive: true },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      bankName: true,
+      accountNumber: true,
+      accountHolder: true,
+    },
+  });
 
   if (bankAccounts.length === 0) {
     return (
