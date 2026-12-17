@@ -1,0 +1,295 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import {
+  AdminConfirmButton,
+} from "@/components/admin";
+import { Badge, Button, Input, Select, Textarea, buttonVariants } from "@/components/ui";
+import { cn } from "@/lib/utils";
+import {
+  CARD_THEME_OPTIONS,
+  COURSE_CATEGORY_OPTIONS,
+  COURSE_LEVEL_OPTIONS,
+  PUBLISH_STATUS_OPTIONS,
+} from "@/app/admin/_lib/constants";
+
+export interface CourseFormInitial {
+  id: string;
+  code: string;
+  title: string;
+  category: string;
+  level: string;
+  price: number;
+  discountPrice: number | null;
+  status: string;
+  description: string;
+  cardTheme: string;
+  hasCertificateTemplate: boolean;
+  certPrefix: string;
+  slug: string;
+}
+
+export interface CourseFormProps {
+  mode: "create" | "edit";
+  previewCode: string;
+  initial?: CourseFormInitial;
+}
+
+export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
+  const router = useRouter();
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [category, setCategory] = useState(initial?.category ?? "");
+  const [level, setLevel] = useState(initial?.level ?? "PEMULA");
+  const [price, setPrice] = useState(
+    initial?.price !== undefined ? String(initial.price) : "",
+  );
+  const [discountPrice, setDiscountPrice] = useState(
+    initial?.discountPrice !== null && initial?.discountPrice !== undefined
+      ? String(initial.discountPrice)
+      : "",
+  );
+  const [status, setStatus] = useState(initial?.status ?? "DRAFT");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [cardTheme, setCardTheme] = useState(initial?.cardTheme ?? "CORAL");
+  const [saving, setSaving] = useState(false);
+
+  const hasCertificate = initial?.hasCertificateTemplate ?? false;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) {
+      return;
+    }
+    if (!category) {
+      toast.error("Kategori belum dipilih", {
+        description: "Pilih kategori kelas terlebih dahulu.",
+      });
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        title: title.trim(),
+        category,
+        level,
+        price: Number(price),
+        discountPrice: discountPrice.trim() === "" ? null : Number(discountPrice),
+        status,
+        description: description.trim(),
+        cardTheme,
+      };
+      const endpoint =
+        mode === "create"
+          ? "/api/admin/courses"
+          : `/api/admin/courses/${initial?.id}`;
+      const response = await fetch(endpoint, {
+        method: mode === "create" ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await response.json().catch(() => null)) as
+        | { error?: string; message?: string; id?: string }
+        | null;
+      if (!response.ok) {
+        throw new Error(data?.error ?? "Gagal menyimpan kelas");
+      }
+      toast.success(
+        mode === "create" ? "Kelas berhasil dibuat" : "Perubahan disimpan",
+        { description: data?.message },
+      );
+      if (mode === "create" && data?.id) {
+        router.push(`/admin/kelas/${data.id}/edit`);
+      }
+      router.refresh();
+    } catch (error) {
+      toast.error("Gagal menyimpan kelas", {
+        description:
+          error instanceof Error ? error.message : "Coba lagi beberapa saat.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void handleSubmit(event)} className="space-y-6">
+      <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
+        <div className="grid gap-4 sm:grid-cols-[220px_1fr]">
+          <Input
+            label="ID kelas"
+            value={initial?.code ?? previewCode}
+            readOnly
+            aria-readonly="true"
+          />
+          <Input
+            label="Nama kelas"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Contoh: Kelas Golang Dasar"
+            required
+          />
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Select
+            label="Kategori"
+            placeholder="Pilih kategori"
+            value={category || undefined}
+            onValueChange={setCategory}
+            options={COURSE_CATEGORY_OPTIONS.map((item) => ({
+              value: item,
+              label: item,
+            }))}
+          />
+          <Select
+            label="Level"
+            value={level}
+            onValueChange={setLevel}
+            options={COURSE_LEVEL_OPTIONS.map((item) => ({ ...item }))}
+          />
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <Input
+            label="Harga (Rp)"
+            type="number"
+            min={0}
+            step={1000}
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+            placeholder="150000"
+            required
+          />
+          <Input
+            label="Harga diskon (opsional)"
+            type="number"
+            min={0}
+            step={1000}
+            value={discountPrice}
+            onChange={(event) => setDiscountPrice(event.target.value)}
+            placeholder="Kosongkan bila tanpa diskon"
+          />
+          <Select
+            label="Tema kartu"
+            value={cardTheme}
+            onValueChange={setCardTheme}
+            options={CARD_THEME_OPTIONS.map((item) => ({ ...item }))}
+          />
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Select
+            label="Status"
+            value={status}
+            onValueChange={setStatus}
+            options={PUBLISH_STATUS_OPTIONS.map((item) => ({
+              value: item.value,
+              label: item.label,
+              disabled:
+                item.value === "PUBLISHED" && !hasCertificate,
+            }))}
+            hint="Status Terbit baru bisa dipilih setelah sertifikat dibuat."
+          />
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
+              Sertifikat kelas
+            </p>
+            <div className="flex flex-col gap-3 rounded-xl border border-subtle bg-cream p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-ink">
+                  Sertifikat Kelulusan
+                </span>
+                <Badge variant={hasCertificate ? "success" : "warning"}>
+                  {hasCertificate ? "Dibuat" : "Belum dibuat"}
+                </Badge>
+                <span className="text-xs text-muted">
+                  {hasCertificate
+                    ? `Awalan ${initial?.certPrefix}`
+                    : "Dibagikan otomatis setelah seluruh materi selesai."}
+                </span>
+              </div>
+              {initial ? (
+                <Link
+                  href={`/admin/kelas/${initial.id}/sertifikat`}
+                  className={cn(
+                    buttonVariants({ variant: "secondary", size: "sm" }),
+                    "whitespace-nowrap",
+                  )}
+                >
+                  {hasCertificate ? "Edit sertifikat" : "Buat sertifikat"}
+                </Link>
+              ) : (
+                <Button variant="secondary" size="sm" disabled>
+                  Buat sertifikat
+                </Button>
+              )}
+            </div>
+            {!initial && (
+              <p className="text-xs text-muted">
+                Simpan kelas terlebih dahulu untuk mengatur sertifikat.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <Textarea
+          containerClassName="mt-4"
+          label="Deskripsi singkat"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          placeholder="Jelaskan apa yang dipelajari di kelas ini"
+          required
+          rows={4}
+        />
+      </section>
+
+      {mode === "edit" && initial && (
+        <section className="rounded-2xl border border-[#f3c6c1] bg-[#fbe9e7] p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#a6261e]">
+                Hapus kelas
+              </h2>
+              <p className="mt-1 text-sm text-[#7a2b25]">
+                Kelas dan seluruh materi di dalamnya akan dihapus permanen.
+                Tindakan ini tidak bisa dibatalkan.
+              </p>
+            </div>
+            <AdminConfirmButton
+              label="Hapus kelas"
+              confirmTitle="Hapus kelas ini?"
+              confirmDescription={`Kelas "${initial.title}" beserta seluruh bab dan materinya akan dihapus permanen.`}
+              confirmLabel="Hapus kelas"
+              endpoint={`/api/admin/courses/${initial.id}`}
+              method="DELETE"
+              successMessage="Kelas berhasil dihapus"
+              redirectTo="/admin/kelas"
+              variant="danger"
+              confirmVariant="danger"
+              size="md"
+            />
+          </div>
+        </section>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <Link
+          href="/admin/kelas"
+          className={cn(buttonVariants({ variant: "secondary", size: "md" }))}
+        >
+          Batal
+        </Link>
+        <Button type="submit" variant="coral" disabled={saving}>
+          {saving
+            ? "Menyimpan..."
+            : mode === "create"
+              ? "Simpan kelas"
+              : "Simpan perubahan"}
+        </Button>
+      </div>
+    </form>
+  );
+}

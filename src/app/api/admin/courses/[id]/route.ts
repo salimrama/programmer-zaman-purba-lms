@@ -1,0 +1,184 @@
+import { NextResponse } from "next/server";
+import {
+  actionErrorResponse,
+  AdminActionError,
+  parseJsonBody,
+} from "@/app/admin/_lib/api";
+import { requireAdminApi } from "@/app/admin/_lib/auth";
+import { cleanupStorageFiles } from "@/app/admin/_lib/material-service";
+import { courseSchema } from "@/app/admin/_lib/validation";
+import { createAuditLog } from "@/lib/audit";
+import { prisma } from "@/lib/db";
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const authResult = await requireAdminApi();
+  if (!authResult.ok) {
+    return authResult.response;
+  }
+  const admin = authResult.admin;
+  const { id } = await context.params;
+
+  const parsed = await parseJsonBody(request, courseSchema);
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const data = parsed.data;
+  const discountPrice = data.discountPrice ?? null;
+
+  if (
+    discountPrice !== null &&
+    (discountPrice <= 0 || discountPrice >= data.price)
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Harga diskon harus lebih dari 0 dan lebih kecil dari harga normal",
+      },
+      { status: 400 },
+    );
+  }
+
+  const existing = await prisma.course.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      code: true,
+      title: true,
+      hasCertificateTemplate: true,
+    },
+  });
+  if (!existing) {
+    return NextResponse.json(
+      { error: "Kelas tidak ditemukan" },
+      { status: 404 },
+    );
+  }
+
+  if (data.status === "PUBLISHED" && !existing.hasCertificateTemplate) {
+    return NextResponse.json(
+      {
+        error:
+          "Status Terbit baru bisa dipilih setelah sertifikat kelas dibuat",
+      },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.course.update({
+        where: { id },
+        data: {
+          title: data.title,
+          category: data.category,
+          level: data.level,
+          price: data.price,
+          discountPrice,
+          status: data.status,
+          description: data.description,
+          cardTheme: data.cardTheme,
+        },
+        select: { title: true, code: true },
+      });
+      await createAuditLog(
+        {
+          actorId: admin.id,
+          action: "Memperbarui kelas",
+          target: updated.title,
+          detail: `Data kelas ${updated.code} diperbarui`,
+        },
+        tx,
+      );
+    });
+
+    return NextResponse.json({
+      message: `Perubahan kelas ${data.title} berhasil disimpan.`,
+    });
+  } catch (error) {
+    return actionErrorResponse(
+      error,
+      "Gagal memperbarui kelas. Coba lagi beberapa saat.",
+    );
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const authResult = await requireAdminApi();
+  if (!authResult.ok) {
+    return authResult.response;
+  }
+  const admin = authResult.admin;
+  const { id } = await context.params;
+
+  try {
+    const files = await prisma.$transaction(async (tx) => {
+      const course = await tx.course.findUnique({
+        where: { id },
+        include: {
+          chapters: {
+            include: {
+              materials: {
+                select: {
+                  videoSource: true,
+                  videoPathOrUrl: true,
+                  articleImagePath: true,
+                  slideOriginalPath: true,
+                  slidePdfPath: true,
+                },
+              },
+            },
+          },
+        },
+      });
+      if (!course) {
+        throw new AdminActionError("Kelas tidak ditemukan", 404);
+      }
+
+      const filePaths: string[] = [];
+      for (const chapter of course.chapters) {
+        for (const material of chapter.materials) {
+          if (material.videoPathOrUrl?.startsWith("videos/")) {
+            filePaths.push(material.videoPathOrUrl);
+          }
+          if (material.articleImagePath) {
+            filePaths.push(material.articleImagePath);
+          }
+          if (material.slideOriginalPath) {
+            filePaths.push(material.slideOriginalPath);
+          }
+          if (material.slidePdfPath) {
+            filePaths.push(material.slidePdfPath);
+          }
+        }
+      }
+
+      await tx.course.delete({ where: { id } });
+      await createAuditLog(
+        {
+          actorId: admin.id,
+          action: "Menghapus kelas",
+          target: course.title,
+          detail: `Kelas ${course.code} beserta bab dan materinya dihapus`,
+        },
+        tx,
+      );
+      return filePaths;
+    });
+
+    await cleanupStorageFiles(files);
+    return NextResponse.json({
+      message: "Kelas berhasil dihapus permanen.",
+    });
+  } catch (error) {
+    return actionErrorResponse(
+      error,
+      "Gagal menghapus kelas. Coba lagi beberapa saat.",
+    );
+  }
+}

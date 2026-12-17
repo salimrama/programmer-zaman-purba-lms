@@ -71,7 +71,9 @@ Saat bekerja di **Tahap 1 (Paralel)**, setiap sub-agent **DILARANG KERAS** mengu
   - `@vidstack/react` untuk pemutar Video (mendukung streaming HTTP Range video lokal `.mp4` dan embed YouTube).
   - `react-pdf` + `pdfjs-dist` untuk penampil Slide PDF interaktif per halaman (`halaman / total`).
 - **Sertifikat PDF & Konversi PPTX:**
-  - `pdf-lib` untuk menempelkan teks dinamis (Nama Siswa, Nama Kelas, Tanggal Terbit, Kode Sertifikat) ke template `storage/templates/certificate-base.pdf`.
+  - `pdf-lib` untuk menempelkan data dinamis ke template `storage/templates/certificate-base.pdf`. Template PDF tersebut memuat teks placeholder `Tanggal`, `Kode_Sertifikat`, `Nama_Siswa`, dan `Nama_Kelas`. Saat generate sertifikat:
+    1. Periksa apakah keempat nama tersebut merupakan *PDF Form Fields* (AcroForm); jika ya, isi langsung nilainya lewat `form.getTextField(...)`.
+    2. Jika berupa teks statis biasa, **gambar kotak persegi panjang penutup sewarna latar sertifikat (`#FAF9F5`)** tepat di atas area tulisan placeholder tersebut (berdasarkan koordinat & ukuran kotak penutup `bgWidth`/`bgHeight` pada `certCoordConfig`) lebih dulu sebelum menuliskan teks asli siswa di atasnya agar tulisan tidak saling bertumpuk.
   - LibreOffice headless (`soffice --headless --convert-to pdf`) di dalam container Docker untuk mengonversi file `.ppt`/`.pptx` unggahan admin menjadi `.pdf`.
 - **Tabel Data, Ekspor CSV, Email & Cron:**
   - `@tanstack/react-table` dan `papaparse` untuk tabel admin & ekspor CSV.

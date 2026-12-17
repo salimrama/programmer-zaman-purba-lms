@@ -1,0 +1,616 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  Download,
+  ExternalLink,
+  Lock,
+} from "lucide-react";
+import { StudentShell } from "@/components/student/StudentShell";
+import {
+  getUnreadNotificationCount,
+  requireStudentSession,
+} from "@/components/student/server-session";
+import { CourseOutline } from "@/components/player/CourseOutline";
+import { buttonVariants } from "@/components/ui/Button";
+import type { CourseCardTheme, OutlineChapter } from "@/components/player/types";
+import { prisma } from "@/lib/db";
+import { formatDateId } from "@/lib/utils";
+import { buildFileUrl } from "@/components/student/utils";
+import { issueCertificateIfMissing } from "@/app/api/learning/_lib/learning";
+
+export const metadata: Metadata = {
+  title: "Kelulusan",
+};
+
+const LEVEL_LABELS: Record<string, string> = {
+  PEMULA: "Pemula",
+  MENENGAH: "Menengah",
+  MAHIR: "Mahir",
+};
+
+const THEME_CLASSES: Record<CourseCardTheme, string> = {
+  CORAL: "bg-coral",
+  LIME: "bg-lime",
+  PURPLE: "bg-purple",
+};
+
+function getRecommendationCounts(
+  chapters: Array<{ _count: { materials: number } }>,
+) {
+  return {
+    chapterCount: chapters.length,
+    materialCount: chapters.reduce(
+      (total, chapter) => total + chapter._count.materials,
+      0,
+    ),
+  };
+}
+
+export default async function BelajarSelesaiPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const user = await requireStudentSession(`/belajar/${slug}/selesai`);
+
+  const course = await prisma.course.findUnique({
+    where: { slug },
+    include: {
+      chapters: {
+        orderBy: { order: "asc" },
+        include: {
+          materials: {
+            orderBy: { order: "asc" },
+            include: {
+              _count: { select: { quizQuestions: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!course) {
+    notFound();
+  }
+
+  const enrollment = await prisma.enrollment.findUnique({
+    where: {
+      userId_courseId: {
+        userId: user.id,
+        courseId: course.id,
+      },
+    },
+    select: {
+      id: true,
+      status: true,
+      progressPercent: true,
+      completedAt: true,
+    },
+  });
+
+  if (!enrollment || enrollment.status !== "ACTIVE") {
+    const unread = await getUnreadNotificationCount(user.id);
+    return (
+      <StudentShell
+        user={{
+          name: user.name,
+          role: user.role,
+          unreadNotifications: unread,
+        }}
+      >
+        <div className="mx-auto max-w-2xl rounded-2xl border-[1.5px] border-ink bg-surface p-8 text-center shadow-hard">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-ink bg-sand">
+            <Lock aria-hidden="true" className="h-6 w-6 text-ink" />
+          </span>
+          <h1 className="mt-4 font-serif text-3xl font-semibold tracking-tight text-ink">
+            Akses kelas belum aktif
+          </h1>
+          <p className="mt-2 text-sm text-muted">
+            Halaman kelulusan hanya dapat dibuka oleh siswa dengan akses aktif
+            pada kelas {course.title}.
+          </p>
+          <Link
+            href="/kelas-saya"
+            className={buttonVariants({
+              variant: "primary",
+              size: "md",
+              className: "mt-5",
+            })}
+          >
+            Kembali ke Kelas saya
+          </Link>
+        </div>
+      </StudentShell>
+    );
+  }
+
+  const progressRows = await prisma.materialProgress.findMany({
+    where: {
+      enrollmentId: enrollment.id,
+      isCompleted: true,
+    },
+    select: { materialId: true },
+  });
+  const completedSet = new Set(progressRows.map((row) => row.materialId));
+
+  const flatMaterials = course.chapters.flatMap((chapter) =>
+    chapter.materials.map((material) => ({
+      ...material,
+      chapterTitle: chapter.title,
+      isCompleted: completedSet.has(material.id),
+    })),
+  );
+
+  const totalMaterials = flatMaterials.length;
+  const completedMaterials = flatMaterials.filter(
+    (material) => material.isCompleted,
+  ).length;
+  const isCompleted =
+    totalMaterials > 0 &&
+    (completedMaterials === totalMaterials ||
+      enrollment.progressPercent >= 100 ||
+      enrollment.completedAt !== null);
+
+  if (!isCompleted) {
+    redirect(`/belajar/${course.slug}`);
+  }
+
+  const quizCount = flatMaterials.filter(
+    (material) => material.type === "QUIZ",
+  ).length;
+
+  let certificate = await prisma.certificate.findUnique({
+    where: {
+      userId_courseId: {
+        userId: user.id,
+        courseId: course.id,
+      },
+    },
+    select: {
+      id: true,
+      certificateCode: true,
+      pdfPath: true,
+      issuedAt: true,
+    },
+  });
+
+  let certificateError: string | null = null;
+  if (!certificate) {
+    try {
+      const issued = await issueCertificateIfMissing(
+        user.id,
+        course.id,
+        enrollment.id,
+      );
+      certificate = {
+        id: issued.certificate.id,
+        certificateCode: issued.certificate.certificateCode,
+        pdfPath: issued.certificate.pdfPath,
+        issuedAt: issued.certificate.issuedAt,
+      };
+    } catch (error) {
+      certificateError =
+        error instanceof Error
+          ? error.message
+          : "Sertifikat belum dapat dibuat. Coba muat ulang halaman ini.";
+    }
+  }
+
+  const unreadNotifications = await getUnreadNotificationCount(user.id);
+
+  const outlineChapters: OutlineChapter[] = course.chapters.map((chapter) => ({
+    id: chapter.id,
+    title: chapter.title,
+    order: chapter.order,
+    materials: chapter.materials.map((material) => ({
+      id: material.id,
+      title: material.title,
+      type: material.type,
+      durationSeconds: material.durationSeconds,
+      quizQuestionCount: material._count.quizQuestions,
+      slidePageCount: material.slidePageCount,
+      isCompleted: true,
+      isLocked: false,
+    })),
+  }));
+
+  const completedAt = enrollment.completedAt ?? certificate?.issuedAt ?? null;
+
+  const candidates = await prisma.course.findMany({
+    where: {
+      status: "PUBLISHED",
+      id: { not: course.id },
+      enrollments: {
+        none: {
+          userId: user.id,
+          status: "ACTIVE",
+        },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 8,
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      category: true,
+      level: true,
+      description: true,
+      cardTheme: true,
+      chapters: {
+        select: {
+          _count: {
+            select: { materials: true },
+          },
+        },
+      },
+    },
+  });
+
+  const sortedCandidates = [...candidates].sort((a, b) => {
+    const aPriority = a.category === course.category ? 0 : 1;
+    const bPriority = b.category === course.category ? 0 : 1;
+    return aPriority - bPriority;
+  });
+  const recommendations = sortedCandidates.slice(0, 2);
+
+  const certificateUrl = certificate
+    ? buildFileUrl(certificate.pdfPath)
+    : null;
+  const issuedDateText = certificate
+    ? formatDateId(certificate.issuedAt, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : completedAt
+      ? formatDateId(completedAt, {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      : null;
+
+  return (
+    <StudentShell
+      user={{
+        name: user.name,
+        role: user.role,
+        unreadNotifications,
+      }}
+    >
+      <div className="space-y-6">
+        <div>
+          <Link
+            href="/kelas-saya"
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-ink transition-colors hover:text-olive"
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            Kembali ke Kelas saya
+          </Link>
+
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                {course.category.toUpperCase()}
+              </p>
+              <h1 className="mt-1.5 font-serif text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
+                {course.title}
+              </h1>
+              <p className="mt-2 text-xs text-muted">
+                {completedMaterials} dari {totalMaterials} materi selesai
+                {completedAt
+                  ? ` · ${formatDateId(completedAt, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}`
+                  : ""}
+              </p>
+            </div>
+
+            <span className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-lime px-4 text-xs font-semibold text-ink shadow-hard-sm">
+              <Check aria-hidden="true" className="h-4 w-4" />
+              Selesai
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
+          <div className="min-w-0 space-y-5">
+            <section
+              aria-labelledby="kelas-selesai-heading"
+              className="rounded-2xl border-[1.5px] border-ink bg-lime p-6 shadow-hard sm:p-8"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink/80">
+                    KELAS SELESAI
+                  </p>
+                  <h2
+                    id="kelas-selesai-heading"
+                    className="mt-2 font-serif text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl"
+                  >
+                    Selamat, kelas selesai!
+                  </h2>
+                  <p className="mt-2 text-sm text-ink/80">
+                    Kamu sudah menyelesaikan seluruh {totalMaterials} materi di{" "}
+                    {course.title}.
+                  </p>
+                </div>
+                <div className="text-left sm:text-right">
+                  <p className="font-serif text-5xl font-semibold leading-none tracking-tight text-ink">
+                    100%
+                  </p>
+                  <p className="mt-1 text-xs text-ink/80">
+                    {completedMaterials} dari {totalMaterials} materi
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section
+              aria-labelledby="sertifikat-kelulusan-heading"
+              className="rounded-2xl border-[1.5px] border-ink bg-surface p-6 shadow-hard sm:p-7"
+            >
+              <div>
+                <h2
+                  id="sertifikat-kelulusan-heading"
+                  className="font-serif text-2xl font-semibold tracking-tight text-ink"
+                >
+                  Sertifikat kelulusan
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  Sertifikat sudah tersedia. Unduh atau lihat versi lengkapnya.
+                </p>
+              </div>
+
+              {certificate && certificateUrl ? (
+                <div className="mt-5">
+                  <div className="overflow-hidden rounded-xl border border-ink bg-cream">
+                    <iframe
+                      src={certificateUrl}
+                      title={`Pratinjau sertifikat ${user.name}`}
+                      width="100%"
+                      height={420}
+                      loading="lazy"
+                      className="h-[320px] w-full border-0 sm:h-[420px]"
+                    />
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                    <span>
+                      Kode sertifikat:{" "}
+                      <strong className="font-semibold text-ink">
+                        {certificate.certificateCode}
+                      </strong>
+                    </span>
+                    {issuedDateText && <span>Terbit {issuedDateText}</span>}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <a
+                      href={certificateUrl}
+                      download
+                      className={buttonVariants({
+                        variant: "primary",
+                        size: "md",
+                      })}
+                    >
+                      <Download aria-hidden="true" className="h-4 w-4" />
+                      Unduh sertifikat
+                    </a>
+                    <a
+                      href={certificateUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonVariants({
+                        variant: "secondary",
+                        size: "md",
+                      })}
+                    >
+                      <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                      Lihat sertifikat
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-5 rounded-xl border border-[#a6261e] bg-[#f7dcd8] p-4 text-sm text-[#a6261e]">
+                  <p className="font-semibold">
+                    Sertifikat belum dapat dibuat
+                  </p>
+                  <p className="mt-1">
+                    {certificateError ??
+                      "Muat ulang halaman ini untuk mencoba menerbitkan sertifikat lagi. Bila masih gagal, hubungi admin."}
+                  </p>
+                </div>
+              )}
+            </section>
+
+            <section
+              aria-labelledby="ringkasan-belajar-heading"
+              className="rounded-2xl border-[1.5px] border-ink bg-surface p-6 shadow-hard sm:p-7"
+            >
+              <h2
+                id="ringkasan-belajar-heading"
+                className="font-serif text-2xl font-semibold tracking-tight text-ink"
+              >
+                Ringkasan belajar
+              </h2>
+
+              <div className="mt-5 grid grid-cols-3 gap-4">
+                <div>
+                  <p className="font-serif text-3xl font-semibold leading-none text-ink">
+                    {totalMaterials}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">Materi</p>
+                </div>
+                <div>
+                  <p className="font-serif text-3xl font-semibold leading-none text-ink">
+                    {course.chapters.length}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">Bab</p>
+                </div>
+                <div>
+                  <p className="font-serif text-3xl font-semibold leading-none text-ink">
+                    {quizCount}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">Kuis</p>
+                </div>
+              </div>
+
+              <ul className="mt-5 space-y-3 border-t border-subtle pt-4">
+                {course.chapters.map((chapter) => (
+                  <li
+                    key={chapter.id}
+                    className="flex flex-wrap items-center gap-2.5"
+                  >
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink bg-lime text-ink">
+                      <Check aria-hidden="true" className="h-3 w-3" />
+                    </span>
+                    <span className="text-sm font-medium text-ink">
+                      {chapter.title}
+                    </span>
+                    <span className="text-xs text-muted">
+                      {chapter.materials.length} materi
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <aside className="space-y-5">
+            <section
+              aria-labelledby="progres-kelas-selesai-heading"
+              className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2
+                  id="progres-kelas-selesai-heading"
+                  className="text-sm font-semibold text-ink"
+                >
+                  Progres kelas
+                </h2>
+                <p className="font-serif text-2xl font-semibold leading-none tracking-tight text-ink">
+                  100%
+                </p>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Progres kelas"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={100}
+                className="mt-3 h-2 w-full overflow-hidden rounded-full bg-sand"
+              >
+                <div className="h-full w-full rounded-full bg-olive" />
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                {completedMaterials} dari {totalMaterials} materi selesai
+              </p>
+            </section>
+
+            <CourseOutline
+              courseSlug={course.slug}
+              chapters={outlineChapters}
+              defaultOpenChapterIds={course.chapters.map(
+                (chapter) => chapter.id,
+              )}
+            />
+          </aside>
+        </div>
+
+        {recommendations.length > 0 && (
+          <section aria-labelledby="rekomendasi-kelas-heading">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+              REKOMENDASI
+            </p>
+            <h2
+              id="rekomendasi-kelas-heading"
+              className="mt-1 font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+            >
+              Lanjutkan belajar
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              Kelas yang cocok setelah menyelesaikan {course.title}.
+            </p>
+
+            <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+              {recommendations.map((recommendation) => {
+                const counts = getRecommendationCounts(
+                  recommendation.chapters,
+                );
+                const theme = (
+                  ["CORAL", "LIME", "PURPLE"].includes(
+                    recommendation.cardTheme,
+                  )
+                    ? recommendation.cardTheme
+                    : "CORAL"
+                ) as CourseCardTheme;
+                return (
+                  <article
+                    key={recommendation.id}
+                    className={`flex flex-col rounded-2xl border-[1.5px] border-ink p-5 shadow-hard ${
+                      THEME_CLASSES[theme]
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink/80">
+                        {recommendation.category.toUpperCase()}
+                      </p>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink/80">
+                        {LEVEL_LABELS[recommendation.level] ??
+                          recommendation.level}
+                      </p>
+                    </div>
+
+                    <h3 className="mt-2 font-serif text-2xl font-semibold leading-tight tracking-tight text-ink">
+                      {recommendation.title}
+                    </h3>
+                    <p className="mt-1.5 text-xs text-ink/80">
+                      {counts.materialCount} materi · {counts.chapterCount} bab
+                    </p>
+                    <p className="mt-2 line-clamp-2 text-sm text-ink/80">
+                      {recommendation.description}
+                    </p>
+
+                    <div className="mt-auto pt-5">
+                      <Link
+                        href={`/kelas/${recommendation.slug}`}
+                        className={buttonVariants({
+                          variant: "primary",
+                          size: "md",
+                          className: "w-full",
+                        })}
+                      >
+                        Lihat kelas
+                        <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        <div>
+          <Link
+            href="/kelas-saya"
+            className={buttonVariants({ variant: "primary", size: "md" })}
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            Kembali ke Kelas saya
+          </Link>
+        </div>
+      </div>
+    </StudentShell>
+  );
+}

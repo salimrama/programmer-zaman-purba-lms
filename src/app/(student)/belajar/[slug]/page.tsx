@@ -1,0 +1,630 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  Check,
+  ChevronLeft,
+  Lock,
+} from "lucide-react";
+import { StudentShell } from "@/components/student/StudentShell";
+import {
+  getUnreadNotificationCount,
+  requireStudentSession,
+} from "@/components/student/server-session";
+import { VideoPlayer } from "@/components/player/VideoPlayer";
+import { ArticleViewer } from "@/components/player/ArticleViewer";
+import { SlideViewer } from "@/components/player/SlideViewer";
+import { QuizPlayer } from "@/components/player/QuizPlayer";
+import { MaterialNavigation } from "@/components/player/MaterialNavigation";
+import { MaterialDiscussion } from "@/components/player/MaterialDiscussion";
+import { CourseOutline } from "@/components/player/CourseOutline";
+import { buttonVariants } from "@/components/ui/Button";
+import type {
+  ForumThreadItem,
+  OutlineChapter,
+} from "@/components/player/types";
+import { prisma } from "@/lib/db";
+import { cn } from "@/lib/utils";
+import {
+  formatDurationText,
+  formatRelativeTimeId,
+} from "@/components/student/utils";
+import { serializeThread } from "@/app/api/forum/_lib/forum";
+
+export const metadata: Metadata = {
+  title: "Belajar",
+};
+
+interface FlatMaterial {
+  id: string;
+  title: string;
+  type: string;
+  order: number;
+  durationSeconds: number | null;
+  videoSource: string | null;
+  videoPathOrUrl: string | null;
+  articleContent: unknown;
+  articleImagePath: string | null;
+  articleTags: unknown;
+  slideOriginalPath: string | null;
+  slidePdfPath: string | null;
+  slidePageCount: number | null;
+  slideFileSizeBytes: number | null;
+  quizQuestionCount: number;
+  chapterId: string;
+  chapterTitle: string;
+  chapterNumber: number;
+  position: number;
+  index: number;
+  isCompleted: boolean;
+  isLocked: boolean;
+}
+
+function buildMaterialMeta(material: FlatMaterial, totalMaterials: number) {
+  const parts = [`Materi ${material.position} dari ${totalMaterials}`];
+  if (material.type === "VIDEO") {
+    parts.push("Video");
+    const duration = formatDurationText(material.durationSeconds);
+    if (duration) {
+      parts.push(duration);
+    }
+  } else if (material.type === "ARTICLE") {
+    parts.push("Artikel");
+    const duration = formatDurationText(material.durationSeconds);
+    if (duration) {
+      parts.push(`${duration} baca`);
+    }
+  } else if (material.type === "SLIDE") {
+    parts.push("Slide");
+    if (material.slidePageCount) {
+      parts.push(`${material.slidePageCount} halaman`);
+    }
+  } else if (material.type === "QUIZ") {
+    parts.push("Kuis");
+    if (material.quizQuestionCount > 0) {
+      parts.push(`${material.quizQuestionCount} soal`);
+    }
+  }
+  return parts.join(" · ");
+}
+
+export default async function BelajarPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ materi?: string | string[] }>;
+}) {
+  const { slug } = await params;
+  const { materi } = await searchParams;
+  const user = await requireStudentSession(
+    `/belajar/${slug}${materi ? `?materi=${Array.isArray(materi) ? materi[0] : materi}` : ""}`,
+  );
+  const unreadNotifications = await getUnreadNotificationCount(user.id);
+
+  const course = await prisma.course.findUnique({
+    where: { slug },
+    include: {
+      chapters: {
+        orderBy: { order: "asc" },
+        include: {
+          materials: {
+            orderBy: { order: "asc" },
+            include: {
+              _count: {
+                select: { quizQuestions: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!course) {
+    notFound();
+  }
+
+  const shellUser = {
+    name: user.name,
+    role: user.role,
+    unreadNotifications,
+  };
+
+  const enrollment = await prisma.enrollment.findUnique({
+    where: {
+      userId_courseId: {
+        userId: user.id,
+        courseId: course.id,
+      },
+    },
+    select: {
+      id: true,
+      status: true,
+      progressPercent: true,
+      completedAt: true,
+      lastAccessedAt: true,
+      createdAt: true,
+    },
+  });
+
+  if (!enrollment || enrollment.status !== "ACTIVE") {
+    return (
+      <StudentShell user={shellUser}>
+        <div className="mx-auto max-w-2xl rounded-2xl border-[1.5px] border-ink bg-surface p-8 text-center shadow-hard">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-ink bg-sand">
+            <Lock aria-hidden="true" className="h-6 w-6 text-ink" />
+          </span>
+          <h1 className="mt-4 font-serif text-3xl font-semibold tracking-tight text-ink">
+            Akses kelas belum aktif
+          </h1>
+          <p className="mt-2 text-sm text-muted">
+            Kamu belum memiliki akses aktif ke kelas {course.title}. Selesaikan
+            pembelian terlebih dahulu atau hubungi admin bila kamu merasa sudah
+            membayar.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link
+              href={`/kelas/${course.slug}`}
+              className={buttonVariants({ variant: "primary", size: "md" })}
+            >
+              Lihat detail kelas
+            </Link>
+            <Link
+              href="/kelas-saya"
+              className={buttonVariants({ variant: "secondary", size: "md" })}
+            >
+              Kembali ke Kelas saya
+            </Link>
+          </div>
+        </div>
+      </StudentShell>
+    );
+  }
+
+  const progressRows = await prisma.materialProgress.findMany({
+    where: {
+      enrollmentId: enrollment.id,
+      isCompleted: true,
+    },
+    select: { materialId: true },
+  });
+  const completedSet = new Set(progressRows.map((row) => row.materialId));
+
+  const flatMaterials: FlatMaterial[] = [];
+  for (const [chapterIndex, chapter] of course.chapters.entries()) {
+    for (const material of chapter.materials) {
+      const index = flatMaterials.length;
+      const isLocked =
+        index > 0 &&
+        !completedSet.has(flatMaterials[index - 1]?.id ?? "");
+      flatMaterials.push({
+        id: material.id,
+        title: material.title,
+        type: material.type,
+        order: material.order,
+        durationSeconds: material.durationSeconds,
+        videoSource: material.videoSource,
+        videoPathOrUrl: material.videoPathOrUrl,
+        articleContent: material.articleContent,
+        articleImagePath: material.articleImagePath,
+        articleTags: material.articleTags,
+        slideOriginalPath: material.slideOriginalPath,
+        slidePdfPath: material.slidePdfPath,
+        slidePageCount: material.slidePageCount,
+        slideFileSizeBytes: material.slideFileSizeBytes,
+        quizQuestionCount: material._count.quizQuestions,
+        chapterId: chapter.id,
+        chapterTitle: chapter.title,
+        chapterNumber: chapterIndex + 1,
+        position: index + 1,
+        index,
+        isCompleted: completedSet.has(material.id),
+        isLocked,
+      });
+    }
+  }
+
+  const totalMaterials = flatMaterials.length;
+  const completedMaterials = flatMaterials.filter(
+    (material) => material.isCompleted,
+  ).length;
+  const progressPercent =
+    totalMaterials > 0
+      ? Math.min(
+          100,
+          Math.round((completedMaterials / totalMaterials) * 100),
+        )
+      : 0;
+  const courseCompleted =
+    totalMaterials > 0 && completedMaterials === totalMaterials;
+
+  const requestedId = Array.isArray(materi) ? materi[0] : materi;
+  const requestedMaterial = requestedId
+    ? flatMaterials.find((material) => material.id === requestedId)
+    : undefined;
+
+  const activeMaterial: FlatMaterial | null =
+    requestedMaterial ??
+    flatMaterials.find(
+      (material) => !material.isCompleted && !material.isLocked,
+    ) ??
+    flatMaterials.find((material) => !material.isLocked) ??
+    flatMaterials[0] ??
+    null;
+
+  const activeLocked = activeMaterial?.isLocked ?? false;
+  const previousAccess = enrollment.lastAccessedAt;
+
+  if (activeMaterial && !activeLocked) {
+    await prisma.enrollment.update({
+      where: { id: enrollment.id },
+      data: { lastAccessedAt: new Date() },
+    });
+  }
+
+  const unlockedTarget =
+    flatMaterials.find(
+      (material) => !material.isLocked && !material.isCompleted,
+    ) ??
+    flatMaterials.find((material) => !material.isLocked) ??
+    null;
+
+  const previousMaterial =
+    activeMaterial && activeMaterial.index > 0
+      ? flatMaterials[activeMaterial.index - 1]
+      : null;
+  const nextMaterial =
+    activeMaterial && activeMaterial.index < flatMaterials.length - 1
+      ? flatMaterials[activeMaterial.index + 1]
+      : null;
+
+  const previousHref =
+    previousMaterial && !previousMaterial.isLocked
+      ? `/belajar/${course.slug}?materi=${previousMaterial.id}`
+      : null;
+  const nextHref =
+    nextMaterial && !nextMaterial.isLocked
+      ? `/belajar/${course.slug}?materi=${nextMaterial.id}`
+      : null;
+  const nextLocked = Boolean(nextMaterial?.isLocked);
+
+  let initialThreads: ForumThreadItem[] = [];
+  if (activeMaterial && !activeLocked) {
+    const threads = await prisma.forumThread.findMany({
+      where: { materialId: activeMaterial.id },
+      orderBy: { createdAt: "asc" },
+      include: {
+        user: { select: { id: true, name: true } },
+        replies: {
+          orderBy: { createdAt: "asc" },
+          include: {
+            user: { select: { id: true, name: true } },
+          },
+        },
+        likes: {
+          where: { userId: user.id },
+          select: { userId: true },
+        },
+      },
+    });
+    initialThreads = threads.map(serializeThread);
+  }
+
+  const materialStatusMap = new Map(
+    flatMaterials.map((material) => [material.id, material]),
+  );
+  const outlineChapters: OutlineChapter[] = course.chapters.map((chapter) => ({
+    id: chapter.id,
+    title: chapter.title,
+    order: chapter.order,
+    materials: chapter.materials.map((material) => {
+      const status = materialStatusMap.get(material.id);
+      return {
+        id: material.id,
+        title: material.title,
+        type: material.type,
+        durationSeconds: material.durationSeconds,
+        quizQuestionCount: material._count.quizQuestions,
+        slidePageCount: material.slidePageCount,
+        isCompleted: status?.isCompleted ?? false,
+        isLocked: status?.isLocked ?? false,
+      };
+    }),
+  }));
+
+  const headerMetaParts = [
+    `${course.chapters.length} bab`,
+    `${totalMaterials} materi`,
+    `${progressPercent}% selesai`,
+  ];
+  if (previousAccess) {
+    headerMetaParts.push(
+      `Terakhir dibuka ${formatRelativeTimeId(previousAccess)}`,
+    );
+  }
+
+  const activeChapterLabel = activeMaterial
+    ? `BAB ${activeMaterial.chapterNumber} · MATERI ${activeMaterial.position}`
+    : "";
+
+  return (
+    <StudentShell user={shellUser}>
+      <div className="space-y-6">
+        <div>
+          <Link
+            href="/kelas-saya"
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-ink transition-colors hover:text-olive"
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            Kembali ke Kelas saya
+          </Link>
+
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                {course.category.toUpperCase()}
+              </p>
+              <h1 className="mt-1.5 font-serif text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
+                {course.title}
+              </h1>
+              <p className="mt-2 text-xs text-muted">
+                {headerMetaParts.join(" · ")}
+              </p>
+            </div>
+
+            {courseCompleted ? (
+              <Link
+                href={`/belajar/${course.slug}/selesai`}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-lime px-4 text-xs font-semibold text-ink shadow-hard-sm"
+              >
+                <Check aria-hidden="true" className="h-4 w-4" />
+                Selesai
+              </Link>
+            ) : (
+              <span className="inline-flex min-h-11 items-center gap-2 rounded-full border border-subtle bg-surface px-4 text-xs font-semibold text-ink">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-coral"
+                />
+                Sedang dipelajari
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
+          <div className="min-w-0 space-y-5">
+            {!activeMaterial ? (
+              <div className="rounded-2xl border-[1.5px] border-ink bg-surface p-8 text-center shadow-hard">
+                <h2 className="font-serif text-2xl font-semibold tracking-tight text-ink">
+                  Kelas belum memiliki materi
+                </h2>
+                <p className="mt-2 text-sm text-muted">
+                  Admin belum menambahkan bab dan materi untuk kelas ini. Cek
+                  kembali nanti.
+                </p>
+              </div>
+            ) : activeLocked ? (
+              <div className="rounded-2xl border-[1.5px] border-ink bg-surface p-8 text-center shadow-hard">
+                <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-ink bg-sand">
+                  <Lock aria-hidden="true" className="h-6 w-6 text-ink" />
+                </span>
+                <h2 className="mt-4 font-serif text-2xl font-semibold tracking-tight text-ink">
+                  Materi masih terkunci
+                </h2>
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted">
+                  Selesaikan materi sebelumnya
+                  {previousMaterial ? `, ${previousMaterial.title},` : ""}{" "}
+                  terlebih dahulu untuk membuka materi ini.
+                </p>
+                <Link
+                  href={
+                    unlockedTarget
+                      ? `/belajar/${course.slug}?materi=${unlockedTarget.id}`
+                      : `/belajar/${course.slug}`
+                  }
+                  className={buttonVariants({
+                    variant: "primary",
+                    size: "md",
+                    className: "mt-5",
+                  })}
+                >
+                  Buka materi aktif
+                </Link>
+              </div>
+            ) : (
+              <>
+                {activeMaterial.type === "VIDEO" && (
+                  <div className="space-y-5">
+                    <VideoPlayer
+                      title={activeMaterial.title}
+                      chapterLabel={activeChapterLabel}
+                      videoSource={activeMaterial.videoSource}
+                      videoPathOrUrl={activeMaterial.videoPathOrUrl}
+                    />
+                    <MaterialNavigation
+                      courseSlug={course.slug}
+                      materialId={activeMaterial.id}
+                      materialType={activeMaterial.type}
+                      materialTitle={activeMaterial.title}
+                      materialMeta={buildMaterialMeta(
+                        activeMaterial,
+                        totalMaterials,
+                      )}
+                      isCompleted={activeMaterial.isCompleted}
+                      previousHref={previousHref}
+                      nextHref={nextHref}
+                      nextLocked={nextLocked}
+                      nextTitle={nextMaterial?.title ?? null}
+                    />
+                  </div>
+                )}
+
+                {activeMaterial.type === "ARTICLE" && (
+                  <div className="space-y-5">
+                    <ArticleViewer
+                      title={activeMaterial.title}
+                      content={activeMaterial.articleContent}
+                      imagePath={activeMaterial.articleImagePath}
+                      tags={activeMaterial.articleTags}
+                      durationSeconds={activeMaterial.durationSeconds}
+                    />
+                    <MaterialNavigation
+                      courseSlug={course.slug}
+                      materialId={activeMaterial.id}
+                      materialType={activeMaterial.type}
+                      materialTitle={activeMaterial.title}
+                      materialMeta={buildMaterialMeta(
+                        activeMaterial,
+                        totalMaterials,
+                      )}
+                      isCompleted={activeMaterial.isCompleted}
+                      previousHref={previousHref}
+                      nextHref={nextHref}
+                      nextLocked={nextLocked}
+                      nextTitle={nextMaterial?.title ?? null}
+                      hideHeading
+                    />
+                  </div>
+                )}
+
+                {activeMaterial.type === "SLIDE" && (
+                  <div className="space-y-5">
+                    <SlideViewer
+                      title={activeMaterial.title}
+                      chapterLabel={activeChapterLabel}
+                      pdfPath={activeMaterial.slidePdfPath}
+                      originalPath={activeMaterial.slideOriginalPath}
+                      pageCount={activeMaterial.slidePageCount}
+                      fileSizeBytes={activeMaterial.slideFileSizeBytes}
+                    />
+                    <MaterialNavigation
+                      courseSlug={course.slug}
+                      materialId={activeMaterial.id}
+                      materialType={activeMaterial.type}
+                      materialTitle={activeMaterial.title}
+                      materialMeta={buildMaterialMeta(
+                        activeMaterial,
+                        totalMaterials,
+                      )}
+                      isCompleted={activeMaterial.isCompleted}
+                      previousHref={previousHref}
+                      nextHref={nextHref}
+                      nextLocked={nextLocked}
+                      nextTitle={nextMaterial?.title ?? null}
+                    />
+                  </div>
+                )}
+
+                {activeMaterial.type === "QUIZ" && (
+                  <div className="space-y-5">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                        {activeChapterLabel}
+                      </p>
+                      <h2 className="mt-1.5 font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+                        {activeMaterial.title}
+                      </h2>
+                      <p className="mt-1 text-xs text-muted">
+                        {activeMaterial.quizQuestionCount > 0
+                          ? `${activeMaterial.quizQuestionCount} soal`
+                          : "Belum ada soal"}{" "}
+                        · Pilih satu jawaban yang paling tepat.
+                      </p>
+                    </div>
+                    <QuizPlayer
+                      materialId={activeMaterial.id}
+                      courseSlug={course.slug}
+                      alreadyCompleted={activeMaterial.isCompleted}
+                    />
+                    <MaterialNavigation
+                      courseSlug={course.slug}
+                      materialId={activeMaterial.id}
+                      materialType={activeMaterial.type}
+                      materialTitle={activeMaterial.title}
+                      materialMeta={buildMaterialMeta(
+                        activeMaterial,
+                        totalMaterials,
+                      )}
+                      isCompleted={activeMaterial.isCompleted}
+                      previousHref={previousHref}
+                      nextHref={nextHref}
+                      nextLocked={nextLocked}
+                      nextTitle={nextMaterial?.title ?? null}
+                      hideHeading
+                    />
+                  </div>
+                )}
+
+                {activeMaterial.type !== "VIDEO" &&
+                  activeMaterial.type !== "ARTICLE" &&
+                  activeMaterial.type !== "SLIDE" &&
+                  activeMaterial.type !== "QUIZ" && (
+                    <div className="rounded-2xl border-[1.5px] border-ink bg-surface p-6 shadow-hard">
+                      <p className="text-sm text-muted">
+                        Tipe materi ini belum dapat ditampilkan.
+                      </p>
+                    </div>
+                  )}
+
+                <MaterialDiscussion
+                  materialId={activeMaterial.id}
+                  initialThreads={initialThreads}
+                  currentUserId={user.id}
+                  canPost
+                />
+              </>
+            )}
+          </div>
+
+          <aside className="space-y-5">
+            <section
+              aria-labelledby="progres-kelas-heading"
+              className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2
+                  id="progres-kelas-heading"
+                  className="text-sm font-semibold text-ink"
+                >
+                  Progres kelas
+                </h2>
+                <p className="font-serif text-2xl font-semibold leading-none tracking-tight text-ink">
+                  {progressPercent}%
+                </p>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Progres kelas"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progressPercent}
+                className="mt-3 h-2 w-full overflow-hidden rounded-full bg-sand"
+              >
+                <div
+                  className={cn(
+                    "h-full rounded-full bg-olive",
+                    progressPercent === 0 && "min-w-0",
+                  )}
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                {completedMaterials} dari {totalMaterials} materi selesai
+              </p>
+            </section>
+
+            <CourseOutline
+              courseSlug={course.slug}
+              chapters={outlineChapters}
+              activeMaterialId={
+                activeMaterial && !activeLocked ? activeMaterial.id : null
+              }
+            />
+          </aside>
+        </div>
+      </div>
+    </StudentShell>
+  );
+}

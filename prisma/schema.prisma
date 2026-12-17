@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -10,4 +5,605 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CourseLevel {
+  PEMULA
+  MENENGAH
+  MAHIR
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum CardTheme {
+  CORAL
+  LIME
+  PURPLE
+}
+
+enum MaterialType {
+  VIDEO
+  ARTICLE
+  QUIZ
+  SLIDE
+}
+
+enum VideoSource {
+  LOCAL
+  YOUTUBE
+}
+
+enum PackagePricingMode {
+  DISCOUNT_NOMINAL
+  DISCOUNT_PERCENT
+  FIXED
+}
+
+enum CouponType {
+  PERCENT
+  NOMINAL
+}
+
+enum CouponScope {
+  ALL
+  SPECIFIC_COURSES
+  SPECIFIC_PACKAGES
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PENDING_VERIFICATION
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+  REFUND_REQUESTED
+  REFUND_PROCESSING
+  REFUNDED
+  REFUND_REJECTED
+}
+
+enum RefundStatus {
+  PENDING_REVIEW
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id                       String         @id @default(cuid())
+  code                     String         @unique
+  name                     String
+  email                    String         @unique
+  emailVerified            Boolean        @default(false)
+  image                    String?
+  phone                    String?
+  city                     String?
+  role                     Role           @default(STUDENT)
+  status                   UserStatus     @default(ACTIVE)
+  banned                   Boolean        @default(false)
+  banReason                String?
+  banExpires               DateTime?
+  twoFactorEnabled         Boolean        @default(false)
+  onboardingData           Json?
+  prefWeeklySummary        Boolean        @default(true)
+  prefPromo                Boolean        @default(false)
+  prefAdminNewOrder        Boolean        @default(true)
+  prefAdminPaymentReceived Boolean        @default(true)
+  prefAdminDailySummary    Boolean        @default(false)
+  lastActiveAt             DateTime?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  sessions        Session[]
+  accounts        Account[]
+  twoFactors      TwoFactor[]
+  orders          Order[]          @relation("UserOrders")
+  verifiedOrders  Order[]          @relation("OrderVerifier")
+  processedRefunds RefundRequest[] @relation("RefundProcessor")
+  enrollments     Enrollment[]
+  quizAttempts    QuizAttempt[]
+  certificates    Certificate[]
+  forumThreads    ForumThread[]
+  forumReplies    ForumReply[]
+  forumLikes      ForumLike[]
+  notifications   Notification[]
+  supportMessages SupportMessage[]
+  auditLogs       AuditLog[]
+
+  @@map("user")
+}
+
+model Session {
+  id             String   @id @default(cuid())
+  expiresAt      DateTime
+  token          String   @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  ipAddress      String?
+  userAgent      String?
+  userId         String
+  impersonatedBy String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model TwoFactor {
+  id                     String    @id @default(cuid())
+  secret                 String
+  backupCodes            String
+  userId                 String
+  verified               Boolean   @default(true)
+  failedVerificationCount Int      @default(0)
+  lockedUntil            DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("twoFactor")
+}
+
+model Sequence {
+  key   String @id
+  value Int
+
+  @@map("sequence")
+}
+
+model Course {
+  id                    String        @id @default(cuid())
+  code                  String        @unique
+  slug                  String        @unique
+  title                 String
+  category              String
+  level                 CourseLevel   @default(PEMULA)
+  price                 Int
+  discountPrice         Int?
+  status                PublishStatus @default(DRAFT)
+  description           String        @db.Text
+  cardTheme             CardTheme     @default(CORAL)
+  hasCertificateTemplate Boolean      @default(false)
+  certPrefix            String        @default("PZP-KLS")
+  certCoordConfig       Json
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  chapters       Chapter[]
+  orders         Order[]
+  packageCourses PackageCourse[]
+  enrollments    Enrollment[]
+  certificates   Certificate[]
+  forumThreads   ForumThread[]
+
+  @@index([status, category])
+  @@map("course")
+}
+
+model Chapter {
+  id       String @id @default(cuid())
+  courseId String
+  title    String
+  order    Int
+
+  course    Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  materials Material[]
+
+  @@index([courseId, order])
+  @@map("chapter")
+}
+
+model Material {
+  id                String       @id @default(cuid())
+  chapterId         String
+  title             String
+  type              MaterialType
+  order             Int
+  isFreePreview     Boolean      @default(false)
+  durationSeconds   Int?
+  videoSource       VideoSource?
+  videoPathOrUrl    String?
+  articleContent    Json?
+  articleImagePath  String?
+  articleTags       Json?
+  slideOriginalPath String?
+  slidePdfPath      String?
+  slidePageCount    Int?
+  slideFileSizeBytes Int?
+
+  chapter            Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  quizQuestions      QuizQuestion[]
+  materialProgresses MaterialProgress[]
+  quizAttempts       QuizAttempt[]
+  forumThreads       ForumThread[]
+
+  @@index([chapterId, order])
+  @@map("material")
+}
+
+model QuizQuestion {
+  id            String  @id @default(cuid())
+  materialId    String
+  questionText  String  @db.Text
+  options       Json
+  correctIndex  Int
+  explanation   String? @db.Text
+  order         Int
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([materialId, order])
+  @@map("quiz_question")
+}
+
+model BundlePackage {
+  id          String             @id @default(cuid())
+  code        String             @unique
+  slug        String             @unique
+  title       String
+  tagline     String
+  description String             @db.Text
+  isFeatured  Boolean            @default(false)
+  pricingMode PackagePricingMode @default(DISCOUNT_NOMINAL)
+  priceValue  Int
+  finalPrice  Int
+  cardTheme   CardTheme          @default(LIME)
+  status      PublishStatus      @default(DRAFT)
+  requirements Json
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  packageCourses PackageCourse[]
+  orders         Order[]
+
+  @@map("bundle_package")
+}
+
+model PackageCourse {
+  packageId String
+  courseId  String
+  order     Int
+
+  package BundlePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  course  Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, courseId])
+  @@index([courseId])
+  @@map("package_course")
+}
+
+model BankAccount {
+  id            String   @id @default(cuid())
+  bankName      String
+  accountNumber String
+  accountHolder String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  orders Order[]
+
+  @@map("bank_account")
+}
+
+model Coupon {
+  id          String      @id @default(cuid())
+  code        String      @unique
+  promoCode   String      @unique
+  type        CouponType
+  value       Int
+  scope       CouponScope @default(ALL)
+  targetIds   Json
+  minPurchase Int         @default(0)
+  validFrom   DateTime
+  validUntil  DateTime
+  maxUsage    Int
+  usedCount   Int         @default(0)
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+
+  orders Order[]
+
+  @@map("coupon")
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  invoiceNumber     String      @unique
+  userId            String
+  courseId          String?
+  packageId         String?
+  bankAccountId     String
+  couponId          String?
+  subtotal          Int
+  productDiscount   Int         @default(0)
+  couponDiscount    Int         @default(0)
+  totalAmount       Int
+  status            OrderStatus @default(PENDING_PAYMENT)
+  paymentProofPath  String?
+  paymentProofName  String?
+  paymentProofSize  Int?
+  transferredAt     DateTime?
+  rejectionReason   String?
+  expiresAt         DateTime
+  verifiedAt        DateTime?
+  verifiedById      String?
+  timelineLogs      Json
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  user          User           @relation("UserOrders", fields: [userId], references: [id])
+  verifiedBy    User?          @relation("OrderVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  course        Course?        @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  package       BundlePackage? @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  bankAccount   BankAccount    @relation(fields: [bankAccountId], references: [id])
+  coupon        Coupon?        @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  enrollments   Enrollment[]
+  refundRequest RefundRequest?
+
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])
+  @@index([courseId])
+  @@index([packageId])
+  @@map("order")
+}
+
+model RefundRequest {
+  id                String       @id @default(cuid())
+  orderId           String       @unique
+  reason            String       @db.Text
+  studentBankInfo   String
+  progressAtRequest Float
+  recommendedPercent Int
+  approvedPercent   Int?
+  refundedAmount    Int?
+  status            RefundStatus @default(PENDING_REVIEW)
+  adminNote         String?      @db.Text
+  processedAt       DateTime?
+  processedById     String?
+  createdAt         DateTime     @default(now())
+
+  order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  processedBy User? @relation("RefundProcessor", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@map("refund_request")
+}
+
+model Enrollment {
+  id              String           @id @default(cuid())
+  userId          String
+  courseId        String
+  orderId         String?
+  status          EnrollmentStatus @default(ACTIVE)
+  progressPercent Int              @default(0)
+  completedAt     DateTime?
+  lastAccessedAt  DateTime?
+  createdAt       DateTime         @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  order  Order?  @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  materialProgresses MaterialProgress[]
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+  @@index([orderId])
+  @@map("enrollment")
+}
+
+model MaterialProgress {
+  id           String    @id @default(cuid())
+  enrollmentId String
+  materialId   String
+  isCompleted  Boolean   @default(false)
+  completedAt  DateTime?
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  material   Material   @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, materialId])
+  @@index([materialId])
+  @@map("material_progress")
+}
+
+model QuizAttempt {
+  id           String   @id @default(cuid())
+  userId       String
+  materialId   String
+  scorePercent Int
+  passed       Boolean
+  answers      Json
+  createdAt    DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([userId, materialId])
+  @@index([materialId])
+  @@map("quiz_attempt")
+}
+
+model Certificate {
+  id              String   @id @default(cuid())
+  certificateCode String   @unique
+  userId          String
+  courseId        String
+  pdfPath         String
+  issuedAt        DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+  @@map("certificate")
+}
+
+model ForumThread {
+  id                String   @id @default(cuid())
+  courseId          String
+  materialId        String
+  userId            String
+  content           String   @db.Text
+  likesCount        Int      @default(0)
+  isAnsweredByAdmin Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  course   Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  material Material      @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replies  ForumReply[]
+  likes    ForumLike[]
+
+  @@index([materialId, createdAt])
+  @@index([courseId])
+  @@index([isAnsweredByAdmin])
+  @@map("forum_thread")
+}
+
+model ForumReply {
+  id          String   @id @default(cuid())
+  threadId    String
+  userId      String
+  isAdminReply Boolean @default(false)
+  content     String   @db.Text
+  createdAt   DateTime @default(now())
+
+  thread ForumThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("forum_reply")
+}
+
+model ForumLike {
+  threadId String
+  userId   String
+
+  thread ForumThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([threadId, userId])
+  @@index([userId])
+  @@map("forum_like")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notification")
+}
+
+model SupportMessage {
+  id           String   @id @default(cuid())
+  userId       String?
+  senderName   String
+  senderEmail  String
+  category     String
+  message      String   @db.Text
+  isResolved   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([isResolved, createdAt])
+  @@map("support_message")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  target    String
+  detail    String
+  createdAt DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+  @@map("audit_log")
+}
+
+model EmailLog {
+  id           String      @id @default(cuid())
+  template     String
+  recipient    String
+  status       EmailStatus @default(PENDING)
+  errorMessage String?
+  createdAt    DateTime    @default(now())
+
+  @@index([status, createdAt])
+  @@map("email_log")
 }

@@ -1,0 +1,211 @@
+import { randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+
+export const STORAGE_DIRS = [
+  "articles",
+  "avatars",
+  "certificates",
+  "proofs",
+  "slides",
+  "templates",
+  "videos",
+] as const;
+
+export type StorageDir = (typeof STORAGE_DIRS)[number];
+
+export const MAX_IMAGE_SIZE_BYTES = 2 * 1024 * 1024;
+
+interface UploadRule {
+  maxSizeBytes: number;
+  extensions: readonly string[];
+}
+
+const UPLOAD_RULES: Record<StorageDir, UploadRule> = {
+  articles: {
+    maxSizeBytes: MAX_IMAGE_SIZE_BYTES,
+    extensions: ["jpg", "jpeg", "png", "webp"],
+  },
+  avatars: {
+    maxSizeBytes: MAX_IMAGE_SIZE_BYTES,
+    extensions: ["jpg", "jpeg", "png", "webp"],
+  },
+  proofs: {
+    maxSizeBytes: MAX_IMAGE_SIZE_BYTES,
+    extensions: ["jpg", "jpeg", "png"],
+  },
+  slides: {
+    maxSizeBytes: 50 * 1024 * 1024,
+    extensions: ["pdf", "ppt", "pptx"],
+  },
+  templates: {
+    maxSizeBytes: 10 * 1024 * 1024,
+    extensions: ["pdf"],
+  },
+  videos: {
+    maxSizeBytes: 500 * 1024 * 1024,
+    extensions: ["mp4"],
+  },
+  certificates: {
+    maxSizeBytes: 10 * 1024 * 1024,
+    extensions: ["pdf"],
+  },
+};
+
+export type UploadValidationResult =
+  | { valid: true }
+  | { valid: false; error: string };
+
+export function getStorageRoot() {
+  const configured = process.env.STORAGE_ROOT?.trim() || "storage";
+  return path.isAbsolute(configured)
+    ? path.resolve(/*turbopackIgnore: true*/ configured)
+    : path.resolve(/*turbopackIgnore: true*/ process.cwd(), configured);
+}
+
+export function isStorageDir(value: string): value is StorageDir {
+  return (STORAGE_DIRS as readonly string[]).includes(value);
+}
+
+export function normalizeStoragePath(relativePath: string) {
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!normalized || normalized.includes("\0")) {
+    throw new Error("Path penyimpanan tidak valid");
+  }
+
+  const segments = normalized.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw new Error("Path penyimpanan tidak aman");
+  }
+
+  if (!isStorageDir(segments[0])) {
+    throw new Error("Direktori penyimpanan tidak dikenal");
+  }
+
+  return segments.join("/");
+}
+
+export function resolveStoragePath(relativePath: string) {
+  const normalized = normalizeStoragePath(relativePath);
+  const root = getStorageRoot();
+  const absolutePath = path.resolve(root, normalized);
+  const rootPrefix = `${root}${path.sep}`;
+
+  if (absolutePath !== root && !absolutePath.startsWith(rootPrefix)) {
+    throw new Error("Path penyimpanan berada di luar STORAGE_ROOT");
+  }
+
+  return absolutePath;
+}
+
+export function sanitizeFileName(originalName: string) {
+  const baseName = path.basename(originalName);
+  const extension = path.extname(baseName).toLowerCase();
+  const nameWithoutExtension = path.basename(baseName, extension);
+  const safeName = nameWithoutExtension
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/[\s_-]+/g, "-")
+    .toLowerCase();
+
+  return `${safeName || "file"}${extension}`;
+}
+
+export function createStorageFileName(originalName: string) {
+  const safeName = sanitizeFileName(originalName);
+  return `${randomUUID()}-${safeName}`;
+}
+
+export function buildStoragePath(dir: StorageDir, originalName: string) {
+  return `${dir}/${createStorageFileName(originalName)}`;
+}
+
+export function validateFileUpload(
+  dir: StorageDir,
+  originalName: string,
+  sizeBytes: number,
+): UploadValidationResult {
+  const rule = UPLOAD_RULES[dir];
+  const extension = path.extname(originalName).toLowerCase().replace(".", "");
+
+  if (!extension || !rule.extensions.includes(extension)) {
+    return {
+      valid: false,
+      error: `Format file tidak didukung. Gunakan ${rule.extensions.join(", ")}`,
+    };
+  }
+
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return { valid: false, error: "Ukuran file tidak valid" };
+  }
+
+  if (sizeBytes > rule.maxSizeBytes) {
+    const maxMb = Math.round(rule.maxSizeBytes / (1024 * 1024));
+    return {
+      valid: false,
+      error: `Ukuran file maksimal ${maxMb} MB`,
+    };
+  }
+
+  return { valid: true };
+}
+
+export async function ensureStorageDirectories() {
+  const root = getStorageRoot();
+  await Promise.all(
+    STORAGE_DIRS.map((dir) =>
+      fs.mkdir(path.join(/*turbopackIgnore: true*/ root, dir), {
+        recursive: true,
+      }),
+    ),
+  );
+}
+
+export async function writeStorageFile(
+  relativePath: string,
+  data: Buffer | Uint8Array | string,
+) {
+  const normalized = normalizeStoragePath(relativePath);
+  const absolutePath = resolveStoragePath(normalized);
+  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+  await fs.writeFile(absolutePath, data);
+  return normalized;
+}
+
+export async function saveUploadedFile(
+  dir: StorageDir,
+  originalName: string,
+  data: Buffer | Uint8Array,
+) {
+  const validation = validateFileUpload(dir, originalName, data.byteLength);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  const relativePath = buildStoragePath(dir, originalName);
+  return writeStorageFile(relativePath, data);
+}
+
+export async function readStorageFile(relativePath: string) {
+  const absolutePath = resolveStoragePath(relativePath);
+  return fs.readFile(absolutePath);
+}
+
+export async function statStorageFile(relativePath: string) {
+  try {
+    const absolutePath = resolveStoragePath(relativePath);
+    const stats = await fs.stat(absolutePath);
+    if (!stats.isFile()) {
+      return null;
+    }
+    return { absolutePath, stats };
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteStorageFile(relativePath: string) {
+  const absolutePath = resolveStoragePath(relativePath);
+  await fs.rm(absolutePath, { force: true });
+}

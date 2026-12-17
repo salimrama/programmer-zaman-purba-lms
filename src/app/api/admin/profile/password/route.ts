@@ -1,0 +1,78 @@
+import { NextResponse } from "next/server";
+import { hashPassword, verifyPassword } from "better-auth/crypto";
+import {
+  actionErrorResponse,
+  parseJsonBody,
+} from "@/app/admin/_lib/api";
+import { requireAdminApi } from "@/app/admin/_lib/auth";
+import { passwordChangeSchema } from "@/app/admin/_lib/validation";
+import { createAuditLog } from "@/lib/audit";
+import { prisma } from "@/lib/db";
+
+export async function POST(request: Request) {
+  const authResult = await requireAdminApi();
+  if (!authResult.ok) {
+    return authResult.response;
+  }
+  const admin = authResult.admin;
+
+  const parsed = await parseJsonBody(request, passwordChangeSchema);
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const data = parsed.data;
+
+  if (data.newPassword !== data.confirmPassword) {
+    return NextResponse.json(
+      { error: "Konfirmasi kata sandi baru tidak sama" },
+      { status: 400 },
+    );
+  }
+
+  const account = await prisma.account.findFirst({
+    where: { userId: admin.id, providerId: "credential" },
+    select: { id: true, password: true },
+  });
+  if (!account?.password) {
+    return NextResponse.json(
+      { error: "Akun admin tidak memiliki kata sandi kredensial" },
+      { status: 400 },
+    );
+  }
+
+  const valid = await verifyPassword({
+    hash: account.password,
+    password: data.currentPassword,
+  });
+  if (!valid) {
+    return NextResponse.json(
+      { error: "Kata sandi saat ini salah" },
+      { status: 400 },
+    );
+  }
+
+  try {
+    const newHash = await hashPassword(data.newPassword);
+    await prisma.$transaction(async (tx) => {
+      await tx.account.update({
+        where: { id: account.id },
+        data: { password: newHash },
+      });
+      await createAuditLog(
+        {
+          actorId: admin.id,
+          action: "Mengganti kata sandi",
+          target: admin.name,
+          detail: "Kata sandi admin berhasil diperbarui",
+        },
+        tx,
+      );
+    });
+
+    return NextResponse.json({
+      message: "Kata sandi admin berhasil diperbarui.",
+    });
+  } catch (error) {
+    return actionErrorResponse(error, "Gagal mengganti kata sandi.");
+  }
+}

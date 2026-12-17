@@ -1,0 +1,696 @@
+import "dotenv/config";
+import { hashPassword } from "better-auth/crypto";
+import {
+  CardTheme,
+  CourseLevel,
+  MaterialType,
+  PackagePricingMode,
+  PublishStatus,
+  Role,
+  UserStatus,
+  VideoSource,
+} from "../src/generated/prisma/enums";
+import type { Prisma } from "../src/generated/prisma/client";
+import { prisma } from "../src/lib/db";
+import { generateCode, type SequenceCodeType } from "../src/lib/sequence";
+
+interface SeedChapter {
+  title: string;
+  order: number;
+  materials: SeedMaterial[];
+}
+
+interface SeedQuestion {
+  questionText: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+interface SeedMaterial {
+  title: string;
+  type: (typeof MaterialType)[keyof typeof MaterialType];
+  order: number;
+  isFreePreview?: boolean;
+  durationSeconds?: number;
+  videoSource?: (typeof VideoSource)[keyof typeof VideoSource];
+  videoPathOrUrl?: string;
+  articleContent?: Prisma.InputJsonValue;
+  articleImagePath?: string;
+  articleTags?: string[];
+  slideOriginalPath?: string;
+  questions?: SeedQuestion[];
+}
+
+interface SeedCourse {
+  slug: string;
+  title: string;
+  category: string;
+  level: (typeof CourseLevel)[keyof typeof CourseLevel];
+  price: number;
+  discountPrice?: number;
+  cardTheme: (typeof CardTheme)[keyof typeof CardTheme];
+  certPrefix: string;
+  description: string;
+  chapters: SeedChapter[];
+}
+
+function articleDoc(
+  title: string,
+  paragraphs: string[],
+): Prisma.InputJsonValue {
+  return {
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: title }],
+      },
+      ...paragraphs.map((paragraph) => ({
+        type: "paragraph",
+        content: [{ type: "text", text: paragraph }],
+      })),
+    ],
+  };
+}
+
+function createQuestions(topic: string, items: SeedQuestion[]) {
+  return items.map((item) => ({
+    ...item,
+    explanation: `${item.explanation} (Topik: ${topic})`,
+  }));
+}
+
+const CERT_COORD_CONFIG = {
+  name: { x: 300, y: 230, size: 28 },
+  course: { x: 300, y: 280, size: 18 },
+  date: { x: 140, y: 370, size: 12 },
+  code: { x: 420, y: 370, size: 12 },
+};
+
+const COURSE_DEFINITIONS: SeedCourse[] = [
+  {
+    slug: "golang-untuk-pemula",
+    title: "Golang untuk Pemula",
+    category: "Pemrograman",
+    level: CourseLevel.PEMULA,
+    price: 249000,
+    discountPrice: 199000,
+    cardTheme: CardTheme.CORAL,
+    certPrefix: "PZP-GO-2026",
+    description:
+      "Pelajari dasar bahasa Go mulai dari instalasi, variabel, function, hingga membuat program CLI sederhana yang rapi.",
+    chapters: [
+      {
+        title: "Bab 1: Dasar Bahasa Go",
+        order: 1,
+        materials: [
+          {
+            title: "Instalasi Go dan program pertama",
+            type: MaterialType.VIDEO,
+            order: 1,
+            isFreePreview: true,
+            durationSeconds: 180,
+            videoSource: VideoSource.LOCAL,
+            videoPathOrUrl: "videos/contoh_video.mp4",
+          },
+          {
+            title: "Variabel, tipe data, dan function",
+            type: MaterialType.ARTICLE,
+            order: 2,
+            durationSeconds: 300,
+            articleImagePath: "articles/image.png",
+            articleTags: ["Go", "Dasar Pemrograman"],
+            articleContent: articleDoc("Variabel dan function di Go", [
+              "Go memakai deklarasi tipe yang eksplisit sehingga alur data mudah dibaca. Mulailah dengan var untuk deklarasi panjang dan := untuk deklarasi singkat di dalam function.",
+              "Function di Go ditulis dengan kata kunci func. Setiap parameter memiliki tipe yang jelas dan function dapat mengembalikan lebih dari satu nilai.",
+            ]),
+          },
+          {
+            title: "Ringkasan sintaks Go",
+            type: MaterialType.SLIDE,
+            order: 3,
+            slideOriginalPath: "slides/contoh_slide.pptx",
+          },
+          {
+            title: "Evaluasi dasar Go",
+            type: MaterialType.QUIZ,
+            order: 4,
+            durationSeconds: 300,
+            questions: createQuestions("Go", [
+              {
+                questionText:
+                  "Kata kunci apa yang dipakai untuk mendeklarasikan function di Go?",
+                options: ["func", "function", "def", "fn"],
+                correctIndex: 0,
+                explanation:
+                  "Go memakai kata kunci func untuk mendeklarasikan function.",
+              },
+              {
+                questionText:
+                  "Deklarasi singkat variabel di dalam function Go memakai operator apa?",
+                options: ["=", ":=", "->", "let"],
+                correctIndex: 1,
+                explanation:
+                  "Operator := membuat dan mengisi variabel dengan tipe yang disimpulkan kompiler.",
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "react-fundamentals",
+    title: "React Fundamentals",
+    category: "Framework",
+    level: CourseLevel.MENENGAH,
+    price: 299000,
+    discountPrice: 249000,
+    cardTheme: CardTheme.LIME,
+    certPrefix: "PZP-REACT-2026",
+    description:
+      "Bangun antarmuka web dengan komponen React, props, state, dan pola komposisi yang mudah dirawat.",
+    chapters: [
+      {
+        title: "Bab 1: Komponen dan State",
+        order: 1,
+        materials: [
+          {
+            title: "Menyusun komponen React pertama",
+            type: MaterialType.VIDEO,
+            order: 1,
+            isFreePreview: true,
+            durationSeconds: 180,
+            videoSource: VideoSource.LOCAL,
+            videoPathOrUrl: "videos/contoh_video.mp4",
+          },
+          {
+            title: "Props dan state tanpa kebingungan",
+            type: MaterialType.ARTICLE,
+            order: 2,
+            durationSeconds: 360,
+            articleImagePath: "articles/image.png",
+            articleTags: ["React", "Komponen", "State"],
+            articleContent: articleDoc("Props dan state di React", [
+              "Props adalah data yang diberikan komponen induk kepada komponen anak. Nilainya bersifat read-only di dalam komponen anak.",
+              "State dipakai untuk data yang berubah karena interaksi pengguna. Simpan state sedekat mungkin dengan komponen yang membutuhkannya.",
+            ]),
+          },
+          {
+            title: "Evaluasi komponen React",
+            type: MaterialType.QUIZ,
+            order: 3,
+            durationSeconds: 240,
+            questions: createQuestions("React", [
+              {
+                questionText:
+                  "Data yang dikirim dari komponen induk ke komponen anak disebut apa?",
+                options: ["state", "props", "effect", "ref"],
+                correctIndex: 1,
+                explanation:
+                  "Props membawa data dari komponen induk ke komponen anak.",
+              },
+              {
+                questionText:
+                  "Hook yang dipakai untuk menyimpan data yang berubah adalah?",
+                options: ["useRef", "useEffect", "useState", "useMemo"],
+                correctIndex: 2,
+                explanation:
+                  "useState menyimpan nilai state dan memicu render ulang saat nilainya berubah.",
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "dasar-javascript",
+    title: "Dasar JavaScript",
+    category: "Fundamental",
+    level: CourseLevel.PEMULA,
+    price: 199000,
+    cardTheme: CardTheme.PURPLE,
+    certPrefix: "PZP-JS-2026",
+    description:
+      "Pahami fondasi JavaScript modern: variabel, function, array, object, dan cara berpikir logis saat menulis kode.",
+    chapters: [
+      {
+        title: "Bab 1: Fondasi JavaScript",
+        order: 1,
+        materials: [
+          {
+            title: "Variabel dan tipe data JavaScript",
+            type: MaterialType.ARTICLE,
+            order: 1,
+            isFreePreview: true,
+            durationSeconds: 300,
+            articleImagePath: "articles/image.png",
+            articleTags: ["JavaScript", "Fundamental"],
+            articleContent: articleDoc("Variabel dan tipe data", [
+              "JavaScript modern menyediakan const dan let. Gunakan const untuk nilai yang tidak diganti dan let untuk nilai yang akan berubah.",
+              "Tipe data dasar meliputi string, number, boolean, null, undefined, object, dan array.",
+            ]),
+          },
+          {
+            title: "Evaluasi dasar JavaScript",
+            type: MaterialType.QUIZ,
+            order: 2,
+            durationSeconds: 240,
+            questions: createQuestions("JavaScript", [
+              {
+                questionText:
+                  "Kata kunci yang dipakai untuk nilai yang tidak akan diganti adalah?",
+                options: ["var", "let", "const", "static"],
+                correctIndex: 2,
+                explanation:
+                  "const dipakai untuk binding yang tidak dapat diubah setelah dideklarasikan.",
+              },
+              {
+                questionText: "Hasil dari typeof [] di JavaScript adalah?",
+                options: ["array", "object", "list", "undefined"],
+                correctIndex: 1,
+                explanation:
+                  "Array adalah turunan object sehingga typeof [] menghasilkan object.",
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "html-css-fundamental",
+    title: "HTML & CSS Fundamental",
+    category: "Fundamental",
+    level: CourseLevel.PEMULA,
+    price: 179000,
+    discountPrice: 149000,
+    cardTheme: CardTheme.CORAL,
+    certPrefix: "PZP-HTML-2026",
+    description:
+      "Susun halaman web yang rapi dengan HTML semantik dan CSS layout yang responsif di berbagai ukuran layar.",
+    chapters: [
+      {
+        title: "Bab 1: Struktur dan Gaya Halaman",
+        order: 1,
+        materials: [
+          {
+            title: "Mengenal HTML semantik",
+            type: MaterialType.ARTICLE,
+            order: 1,
+            isFreePreview: true,
+            durationSeconds: 300,
+            articleImagePath: "articles/image.png",
+            articleTags: ["HTML", "Aksesibilitas"],
+            articleContent: articleDoc("HTML semantik", [
+              "Elemen seperti header, nav, main, dan footer membantu browser dan pembaca layar memahami struktur halaman.",
+              "Gunakan heading berurutan dari h1 sampai h6 agar hierarki konten tetap jelas.",
+            ]),
+          },
+          {
+            title: "Layout responsif dengan CSS",
+            type: MaterialType.SLIDE,
+            order: 2,
+            slideOriginalPath: "slides/contoh_slide.pptx",
+          },
+          {
+            title: "Evaluasi HTML dan CSS",
+            type: MaterialType.QUIZ,
+            order: 3,
+            durationSeconds: 240,
+            questions: createQuestions("HTML dan CSS", [
+              {
+                questionText:
+                  "Elemen HTML yang tepat untuk navigasi utama halaman adalah?",
+                options: ["div", "nav", "span", "section"],
+                correctIndex: 1,
+                explanation:
+                  "Elemen nav menandai kumpulan tautan navigasi utama.",
+              },
+              {
+                questionText:
+                  "Satuan CSS relatif terhadap ukuran font elemen induk adalah?",
+                options: ["px", "em", "cm", "pt"],
+                correctIndex: 1,
+                explanation:
+                  "em dihitung relatif terhadap ukuran font elemen induk.",
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "database-sql",
+    title: "Database SQL",
+    category: "Database",
+    level: CourseLevel.MENENGAH,
+    price: 279000,
+    cardTheme: CardTheme.LIME,
+    certPrefix: "PZP-SQL-2026",
+    description:
+      "Rancang tabel relasional dan tulis query SQL untuk membaca, mengubah, serta menjaga integritas data aplikasi.",
+    chapters: [
+      {
+        title: "Bab 1: Query dan Relasi Dasar",
+        order: 1,
+        materials: [
+          {
+            title: "Membaca data dengan SELECT",
+            type: MaterialType.VIDEO,
+            order: 1,
+            isFreePreview: true,
+            durationSeconds: 180,
+            videoSource: VideoSource.LOCAL,
+            videoPathOrUrl: "videos/contoh_video.mp4",
+          },
+          {
+            title: "Relasi tabel dan foreign key",
+            type: MaterialType.ARTICLE,
+            order: 2,
+            durationSeconds: 420,
+            articleImagePath: "articles/image.png",
+            articleTags: ["SQL", "Database", "Relasi"],
+            articleContent: articleDoc("Relasi tabel dan foreign key", [
+              "Foreign key menjaga agar data anak selalu merujuk ke baris induk yang valid.",
+              "Relasi satu ke banyak cocok untuk tabel kategori dan produk, sedangkan relasi banyak ke banyak membutuhkan tabel penghubung.",
+            ]),
+          },
+          {
+            title: "Evaluasi query SQL",
+            type: MaterialType.QUIZ,
+            order: 3,
+            durationSeconds: 240,
+            questions: createQuestions("SQL", [
+              {
+                questionText:
+                  "Klausa SQL yang dipakai untuk menyaring baris hasil query adalah?",
+                options: ["ORDER BY", "WHERE", "GROUP BY", "LIMIT"],
+                correctIndex: 1,
+                explanation:
+                  "WHERE menyaring baris sebelum pengelompokan atau pengurutan.",
+              },
+              {
+                questionText:
+                  "Kunci yang menjaga integritas hubungan antar tabel disebut?",
+                options: ["primary key", "foreign key", "index", "view"],
+                correctIndex: 1,
+                explanation:
+                  "Foreign key memastikan nilai kolom merujuk ke kunci tabel lain.",
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  },
+];
+
+async function ensureUser(input: {
+  name: string;
+  email: string;
+  password: string;
+  role: (typeof Role)[keyof typeof Role];
+}) {
+  const email = input.email.trim().toLowerCase();
+  const existing = await prisma.user.findUnique({ where: { email } });
+  const passwordHash = await hashPassword(input.password);
+
+  let userId: string;
+  if (existing) {
+    const updated = await prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        name: input.name,
+        role: input.role,
+        status: UserStatus.ACTIVE,
+        emailVerified: true,
+      },
+    });
+    userId = updated.id;
+  } else {
+    const family: SequenceCodeType =
+      input.role === Role.STUDENT ? "SIS" : "ADM";
+    const created = await prisma.$transaction(async (tx) => {
+      const code = await generateCode(family, { tx });
+      return tx.user.create({
+        data: {
+          code,
+          name: input.name,
+          email,
+          emailVerified: true,
+          role: input.role,
+          status: UserStatus.ACTIVE,
+        },
+      });
+    });
+    userId = created.id;
+  }
+
+  const credentialAccount = await prisma.account.findFirst({
+    where: { userId, providerId: "credential" },
+  });
+
+  if (credentialAccount) {
+    await prisma.account.update({
+      where: { id: credentialAccount.id },
+      data: { password: passwordHash },
+    });
+  } else {
+    await prisma.account.create({
+      data: {
+        userId,
+        accountId: userId,
+        providerId: "credential",
+        password: passwordHash,
+      },
+    });
+  }
+
+  return userId;
+}
+
+async function seedBankAccounts() {
+  const banks = [
+    {
+      bankName: "BCA",
+      accountNumber: "1234567890",
+      accountHolder: "Programmer Zaman Purba",
+      isActive: true,
+    },
+    {
+      bankName: "Mandiri",
+      accountNumber: "0987654321",
+      accountHolder: "Programmer Zaman Purba",
+      isActive: false,
+    },
+  ];
+
+  for (const bank of banks) {
+    const existing = await prisma.bankAccount.findFirst({
+      where: {
+        bankName: bank.bankName,
+        accountNumber: bank.accountNumber,
+      },
+    });
+    if (existing) {
+      await prisma.bankAccount.update({
+        where: { id: existing.id },
+        data: {
+          accountHolder: bank.accountHolder,
+          isActive: bank.isActive,
+        },
+      });
+    } else {
+      await prisma.bankAccount.create({ data: bank });
+    }
+  }
+}
+
+async function seedCourse(definition: SeedCourse) {
+  const existing = await prisma.course.findUnique({
+    where: { slug: definition.slug },
+  });
+  if (existing) {
+    return existing;
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const code = await generateCode("KLS", { tx });
+    const course = await tx.course.create({
+      data: {
+        code,
+        slug: definition.slug,
+        title: definition.title,
+        category: definition.category,
+        level: definition.level,
+        price: definition.price,
+        discountPrice: definition.discountPrice ?? null,
+        status: PublishStatus.PUBLISHED,
+        description: definition.description,
+        cardTheme: definition.cardTheme,
+        hasCertificateTemplate: true,
+        certPrefix: definition.certPrefix,
+        certCoordConfig: CERT_COORD_CONFIG,
+      },
+    });
+
+    for (const chapterDefinition of definition.chapters) {
+      const chapter = await tx.chapter.create({
+        data: {
+          courseId: course.id,
+          title: chapterDefinition.title,
+          order: chapterDefinition.order,
+        },
+      });
+
+      for (const materialDefinition of chapterDefinition.materials) {
+        const {
+          questions,
+          articleContent,
+          articleTags,
+          ...materialFields
+        } = materialDefinition;
+
+        const material = await tx.material.create({
+          data: {
+            chapterId: chapter.id,
+            title: materialFields.title,
+            type: materialFields.type,
+            order: materialFields.order,
+            isFreePreview: materialFields.isFreePreview ?? false,
+            durationSeconds: materialFields.durationSeconds ?? null,
+            videoSource: materialFields.videoSource ?? null,
+            videoPathOrUrl: materialFields.videoPathOrUrl ?? null,
+            articleContent: articleContent ?? undefined,
+            articleImagePath: materialFields.articleImagePath ?? null,
+            articleTags: articleTags ?? undefined,
+            slideOriginalPath: materialFields.slideOriginalPath ?? null,
+            slidePdfPath: null,
+          },
+        });
+
+        if (questions && questions.length > 0) {
+          await tx.quizQuestion.createMany({
+            data: questions.map((question, index) => ({
+              materialId: material.id,
+              questionText: question.questionText,
+              options: question.options,
+              correctIndex: question.correctIndex,
+              explanation: question.explanation,
+              order: index + 1,
+            })),
+          });
+        }
+      }
+    }
+
+    return course;
+  });
+}
+
+async function seedBundlePackage(courseIds: string[]) {
+  const existing = await prisma.bundlePackage.findUnique({
+    where: { slug: "paket-fullstack" },
+  });
+  if (existing) {
+    return existing;
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const code = await generateCode("PKT", { tx });
+    const bundlePackage = await tx.bundlePackage.create({
+      data: {
+        code,
+        slug: "paket-fullstack",
+        title: "Paket Fullstack",
+        tagline: "Jalur belajar web dari dasar sampai aplikasi utuh.",
+        description:
+          "Kombinasi kelas Golang, React, dan JavaScript dasar untuk membangun fondasi fullstack secara berurutan.",
+        isFeatured: true,
+        pricingMode: PackagePricingMode.DISCOUNT_NOMINAL,
+        priceValue: 150000,
+        finalPrice: 597000,
+        cardTheme: CardTheme.LIME,
+        status: PublishStatus.PUBLISHED,
+        requirements: [
+          "Belum perlu pengalaman coding sebelumnya",
+          "Komputer dengan koneksi internet stabil",
+          "Siap belajar 4 sampai 7 jam per minggu",
+        ],
+      },
+    });
+
+    await tx.packageCourse.createMany({
+      data: courseIds.map((courseId, index) => ({
+        packageId: bundlePackage.id,
+        courseId,
+        order: index + 1,
+      })),
+    });
+
+    return bundlePackage;
+  });
+}
+
+async function main() {
+  const adminName = process.env.ADMIN_DEFAULT_NAME?.trim();
+  const adminEmail = process.env.ADMIN_DEFAULT_EMAIL?.trim();
+  const adminPassword = process.env.ADMIN_DEFAULT_PASSWORD;
+
+  if (!adminName || !adminEmail || !adminPassword) {
+    throw new Error(
+      "ADMIN_DEFAULT_NAME, ADMIN_DEFAULT_EMAIL, dan ADMIN_DEFAULT_PASSWORD wajib diisi di .env",
+    );
+  }
+
+  const adminId = await ensureUser({
+    name: adminName,
+    email: adminEmail,
+    password: adminPassword,
+    role: Role.SUPER_ADMIN,
+  });
+
+  const studentId = await ensureUser({
+    name: "Siswa Demo",
+    email: "siswa.demo@example.com",
+    password: "SiswaDemo123!",
+    role: Role.STUDENT,
+  });
+
+  await seedBankAccounts();
+
+  const courses = [];
+  for (const definition of COURSE_DEFINITIONS) {
+    courses.push(await seedCourse(definition));
+  }
+
+  const bundleCourseIds = courses
+    .filter((course) =>
+      [
+        "golang-untuk-pemula",
+        "react-fundamentals",
+        "dasar-javascript",
+      ].includes(course.slug),
+    )
+    .map((course) => course.id);
+
+  await seedBundlePackage(bundleCourseIds);
+
+  console.log(
+    `Seeding selesai: admin ${adminEmail}, siswa ${studentId}, ${courses.length} kelas, 1 paket bundling, admin id ${adminId}`,
+  );
+}
+
+main()
+  .catch((error) => {
+    console.error("Seeding gagal:", error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

@@ -1,0 +1,302 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { jsonError } from "@/lib/payment/http";
+import { notifyActiveAdmins } from "@/lib/payment/notifications";
+import { appendTimelineLog } from "@/lib/payment/order-utils";
+import { getPaymentGateway } from "@/lib/payment";
+import { getRequestStudent } from "@/lib/payment/student";
+import {
+  deleteStorageFile,
+  saveUploadedFile,
+  validateFileUpload,
+} from "@/lib/storage";
+
+const ALLOWED_UPLOAD_STATUSES = new Set(["PENDING_PAYMENT", "REJECTED"]);
+
+class ProofUploadError extends Error {
+  status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "ProofUploadError";
+    this.status = status;
+  }
+}
+
+function statusErrorMessage(status: string) {
+  switch (status) {
+    case "PENDING_VERIFICATION":
+      return "Bukti pembayaran untuk pesanan ini sudah dikirim dan sedang diverifikasi admin.";
+    case "APPROVED":
+      return "Pesanan ini sudah terverifikasi dan tidak memerlukan bukti pembayaran lagi.";
+    case "CANCELLED":
+      return "Pesanan ini sudah dibatalkan dan tidak dapat menerima bukti pembayaran.";
+    case "EXPIRED":
+      return "Pesanan ini sudah kedaluwarsa dan tidak dapat menerima bukti pembayaran.";
+    default:
+      return "Status pesanan ini tidak dapat menerima unggahan bukti pembayaran.";
+  }
+}
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ invoice: string }> },
+) {
+  const { invoice } = await context.params;
+  const student = await getRequestStudent(request);
+
+  if (!student) {
+    return jsonError("Silakan masuk terlebih dahulu untuk mengunggah bukti.", 401);
+  }
+  if (student.status !== "ACTIVE") {
+    return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
+  }
+
+  const initialOrder = await prisma.order.findUnique({
+    where: { invoiceNumber: invoice },
+    select: {
+      id: true,
+      invoiceNumber: true,
+      userId: true,
+      status: true,
+      expiresAt: true,
+      totalAmount: true,
+      paymentProofPath: true,
+    },
+  });
+
+  if (!initialOrder) {
+    return jsonError("Pesanan tidak ditemukan.", 404);
+  }
+  if (initialOrder.userId !== student.id) {
+    return jsonError("Kamu tidak memiliki akses ke pesanan ini.", 403);
+  }
+
+  const now = new Date();
+  if (
+    initialOrder.status === "PENDING_PAYMENT" &&
+    initialOrder.expiresAt.getTime() < now.getTime()
+  ) {
+    await prisma.$transaction(async (tx) => {
+      const current = await tx.order.findUnique({
+        where: { id: initialOrder.id },
+        select: { status: true, timelineLogs: true },
+      });
+      if (current?.status === "PENDING_PAYMENT") {
+        await tx.order.update({
+          where: { id: initialOrder.id },
+          data: {
+            status: "EXPIRED",
+            timelineLogs: appendTimelineLog(current.timelineLogs, {
+              event: "Pesanan kedaluwarsa",
+              timestamp: now.toISOString(),
+              note: "Batas waktu pembayaran 24 jam sudah lewat.",
+            }),
+          },
+        });
+      }
+    });
+
+    return jsonError(
+      "Pesanan sudah kedaluwarsa karena melewati batas pembayaran 24 jam.",
+      400,
+    );
+  }
+
+  if (!ALLOWED_UPLOAD_STATUSES.has(initialOrder.status)) {
+    return jsonError(statusErrorMessage(initialOrder.status), 400);
+  }
+
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return jsonError("Data unggahan tidak valid.", 400);
+  }
+
+  const fileEntry = formData.get("proof");
+  if (!(fileEntry instanceof File)) {
+    return jsonError("Pilih foto bukti transfer terlebih dahulu.", 400);
+  }
+  if (fileEntry.size <= 0) {
+    return jsonError("Berkas bukti transfer kosong. Pilih foto lain.", 400);
+  }
+
+  const validation = validateFileUpload("proofs", fileEntry.name, fileEntry.size);
+  if (!validation.valid) {
+    return jsonError(validation.error, 400);
+  }
+
+  if (
+    fileEntry.type &&
+    !["image/jpeg", "image/jpg", "image/png"].includes(fileEntry.type)
+  ) {
+    return jsonError(
+      "Format file tidak didukung. Gunakan jpg, jpeg, atau png.",
+      400,
+    );
+  }
+
+  let transferredAt = now;
+  const transferredAtRaw = formData.get("transferredAt");
+  if (typeof transferredAtRaw === "string" && transferredAtRaw.trim()) {
+    const parsedDate = new Date(transferredAtRaw);
+    if (Number.isNaN(parsedDate.getTime())) {
+      return jsonError("Tanggal transfer tidak valid.", 400);
+    }
+    if (parsedDate.getTime() > now.getTime() + 5 * 60 * 1000) {
+      return jsonError("Tanggal transfer tidak boleh melewati waktu saat ini.", 400);
+    }
+    transferredAt = parsedDate;
+  }
+
+  const originalName = fileEntry.name || "bukti-transfer.jpg";
+  const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
+
+  let savedProofPath: string;
+  try {
+    savedProofPath = await saveUploadedFile("proofs", originalName, fileBuffer);
+  } catch (error) {
+    return jsonError(
+      error instanceof Error ? error.message : "Gagal menyimpan bukti transfer.",
+      400,
+    );
+  }
+
+  const gateway = getPaymentGateway();
+  const verification = gateway.verifyPaymentProof({
+    invoiceNumber: initialOrder.invoiceNumber,
+    amount: initialOrder.totalAmount,
+    proofFileName: originalName,
+    proofSizeBytes: fileEntry.size,
+    transferredAt,
+  });
+
+  let updatedOrder: {
+    invoiceNumber: string;
+    status: string;
+    paymentProofPath: string | null;
+    paymentProofName: string | null;
+    paymentProofSize: number | null;
+    transferredAt: Date | null;
+  };
+
+  try {
+    updatedOrder = await prisma.$transaction(async (tx) => {
+      const current = await tx.order.findUnique({
+        where: { id: initialOrder.id },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          userId: true,
+          status: true,
+          expiresAt: true,
+          paymentProofPath: true,
+          timelineLogs: true,
+        },
+      });
+
+      if (!current) {
+        throw new ProofUploadError("Pesanan tidak ditemukan.", 404);
+      }
+      if (current.userId !== student.id) {
+        throw new ProofUploadError(
+          "Kamu tidak memiliki akses ke pesanan ini.",
+          403,
+        );
+      }
+      if (
+        current.status === "PENDING_PAYMENT" &&
+        current.expiresAt.getTime() < now.getTime()
+      ) {
+        throw new ProofUploadError(
+          "Pesanan sudah kedaluwarsa karena melewati batas pembayaran 24 jam.",
+          400,
+        );
+      }
+      if (!ALLOWED_UPLOAD_STATUSES.has(current.status)) {
+        throw new ProofUploadError(statusErrorMessage(current.status), 400);
+      }
+
+      const updated = await tx.order.update({
+        where: { id: current.id },
+        data: {
+          status: verification.status,
+          paymentProofPath: savedProofPath,
+          paymentProofName: originalName,
+          paymentProofSize: fileEntry.size,
+          transferredAt,
+          rejectionReason: null,
+          timelineLogs: appendTimelineLog(current.timelineLogs, {
+            event: "Bukti transfer diunggah",
+            timestamp: now.toISOString(),
+            note: verification.note,
+          }),
+        },
+        select: {
+          invoiceNumber: true,
+          status: true,
+          paymentProofPath: true,
+          paymentProofName: true,
+          paymentProofSize: true,
+          transferredAt: true,
+        },
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: student.id,
+          title: "Bukti pembayaran terkirim",
+          message: `Bukti transfer untuk pesanan ${current.invoiceNumber} sudah kami terima dan sedang diverifikasi admin.`,
+          link: `/pesanan/${current.invoiceNumber}`,
+        },
+      });
+
+      await notifyActiveAdmins(
+        {
+          title: "Pembayaran menunggu verifikasi",
+          message: `Bukti transfer pesanan ${current.invoiceNumber} dari ${student.name} menunggu verifikasi.`,
+          link: `/admin/pesanan/${current.invoiceNumber}`,
+        },
+        tx,
+      );
+
+      return updated;
+    });
+  } catch (error) {
+    await deleteStorageFile(savedProofPath).catch((cleanupError) => {
+      console.error("Gagal menghapus berkas bukti sementara:", cleanupError);
+    });
+    if (error instanceof ProofUploadError) {
+      return jsonError(error.message, error.status);
+    }
+    console.error("Gagal menyimpan bukti pembayaran:", error);
+    return jsonError(
+      "Gagal menyimpan bukti pembayaran. Silakan coba lagi.",
+      500,
+    );
+  }
+
+  if (
+    initialOrder.paymentProofPath &&
+    initialOrder.paymentProofPath !== savedProofPath
+  ) {
+    await deleteStorageFile(initialOrder.paymentProofPath).catch(
+      (cleanupError) => {
+        console.error("Gagal menghapus bukti pembayaran lama:", cleanupError);
+      },
+    );
+  }
+
+  return NextResponse.json({
+    success: true,
+    status: updatedOrder.status,
+    invoiceNumber: updatedOrder.invoiceNumber,
+    proof: {
+      path: updatedOrder.paymentProofPath,
+      name: updatedOrder.paymentProofName,
+      size: updatedOrder.paymentProofSize,
+      transferredAt: updatedOrder.transferredAt?.toISOString() ?? null,
+    },
+  });
+}

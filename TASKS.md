@@ -8,39 +8,39 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
 > **Wajib selesai 100% sebelum memecah pekerjaan ke Sub-Agent Paralel.**
 
 ### 0.1 Infrastruktur Docker & Penyimpanan Lokal
-- [ ] Buat `Dockerfile` berbasis Node 20 LTS yang menginstal paket sistem `libreoffice-impress` / `libreoffice-writer` (untuk konversi `.ppt`/`.pptx` ke `.pdf` secara *headless*) serta dukungan font standar.
-- [ ] Buat `docker-compose.yml` dengan layanan:
+- [x] Buat `Dockerfile` berbasis Node 20 LTS yang menginstal paket sistem `libreoffice-impress` / `libreoffice-writer` (untuk konversi `.ppt`/`.pptx` ke `.pdf` secara *headless*) serta dukungan font standar.
+- [x] Buat `docker-compose.yml` dengan layanan:
   - `app` (Next.js port `3000`, *bind mount* `./storage:/app/storage`).
   - `db` (PostgreSQL 16 dengan *bind mount* `./docker-data:/var/lib/postgresql/data` dan *healthcheck*).
   - `mailpit` (SMTP lokal port `1025`, Web UI port `8025`).
-- [ ] Siapkan utilitas manajemen file lokal di `src/lib/storage.ts` (validasi ekstensi, ukuran maks 2 MB untuk gambar/bukti transfer, pembuatan path aman di `STORAGE_ROOT` untuk `articles/`, `avatars/`, `certificates/`, `proofs/`, `slides/`, `videos/`).
-- [ ] Buat Route Handler terproteksi `src/app/api/files/[...path]/route.ts` untuk menyajikan file dari `STORAGE_ROOT` (termasuk dukungan *HTTP Range Request `206 Partial Content`* untuk streaming video `.mp4`, serta validasi hak akses sesi/admin/enrollment).
+- [x] Siapkan utilitas manajemen file lokal di `src/lib/storage.ts` (validasi ekstensi, ukuran maks 2 MB untuk gambar/bukti transfer, pembuatan path aman di `STORAGE_ROOT` untuk `articles/`, `avatars/`, `certificates/`, `proofs/`, `slides/`, `videos/`).
+- [x] Buat Route Handler terproteksi `src/app/api/files/[...path]/route.ts` untuk menyajikan file dari `STORAGE_ROOT` (termasuk dukungan *HTTP Range Request `206 Partial Content`* untuk streaming video `.mp4`, serta validasi hak akses sesi/admin/enrollment).
 
 ### 0.2 Database Prisma 7 & Seeding Awal
-- [ ] Implementasikan seluruh enum dan model pada `prisma/schema.prisma` sesuai `SCHEMA.md` (pertahankan `prisma7.config.ts`).
-- [ ] Konfigurasikan klien database singleton dengan adapter PostgreSQL Prisma 7 (`pg` + `@prisma/adapter-pg`) di `src/lib/db.ts`.
-- [ ] Buat utilitas generator kode urut berbasis transaksi (`INV-YYMM-XXXX`, `KLS-YYMM-XXXX`, `PKT-YYMM-XXXX`, `KPN-YYMM-XXXX`, `SIS-YYMM-XXXX`, `ADM-YYMM-XXXX`, `PZP-...`) di `src/lib/sequence.ts`.
-- [ ] Buat script `prisma/seed.ts` (jalankan via `tsx`) yang mengisi:
+- [x] Implementasikan seluruh enum dan model pada `prisma/schema.prisma` sesuai `SCHEMA.md` (pertahankan `prisma7.config.ts`).
+- [x] Konfigurasikan klien database singleton dengan adapter PostgreSQL Prisma 7 (`pg` + `@prisma/adapter-pg`) di `src/lib/db.ts`.
+- [x] Buat utilitas generator kode urut berbasis transaksi (`INV-YYMM-XXXX`, `KLS-YYMM-XXXX`, `PKT-YYMM-XXXX`, `KPN-YYMM-XXXX`, `SIS-YYMM-XXXX`, `ADM-YYMM-XXXX`, `PZP-...`) di `src/lib/sequence.ts`.
+- [x] Buat script `prisma/seed.ts` (jalankan via `tsx`) yang mengisi:
   - 1 akun `SUPER_ADMIN` default dari variabel `.env` (`ADMIN_DEFAULT_*`).
   - 1 akun `STUDENT` demo (`siswa.demo@example.com` / `SiswaDemo123!`) untuk pengujian.
   - Rekening bank awal (`BCA` aktif, `Mandiri` nonaktif).
   - Contoh kelas awal (`Golang untuk Pemula`, `React Fundamentals`, `Dasar JavaScript`, `HTML & CSS Fundamental`, `Database SQL`) lengkap dengan bab, 4 tipe materi contoh, serta 1 paket *bundling* (`Paket Fullstack`).
 
 ### 0.3 Autentikasi, Middleware & Helper Inti
-- [ ] Konfigurasikan `better-auth` di `src/lib/auth.ts` dan `src/app/api/auth/[...all]/route.ts` lengkap dengan plugin `admin` dan `twoFactor` (TOTP).
-- [ ] Buat `src/middleware.ts` untuk:
+- [x] Konfigurasikan `better-auth` di `src/lib/auth.ts` dan `src/app/api/auth/[...all]/route.ts` lengkap dengan plugin `admin` dan `twoFactor` (TOTP).
+- [x] Buat `src/middleware.ts` untuk:
   - Melindungi seluruh rute `/admin/*` (kecuali `/admin/masuk`) agar hanya bisa diakses oleh `ADMIN` dan `SUPER_ADMIN` berstatus `ACTIVE`.
   - Melindungi rute siswa (`/kelas-saya`, `/belajar`, `/checkout`, `/pesanan`, `/profil`, `/notifikasi`) dan mengarahkan sesi habis ke `/sesi-berakhir`.
-- [ ] Buat helper pencatat `AuditLog` (`src/lib/audit.ts`), helper notifikasi dalam aplikasi (`src/lib/notify.ts`), dan pengirim email Nodemailer + pencatat `EmailLog` (`src/lib/mailer.ts`).
+- [x] Buat helper pencatat `AuditLog` (`src/lib/audit.ts`), helper notifikasi dalam aplikasi (`src/lib/notify.ts`), dan pengirim email Nodemailer + pencatat `EmailLog` (`src/lib/mailer.ts`).
 
 ### 0.4 Design System & Komponen UI Bersama
-- [ ] Konfigurasikan font *Serif* (`Playfair Display`) dan *Sans-Serif* (`Plus Jakarta Sans`) serta token warna dan *hard offset shadow* pada `src/app/layout.tsx` dan `src/app/globals.css` sesuai `DESIGN_SYSTEM.md`.
-- [ ] Bangun komponen primitif UI di `src/components/ui/`: `Button`, `Card`, `Badge`, `Input`, `Select`, `Textarea`, `Modal` (Radix Dialog), `Accordion` (Radix Accordion), `Tabs` (Radix Tabs), `Switch` (Radix Switch), `Pagination`, `EmptyState`, dan `ToastProvider` (`sonner`).
-- [ ] Bangun komponen kerangka layout di `src/components/layout/`:
+- [x] Konfigurasikan font *Serif* (`Playfair Display`) dan *Sans-Serif* (`Plus Jakarta Sans`) serta token warna dan *hard offset shadow* pada `src/app/layout.tsx` dan `src/app/globals.css` sesuai `DESIGN_SYSTEM.md`.
+- [x] Bangun komponen primitif UI di `src/components/ui/`: `Button`, `Card`, `Badge`, `Input`, `Select`, `Textarea`, `Modal` (Radix Dialog), `Accordion` (Radix Accordion), `Tabs` (Radix Tabs), `Switch` (Radix Switch), `Pagination`, `EmptyState`, dan `ToastProvider` (`sonner`).
+- [x] Bangun komponen kerangka layout di `src/components/layout/`:
   - `PublicNavbar.tsx` (Floating pill navbar + dropdown akun siswa).
   - `PublicFooter.tsx` (Footer 3 kolom).
   - `AdminSidebar.tsx` (Sidebar tetap `#182218` lengkap dengan counter badge `Forum` dan tombol `Lihat situs` / `keluar`).
-- [ ] Verifikasi Tahap 0: jalankan `npx prisma validate`, `npx tsc --noEmit`, dan `npm run lint`.
+- [x] Verifikasi Tahap 0: jalankan `npx prisma validate`, `npx tsc --noEmit`, dan `npm run lint`.
 
 ---
 

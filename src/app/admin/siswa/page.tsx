@@ -1,0 +1,239 @@
+import { connection } from "next/server";
+import Link from "next/link";
+import type { Prisma } from "@/generated/prisma/client";
+import {
+  AdminEmpty,
+  AdminPageHeader,
+  AdminTable,
+  AdminTd,
+  AdminTr,
+  KpiCard,
+  StatusBadge,
+} from "@/components/admin";
+import { Button, Input, Select, buttonVariants } from "@/components/ui";
+import { prisma } from "@/lib/db";
+import { cn } from "@/lib/utils";
+import { formatShortDateId } from "@/app/admin/_lib/format";
+
+export const instant = false;
+
+function firstParam(value: string | string[] | undefined) {
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+  return value ?? "";
+}
+
+export default async function AdminStudentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  await connection();
+  const params = await searchParams;
+  const q = firstParam(params.q).trim();
+  const status = firstParam(params.status) || "all";
+  const courseId = firstParam(params.courseId) || "all";
+
+  const where: Prisma.UserWhereInput = { role: "STUDENT" };
+  if (q) {
+    where.OR = [
+      { name: { contains: q, mode: "insensitive" } },
+      { email: { contains: q, mode: "insensitive" } },
+      { code: { contains: q, mode: "insensitive" } },
+    ];
+  }
+  if (status === "ACTIVE" || status === "INACTIVE" || status === "SUSPENDED") {
+    where.status = status;
+  }
+  if (courseId !== "all") {
+    where.enrollments = { some: { courseId } };
+  }
+
+  const now = new Date();
+  const last7Days = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const [
+    students,
+    courses,
+    totalStudents,
+    activeStudents,
+    newStudents,
+  ] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        email: true,
+        status: true,
+        createdAt: true,
+        enrollments: {
+          where: { status: "ACTIVE" },
+          select: { course: { select: { title: true } } },
+        },
+      },
+    }),
+    prisma.course.findMany({
+      orderBy: { title: "asc" },
+      select: { id: true, title: true },
+    }),
+    prisma.user.count({ where: { role: "STUDENT" } }),
+    prisma.user.count({ where: { role: "STUDENT", status: "ACTIVE" } }),
+    prisma.user.count({
+      where: { role: "STUDENT", createdAt: { gte: last7Days } },
+    }),
+  ]);
+
+  const safeStatus = ["all", "ACTIVE", "INACTIVE", "SUSPENDED"].includes(status)
+    ? status
+    : "all";
+  const safeCourseId =
+    courseId === "all" || courses.some((course) => course.id === courseId)
+      ? courseId
+      : "all";
+
+  return (
+    <div>
+      <AdminPageHeader
+        eyebrow="Management"
+        title="Siswa"
+        description="Kelola data siswa, kelas, dan status akun."
+        actions={
+          <Link
+            href="/admin/siswa/tambah"
+            className={cn(buttonVariants({ variant: "coral", size: "md" }))}
+          >
+            Tambah siswa
+          </Link>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <KpiCard
+          label="Total siswa"
+          value={totalStudents.toLocaleString("id-ID")}
+          highlight
+        />
+        <KpiCard
+          label="Siswa aktif"
+          value={activeStudents.toLocaleString("id-ID")}
+        />
+        <KpiCard
+          label="Siswa baru (7 hari)"
+          value={newStudents.toLocaleString("id-ID")}
+        />
+      </div>
+
+      <form
+        method="get"
+        action="/admin/siswa"
+        className="mt-5 grid gap-3 rounded-2xl border border-subtle bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[1fr_180px_220px_auto] lg:items-end"
+      >
+        <Input
+          label="Cari nama atau email siswa"
+          name="q"
+          defaultValue={q}
+          placeholder="Cari nama, email, atau kode siswa..."
+        />
+        <Select
+          label="Status"
+          name="status"
+          defaultValue={safeStatus}
+          options={[
+            { value: "all", label: "Semua status" },
+            { value: "ACTIVE", label: "Aktif" },
+            { value: "INACTIVE", label: "Nonaktif" },
+            { value: "SUSPENDED", label: "Ditangguhkan" },
+          ]}
+        />
+        <Select
+          label="Kelas"
+          name="courseId"
+          defaultValue={safeCourseId}
+          options={[
+            { value: "all", label: "Semua kelas" },
+            ...courses.map((course) => ({
+              value: course.id,
+              label: course.title,
+            })),
+          ]}
+        />
+        <div className="flex items-center gap-2">
+          <Button type="submit" variant="admin">
+            Terapkan
+          </Button>
+          <Link
+            href="/admin/siswa"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-medium text-muted hover:text-ink"
+          >
+            Reset
+          </Link>
+        </div>
+      </form>
+
+      <div className="mt-5">
+        {students.length === 0 ? (
+          <AdminEmpty
+            title="Belum ada siswa"
+            description="Siswa yang mendaftar atau ditambahkan manual akan tampil di sini."
+            action={
+              <Link
+                href="/admin/siswa/tambah"
+                className={cn(buttonVariants({ variant: "coral", size: "md" }))}
+              >
+                Tambah siswa
+              </Link>
+            }
+          />
+        ) : (
+          <AdminTable
+            headers={[
+              "Nama",
+              "Email",
+              "Kelas aktif",
+              "Terdaftar",
+              "Status",
+              "Aksi",
+            ]}
+          >
+            {students.map((student) => {
+              const activeCourses =
+                student.enrollments
+                  .map((enrollment) => enrollment.course.title)
+                  .join(", ") || "-";
+              return (
+                <AdminTr key={student.id}>
+                  <AdminTd>
+                    <p className="font-medium">{student.name}</p>
+                    <p className="text-xs text-muted">{student.code}</p>
+                  </AdminTd>
+                  <AdminTd className="text-muted">{student.email}</AdminTd>
+                  <AdminTd className="max-w-[220px] truncate">
+                    {activeCourses}
+                  </AdminTd>
+                  <AdminTd className="whitespace-nowrap text-muted">
+                    {formatShortDateId(student.createdAt)}
+                  </AdminTd>
+                  <AdminTd>
+                    <StatusBadge value={student.status} />
+                  </AdminTd>
+                  <AdminTd>
+                    <Link
+                      href={`/admin/siswa/${student.id}`}
+                      className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-xl border-[1.5px] border-ink bg-surface px-4 text-xs font-medium shadow-[2px_2px_0px_#182218] transition-all hover:bg-sand active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+                    >
+                      Detail
+                    </Link>
+                  </AdminTd>
+                </AdminTr>
+              );
+            })}
+          </AdminTable>
+        )}
+      </div>
+    </div>
+  );
+}

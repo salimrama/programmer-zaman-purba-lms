@@ -1,0 +1,280 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { createNotification } from "@/lib/notify";
+import { getPaymentGateway } from "@/lib/payment";
+import { checkProductAccess } from "@/lib/payment/access";
+import { validateCouponForProduct } from "@/lib/payment/coupon";
+import { jsonError, readJsonBody } from "@/lib/payment/http";
+import { sendOrderCreatedEmail } from "@/lib/payment/notifications";
+import {
+  appendTimelineLog,
+  formatDateTimeId,
+  formatProductLabel,
+} from "@/lib/payment/order-utils";
+import {
+  loadCourseProduct,
+  loadPackageProduct,
+  type ProductSummary,
+  type ProductType,
+} from "@/lib/payment/products";
+import { getRequestStudent } from "@/lib/payment/student";
+import { generateInvoiceNumber } from "@/lib/sequence";
+import { formatRupiah } from "@/lib/utils";
+
+const createOrderSchema = z.object({
+  productType: z
+    .enum(["course", "package"], { error: "Jenis produk tidak valid." })
+    .optional(),
+  productId: z
+    .string()
+    .trim()
+    .min(1, "Produk yang dipilih tidak valid.")
+    .optional(),
+  courseId: z
+    .string()
+    .trim()
+    .min(1, "Produk yang dipilih tidak valid.")
+    .optional(),
+  packageId: z
+    .string()
+    .trim()
+    .min(1, "Produk yang dipilih tidak valid.")
+    .optional(),
+  bankAccountId: z
+    .string({ error: "Rekening bank wajib dipilih." })
+    .trim()
+    .min(1, "Rekening bank wajib dipilih."),
+  couponCode: z.string().trim().optional().nullable(),
+});
+
+class OrderError extends Error {
+  status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "OrderError";
+    this.status = status;
+  }
+}
+
+export async function POST(request: Request) {
+  const student = await getRequestStudent(request);
+  if (!student) {
+    return jsonError(
+      "Silakan masuk terlebih dahulu untuk membuat pesanan.",
+      401,
+    );
+  }
+  if (student.status !== "ACTIVE") {
+    return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonError("Data permintaan tidak valid.", 400);
+  }
+
+  const parsed = createOrderSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(
+      parsed.error.issues[0]?.message ?? "Data pesanan tidak valid.",
+      400,
+    );
+  }
+
+  const data = parsed.data;
+  const productType: ProductType | null =
+    data.productType ??
+    (data.packageId ? "package" : data.courseId ? "course" : null);
+  const productId =
+    productType === "package"
+      ? (data.packageId ?? data.productId ?? null)
+      : productType === "course"
+        ? (data.courseId ?? data.productId ?? null)
+        : null;
+
+  if (!productType || !productId) {
+    return jsonError("Produk yang dipilih tidak valid.", 400);
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const product: ProductSummary | null =
+        productType === "course"
+          ? await loadCourseProduct({ id: productId }, tx)
+          : await loadPackageProduct({ id: productId }, tx);
+
+      if (!product) {
+        throw new OrderError(
+          productType === "course"
+            ? "Kelas tidak ditemukan atau belum terbit."
+            : "Paket tidak ditemukan atau belum terbit.",
+          404,
+        );
+      }
+
+      const bankAccount = await tx.bankAccount.findFirst({
+        where: { id: data.bankAccountId, isActive: true },
+        select: {
+          id: true,
+          bankName: true,
+          accountNumber: true,
+          accountHolder: true,
+        },
+      });
+
+      if (!bankAccount) {
+        throw new OrderError(
+          "Rekening bank yang dipilih tidak tersedia atau sudah nonaktif.",
+          400,
+        );
+      }
+
+      const access = await checkProductAccess(student.id, product, tx);
+      if (access.owned) {
+        throw new OrderError(
+          access.message ?? "Kamu sudah memiliki akses untuk produk ini.",
+          409,
+        );
+      }
+
+      let couponId: string | null = null;
+      let couponDiscount = 0;
+      const couponCode = data.couponCode?.trim();
+
+      if (couponCode) {
+        const couponResult = await validateCouponForProduct({
+          code: couponCode,
+          productType: product.productType,
+          productId: product.productId,
+          basePrice: product.basePrice,
+          now,
+          client: tx,
+        });
+
+        if (!couponResult.valid) {
+          throw new OrderError(couponResult.error, 400);
+        }
+
+        couponId = couponResult.coupon.id;
+        couponDiscount = couponResult.discount;
+      }
+
+      const totalAmount = Math.max(0, product.basePrice - couponDiscount);
+      const invoiceNumber = await generateInvoiceNumber({ tx, date: now });
+      const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      const productLabel = formatProductLabel(
+        product.productType,
+        product.title,
+      );
+
+      const gateway = getPaymentGateway();
+      const paymentInstruction = gateway.createPaymentInstruction({
+        invoiceNumber,
+        amount: totalAmount,
+        expiresAt,
+        product: {
+          type: product.productType,
+          id: product.productId,
+          name: product.title,
+        },
+        bankAccount,
+      });
+
+      const timelineLogs = appendTimelineLog(
+        [],
+        {
+          event: "Pesanan dibuat",
+          timestamp: now.toISOString(),
+          note: `Pesanan untuk ${productLabel} berhasil dibuat.`,
+        },
+        {
+          event: "Menunggu pembayaran",
+          timestamp: now.toISOString(),
+          note: `Transfer ke ${bankAccount.bankName} ${bankAccount.accountNumber} sebelum ${formatDateTimeId(expiresAt)}.`,
+        },
+      );
+
+      const order = await tx.order.create({
+        data: {
+          invoiceNumber,
+          userId: student.id,
+          courseId: product.productType === "course" ? product.productId : null,
+          packageId:
+            product.productType === "package" ? product.productId : null,
+          bankAccountId: bankAccount.id,
+          couponId,
+          subtotal: product.regularPrice,
+          productDiscount: product.productDiscount,
+          couponDiscount,
+          totalAmount,
+          status: "PENDING_PAYMENT",
+          expiresAt,
+          timelineLogs,
+          createdAt: now,
+        },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          status: true,
+          totalAmount: true,
+          expiresAt: true,
+        },
+      });
+
+      await createNotification(
+        {
+          userId: student.id,
+          title: "Pesanan menunggu pembayaran",
+          message: `Pesanan ${invoiceNumber} untuk ${productLabel} sudah dibuat dengan total ${formatRupiah(totalAmount)}. Selesaikan pembayaran sebelum batas waktu.`,
+          link: `/pesanan/${invoiceNumber}/bayar`,
+        },
+        tx,
+      );
+
+      return {
+        order,
+        paymentInstruction,
+        productName: product.title,
+      };
+    });
+
+    await sendOrderCreatedEmail(
+      { name: student.name, email: student.email },
+      {
+        invoiceNumber: result.order.invoiceNumber,
+        totalAmount: result.order.totalAmount,
+      },
+      result.productName,
+    );
+
+    return NextResponse.json(
+      {
+        success: true,
+        order: {
+          id: result.order.id,
+          invoiceNumber: result.order.invoiceNumber,
+          status: result.order.status,
+          totalAmount: result.order.totalAmount,
+          expiresAt: result.order.expiresAt.toISOString(),
+        },
+        payment: {
+          ...result.paymentInstruction,
+          expiresAt: result.paymentInstruction.expiresAt.toISOString(),
+        },
+      },
+      { status: 201 },
+    );
+  } catch (error) {
+    if (error instanceof OrderError) {
+      return jsonError(error.message, error.status);
+    }
+    console.error("Gagal membuat pesanan:", error);
+    return jsonError(
+      "Terjadi kesalahan saat membuat pesanan. Silakan coba lagi.",
+      500,
+    );
+  }
+}
