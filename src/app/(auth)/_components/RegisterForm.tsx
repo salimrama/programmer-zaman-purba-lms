@@ -3,6 +3,11 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  motion,
+  useReducedMotion,
+  type Variants,
+} from "framer-motion";
 import { Button, Input } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import { CheckboxControl } from "./FormControls";
@@ -19,8 +24,31 @@ interface EmailErrorState {
   showLoginLink?: boolean;
 }
 
-export function RegisterForm() {
+export interface RegisterFormProps {
+  onSwitchMode?: () => void;
+}
+
+export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
   const router = useRouter();
+  const shouldReduceMotion = useReducedMotion();
+
+  const containerVariants: Variants = {
+    hidden: {},
+    show: {
+      transition: {
+        staggerChildren: shouldReduceMotion ? 0 : 0.04,
+      },
+    },
+  };
+
+  const itemVariants: Variants = {
+    hidden: { opacity: 0, y: shouldReduceMotion ? 0 : 8 },
+    show: {
+      opacity: 1,
+      y: 0,
+      transition: { duration: shouldReduceMotion ? 0 : 0.22, ease: "easeOut" },
+    },
+  };
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -144,23 +172,29 @@ export function RegisterForm() {
   }
 
   return (
-    <div>
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-        Akun
-      </p>
-      <h1 className="mt-2 font-serif text-4xl font-semibold tracking-tight text-ink">
-        Daftar
-      </h1>
-      <p className="mt-2 text-sm leading-relaxed text-muted">
-        Buat akun untuk mulai belajar dan menyimpan progresmu.
-      </p>
+    <motion.div
+      variants={containerVariants}
+      initial={shouldReduceMotion ? "show" : "hidden"}
+      animate="show"
+    >
+      <motion.div variants={itemVariants}>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+          Akun
+        </p>
+        <h1 className="mt-2 font-serif text-4xl font-semibold tracking-tight text-ink">
+          Daftar
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Buat akun untuk mulai belajar dan menyimpan progresmu.
+        </p>
+      </motion.div>
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
         {formError ? (
           <FormAlert title="Pendaftaran gagal" description={formError} />
         ) : null}
 
-        <div className="space-y-1.5">
+        <motion.div variants={itemVariants} className="space-y-1.5">
           <label
             htmlFor="register-name"
             className="block text-[13px] font-semibold text-ink"
@@ -182,9 +216,9 @@ export function RegisterForm() {
             error={nameError}
             containerClassName="space-y-0"
           />
-        </div>
+        </motion.div>
 
-        <div className="space-y-1.5">
+        <motion.div variants={itemVariants} className="space-y-1.5">
           <label
             htmlFor="register-email"
             className="block text-[13px] font-semibold text-ink"
@@ -224,9 +258,9 @@ export function RegisterForm() {
               ) : null}
             </p>
           ) : null}
-        </div>
+        </motion.div>
 
-        <div className="space-y-1.5">
+        <motion.div variants={itemVariants} className="space-y-1.5">
           <div className="flex items-center justify-between gap-3">
             <label
               htmlFor="register-password"
@@ -252,9 +286,9 @@ export function RegisterForm() {
             aria-invalid={passwordError ? true : undefined}
             containerClassName="space-y-0"
           />
-        </div>
+        </motion.div>
 
-        <div>
+        <motion.div variants={itemVariants}>
           <CheckboxControl
             id="register-agree"
             checked={agree}
@@ -292,27 +326,37 @@ export function RegisterForm() {
               {agreeError}
             </p>
           ) : null}
-        </div>
+        </motion.div>
 
-        <Button
-          type="submit"
-          size="lg"
-          className="w-full"
-          disabled={isSubmitting}
-        >
-          {isSubmitting ? "Membuat akun..." : "Buat akun"}
-        </Button>
-
-        <p className="text-center text-sm text-muted">
-          Sudah punya akun?{" "}
-          <Link
-            href="/masuk"
-            className="font-semibold text-ink underline underline-offset-2"
+        <motion.div variants={itemVariants}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={isSubmitting}
           >
-            Masuk
-          </Link>
-        </p>
+            {isSubmitting ? "Membuat akun..." : "Buat akun"}
+          </Button>
+        </motion.div>
+
+        <motion.div variants={itemVariants}>
+          <p className="text-center text-sm text-muted">
+            Sudah punya akun?{" "}
+            <Link
+              href="/masuk"
+              onClick={(event) => {
+                if (onSwitchMode) {
+                  event.preventDefault();
+                  onSwitchMode();
+                }
+              }}
+              className="font-semibold text-ink underline underline-offset-2"
+            >
+              Masuk
+            </Link>
+          </p>
+        </motion.div>
       </form>
-    </div>
+    </motion.div>
   );
 }

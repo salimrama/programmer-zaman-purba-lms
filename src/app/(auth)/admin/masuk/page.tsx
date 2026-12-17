@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { auth } from "@/lib/auth";
+import { AnimatedAuthEntrance } from "@/components/auth/AnimatedAuthEntrance";
 import {
   AuthFormCard,
   AuthInfoCard,
@@ -54,29 +55,31 @@ async function AdminMasukContent({ searchParams }: AdminMasukPageProps) {
   }
 
   return (
-    <AuthSplitCard
-      info={
-        <AuthInfoCard
-          tone="lime"
-          eyebrow="Panel admin"
-          withLockIcon
-          title="Kelola pesanan, kelas, dan siswa dari satu tempat."
-          bullets={[
-            "Verifikasi pembayaran dan refund",
-            "Kelola kelas, paket, dan kupon",
-            "Semua aksi tercatat di audit log",
-          ]}
-          footer="Khusus admin · akses terbatas"
-        />
-      }
-    >
-      <AuthFormCard>
-        <AdminLoginForm
-          nextPath={safeNext}
-          initialError={alasanValue === "akses" ? "akses" : null}
-        />
-      </AuthFormCard>
-    </AuthSplitCard>
+    <AnimatedAuthEntrance>
+      <AuthSplitCard
+        info={
+          <AuthInfoCard
+            tone="lime"
+            eyebrow="Panel admin"
+            withLockIcon
+            title="Kelola pesanan, kelas, dan siswa dari satu tempat."
+            bullets={[
+              "Verifikasi pembayaran dan refund",
+              "Kelola kelas, paket, dan kupon",
+              "Semua aksi tercatat di audit log",
+            ]}
+            footer="Khusus admin · akses terbatas"
+          />
+        }
+      >
+        <AuthFormCard>
+          <AdminLoginForm
+            nextPath={safeNext}
+            initialError={alasanValue === "akses" ? "akses" : null}
+          />
+        </AuthFormCard>
+      </AuthSplitCard>
+    </AnimatedAuthEntrance>
   );
 }
 

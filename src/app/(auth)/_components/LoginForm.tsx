@@ -3,6 +3,11 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  motion,
+  useReducedMotion,
+  type Variants,
+} from "framer-motion";
 import { Button, Input } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import {
@@ -36,11 +41,35 @@ interface FormErrorState {
 export interface LoginFormProps {
   nextPath?: string | null;
   initialEmail?: string;
+  onSwitchMode?: () => void;
 }
 
-export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
+export function LoginForm({
+  nextPath,
+  initialEmail = "",
+  onSwitchMode,
+}: LoginFormProps) {
   const router = useRouter();
   const safeNext = getSafeNextPath(nextPath);
+  const shouldReduceMotion = useReducedMotion();
+
+  const containerVariants: Variants = {
+    hidden: {},
+    show: {
+      transition: {
+        staggerChildren: shouldReduceMotion ? 0 : 0.04,
+      },
+    },
+  };
+
+  const itemVariants: Variants = {
+    hidden: { opacity: 0, y: shouldReduceMotion ? 0 : 8 },
+    show: {
+      opacity: 1,
+      y: 0,
+      transition: { duration: shouldReduceMotion ? 0 : 0.22, ease: "easeOut" },
+    },
+  };
 
   const [stage, setStage] = useState<"credentials" | "twofactor">("credentials");
   const [email, setEmail] = useState(initialEmail);
@@ -236,17 +265,23 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
 
   if (stage === "twofactor") {
     return (
-      <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-          Verifikasi dua langkah
-        </p>
-        <h1 className="mt-2 font-serif text-4xl font-semibold tracking-tight text-ink">
-          Masukkan kode
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Buka aplikasi autentikator kamu dan masukkan 6 digit kode untuk akun{" "}
-          <span className="font-semibold text-ink">{pendingEmail}</span>.
-        </p>
+      <motion.div
+        variants={containerVariants}
+        initial={shouldReduceMotion ? "show" : "hidden"}
+        animate="show"
+      >
+        <motion.div variants={itemVariants}>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+            Verifikasi dua langkah
+          </p>
+          <h1 className="mt-2 font-serif text-4xl font-semibold tracking-tight text-ink">
+            Masukkan kode
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            Buka aplikasi autentikator kamu dan masukkan 6 digit kode untuk akun{" "}
+            <span className="font-semibold text-ink">{pendingEmail}</span>.
+          </p>
+        </motion.div>
 
         <form onSubmit={handleTwoFactorSubmit} className="mt-6 space-y-5" noValidate>
           {formError ? (
@@ -256,7 +291,7 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
             />
           ) : null}
 
-          <div className="space-y-1.5">
+          <motion.div variants={itemVariants} className="space-y-1.5">
             <label
               htmlFor="login-totp-code"
               className="block text-[13px] font-semibold text-ink"
@@ -282,48 +317,58 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
               className="text-center text-lg tracking-[0.4em]"
               containerClassName="space-y-0"
             />
-          </div>
+          </motion.div>
 
-          <Button
-            type="submit"
-            size="lg"
-            className="w-full"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? "Memverifikasi..." : "Verifikasi"}
-          </Button>
-
-          <p className="text-center text-sm text-muted">
-            Salah akun?{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setStage("credentials");
-                setFormError(null);
-                setCode("");
-                setCodeError(undefined);
-              }}
-              className="font-semibold text-ink underline underline-offset-2"
+          <motion.div variants={itemVariants}>
+            <Button
+              type="submit"
+              size="lg"
+              className="w-full"
+              disabled={isSubmitting}
             >
-              Kembali ke halaman masuk
-            </button>
-          </p>
+              {isSubmitting ? "Memverifikasi..." : "Verifikasi"}
+            </Button>
+          </motion.div>
+
+          <motion.div variants={itemVariants}>
+            <p className="text-center text-sm text-muted">
+              Salah akun?{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setStage("credentials");
+                  setFormError(null);
+                  setCode("");
+                  setCodeError(undefined);
+                }}
+                className="font-semibold text-ink underline underline-offset-2"
+              >
+                Kembali ke halaman masuk
+              </button>
+            </p>
+          </motion.div>
         </form>
-      </div>
+      </motion.div>
     );
   }
 
   return (
-    <div>
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-        Akun
-      </p>
-      <h1 className="mt-2 font-serif text-4xl font-semibold tracking-tight text-ink">
-        Masuk
-      </h1>
-      <p className="mt-2 text-sm leading-relaxed text-muted">
-        Masuk untuk melanjutkan belajar dan mengakses kelasmu.
-      </p>
+    <motion.div
+      variants={containerVariants}
+      initial={shouldReduceMotion ? "show" : "hidden"}
+      animate="show"
+    >
+      <motion.div variants={itemVariants}>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+          Akun
+        </p>
+        <h1 className="mt-2 font-serif text-4xl font-semibold tracking-tight text-ink">
+          Masuk
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Masuk untuk melanjutkan belajar dan mengakses kelasmu.
+        </p>
+      </motion.div>
 
       <form
         onSubmit={handleCredentialsSubmit}
@@ -337,7 +382,7 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
           />
         ) : null}
 
-        <div className="space-y-1.5">
+        <motion.div variants={itemVariants} className="space-y-1.5">
           <label
             htmlFor="login-email"
             className="block text-[13px] font-semibold text-ink"
@@ -359,9 +404,9 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
             error={emailError}
             containerClassName="space-y-0"
           />
-        </div>
+        </motion.div>
 
-        <div className="space-y-1.5">
+        <motion.div variants={itemVariants} className="space-y-1.5">
           <div className="flex items-center justify-between gap-3">
             <label
               htmlFor="login-password"
@@ -391,61 +436,73 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
             error={passwordError}
             containerClassName="space-y-0"
           />
-        </div>
+        </motion.div>
 
-        <label
-          htmlFor="login-remember"
-          className="flex min-h-11 w-fit cursor-pointer items-center gap-2.5 text-sm text-ink"
-        >
-          <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
-            <input
-              id="login-remember"
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(event) => setRememberMe(event.target.checked)}
-              className="peer sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className="flex h-[18px] w-[18px] items-center justify-center rounded border-[1.5px] border-ink bg-surface peer-checked:bg-lime peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink"
-            >
-              {rememberMe ? (
-                <svg
-                  viewBox="0 0 12 12"
-                  className="h-3 w-3 text-ink"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M2 6.5 4.75 9 10 3.5" />
-                </svg>
-              ) : null}
-            </span>
-          </span>
-          Ingat saya
-        </label>
-
-        <Button
-          type="submit"
-          size="lg"
-          className="w-full"
-          disabled={isSubmitting}
-        >
-          {isSubmitting ? "Sedang masuk..." : "Masuk"}
-        </Button>
-
-        <p className="text-center text-sm text-muted">
-          Belum punya akun?{" "}
-          <Link
-            href="/daftar"
-            className="font-semibold text-ink underline underline-offset-2"
+        <motion.div variants={itemVariants}>
+          <label
+            htmlFor="login-remember"
+            className="flex min-h-11 w-fit cursor-pointer items-center gap-2.5 text-sm text-ink"
           >
-            Daftar sekarang
-          </Link>
-        </p>
+            <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+              <input
+                id="login-remember"
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(event) => setRememberMe(event.target.checked)}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden="true"
+                className="flex h-[18px] w-[18px] items-center justify-center rounded border-[1.5px] border-ink bg-surface peer-checked:bg-lime peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink"
+              >
+                {rememberMe ? (
+                  <svg
+                    viewBox="0 0 12 12"
+                    className="h-3 w-3 text-ink"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M2 6.5 4.75 9 10 3.5" />
+                  </svg>
+                ) : null}
+              </span>
+            </span>
+            Ingat saya
+          </label>
+        </motion.div>
+
+        <motion.div variants={itemVariants}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? "Sedang masuk..." : "Masuk"}
+          </Button>
+        </motion.div>
+
+        <motion.div variants={itemVariants}>
+          <p className="text-center text-sm text-muted">
+            Belum punya akun?{" "}
+            <Link
+              href="/daftar"
+              onClick={(event) => {
+                if (onSwitchMode) {
+                  event.preventDefault();
+                  onSwitchMode();
+                }
+              }}
+              className="font-semibold text-ink underline underline-offset-2"
+            >
+              Daftar sekarang
+            </Link>
+          </p>
+        </motion.div>
       </form>
-    </div>
+    </motion.div>
   );
 }

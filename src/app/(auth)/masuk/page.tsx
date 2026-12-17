@@ -3,13 +3,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { auth } from "@/lib/auth";
-import {
-  AuthFormCard,
-  AuthInfoCard,
-  AuthPageFallback,
-  AuthSplitCard,
-} from "../_components/AuthCards";
-import { LoginForm } from "../_components/LoginForm";
+import { AnimatedAuthCard } from "@/components/auth/AnimatedAuthCard";
+import { AuthPageFallback } from "../_components/AuthCards";
 import { getSafeNextPath, resolveStudentDestination } from "../_lib/auth";
 
 export const metadata = {
@@ -46,28 +41,13 @@ async function MasukContent({ searchParams }: MasukPageProps) {
   }
 
   return (
-    <AuthSplitCard
-      info={
-        <AuthInfoCard
-          tone="lime"
-          number="01"
-          title="Lanjut belajar dengan arah yang jelas."
-          bullets={[
-            "Kelas mandiri dengan modul terbuka",
-            "Akses selamanya setelah pembelian",
-            "Sertifikat setelah semua materi selesai",
-          ]}
-          footer="Sekali bayar · akses selamanya"
-        />
+    <AnimatedAuthCard
+      initialMode="login"
+      nextPath={safeNext}
+      initialEmail={
+        typeof emailValue === "string" ? emailValue.slice(0, 254) : ""
       }
-    >
-      <AuthFormCard>
-        <LoginForm
-          nextPath={safeNext}
-          initialEmail={typeof emailValue === "string" ? emailValue.slice(0, 254) : ""}
-        />
-      </AuthFormCard>
-    </AuthSplitCard>
+    />
   );
 }
 
