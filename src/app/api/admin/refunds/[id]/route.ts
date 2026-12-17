@@ -32,6 +32,21 @@ export async function PATCH(
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const refundLookup = await tx.refundRequest.findUnique({
+        where: { id },
+        select: { orderId: true },
+      });
+      if (!refundLookup) {
+        throw new AdminActionError("Pengajuan refund tidak ditemukan", 404);
+      }
+
+      await tx.$queryRaw`
+        SELECT id FROM "order" WHERE id = ${refundLookup.orderId} FOR UPDATE
+      `;
+      await tx.$queryRaw`
+        SELECT id FROM "refund_request" WHERE id = ${id} FOR UPDATE
+      `;
+
       const refund = await tx.refundRequest.findUnique({
         where: { id },
         include: {
@@ -57,6 +72,37 @@ export async function PATCH(
         throw new AdminActionError(
           "Pengajuan refund ini sudah selesai diproses",
           400,
+        );
+      }
+
+      if (
+        action === "PROCESS" &&
+        (refund.status !== "PENDING_REVIEW" ||
+          refund.order.status !== "REFUND_REQUESTED")
+      ) {
+        throw new AdminActionError(
+          "Hanya pengajuan refund berstatus menunggu review yang dapat diproses.",
+          409,
+        );
+      }
+      if (
+        action === "COMPLETE" &&
+        (refund.status !== "PROCESSING" ||
+          refund.order.status !== "REFUND_PROCESSING")
+      ) {
+        throw new AdminActionError(
+          "Refund harus diproses terlebih dahulu sebelum diselesaikan.",
+          409,
+        );
+      }
+      if (
+        action === "REJECT" &&
+        refund.status !== "PENDING_REVIEW" &&
+        refund.status !== "PROCESSING"
+      ) {
+        throw new AdminActionError(
+          "Status refund ini tidak dapat ditolak.",
+          409,
         );
       }
 

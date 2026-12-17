@@ -25,7 +25,7 @@ export function PublicFooter() {
             <Link
               key={link.href}
               href={link.href}
-              className="text-xs text-muted transition-colors hover:text-ink"
+              className="inline-flex min-h-11 items-center text-xs text-muted transition-colors hover:text-ink"
             >
               {link.label}
             </Link>
@@ -35,7 +35,7 @@ export function PublicFooter() {
         <div className="sm:text-right">
           <Link
             href="/kontak"
-            className="text-xs text-muted transition-colors hover:text-ink"
+            className="inline-flex min-h-11 items-center text-xs text-muted transition-colors hover:text-ink"
           >
             Kontak admin
           </Link>

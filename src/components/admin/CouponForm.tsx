@@ -81,9 +81,30 @@ export function CouponForm({
   );
   const [isActive, setIsActive] = useState(initial?.isActive ?? true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<
+      Record<
+        | "promoCode"
+        | "value"
+        | "minPurchase"
+        | "validFrom"
+        | "validUntil"
+        | "maxUsage"
+        | "targets",
+        string
+      >
+    >
+  >({});
   const [saving, setSaving] = useState(false);
 
+  function clearFieldError(field: keyof typeof fieldErrors) {
+    setFieldErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
+
   function toggleTarget(id: string) {
+    clearFieldError("targets");
     setTargetIds((current) =>
       current.includes(id)
         ? current.filter((item) => item !== id)
@@ -112,22 +133,54 @@ export function CouponForm({
       return;
     }
     setErrorMessage(null);
-    if (!validFrom || !validUntil) {
-      setErrorMessage("Tanggal berlaku dari dan sampai wajib diisi");
-      return;
+    const trimmedCode = promoCode.trim().toUpperCase();
+    const numericValue = Number(value);
+    const numericMinPurchase = Number(minPurchase);
+    const numericMaxUsage = Number(maxUsage);
+    const errors: typeof fieldErrors = {};
+
+    if (trimmedCode.length < 3) {
+      errors.promoCode = "Kode promo minimal 3 karakter";
+    } else if (trimmedCode.length > 24) {
+      errors.promoCode = "Kode promo maksimal 24 karakter";
+    } else if (!/^[A-Za-z0-9]+$/.test(trimmedCode)) {
+      errors.promoCode = "Kode promo hanya boleh berisi huruf dan angka";
     }
-    if (new Date(validUntil).getTime() <= new Date(validFrom).getTime()) {
-      setErrorMessage("Tanggal berlaku sampai harus setelah tanggal mulai");
-      return;
+    if (!Number.isInteger(numericValue) || numericValue < 1) {
+      errors.value = "Nilai kupon harus bilangan bulat minimal 1";
+    } else if (type === "PERCENT" && numericValue > 100) {
+      errors.value = "Persentase kupon maksimal 100";
+    }
+    if (!Number.isInteger(numericMinPurchase) || numericMinPurchase < 0) {
+      errors.minPurchase = "Minimal belanja tidak boleh negatif";
+    }
+    if (!validFrom) {
+      errors.validFrom = "Tanggal berlaku dari wajib diisi";
+    }
+    if (!validUntil) {
+      errors.validUntil = "Tanggal berlaku sampai wajib diisi";
+    } else if (
+      validFrom &&
+      new Date(validUntil).getTime() <= new Date(validFrom).getTime()
+    ) {
+      errors.validUntil =
+        "Tanggal berlaku sampai harus setelah tanggal mulai";
+    }
+    const minimumQuota = initial?.usedCount ? initial.usedCount : 1;
+    if (!Number.isInteger(numericMaxUsage) || numericMaxUsage < minimumQuota) {
+      errors.maxUsage = `Maksimal pemakaian minimal ${minimumQuota}`;
     }
     if (scope !== "ALL" && targetIds.length === 0) {
-      setErrorMessage(
+      errors.targets =
         scope === "SPECIFIC_COURSES"
           ? "Pilih minimal satu kelas target"
-          : "Pilih minimal satu paket target",
-      );
+          : "Pilih minimal satu paket target";
+    }
+    if (Object.values(errors).some(Boolean)) {
+      setFieldErrors(errors);
       return;
     }
+    setFieldErrors({});
     setSaving(true);
     try {
       const endpoint =
@@ -164,7 +217,11 @@ export function CouponForm({
     scope === "SPECIFIC_COURSES" ? "Pilih kelas target" : "Pilih paket target";
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="space-y-6">
+    <form
+      onSubmit={(event) => void handleSubmit(event)}
+      className="space-y-6"
+      noValidate
+    >
       <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[220px_1fr]">
           <Input
@@ -176,11 +233,13 @@ export function CouponForm({
           <Input
             label="Kode kupon"
             value={promoCode}
-            onChange={(event) =>
-              setPromoCode(event.target.value.toUpperCase().replace(/\s+/g, ""))
-            }
+            onChange={(event) => {
+              setPromoCode(event.target.value.toUpperCase().replace(/\s+/g, ""));
+              clearFieldError("promoCode");
+            }}
             placeholder="Contoh: AURORA25"
             hint="Huruf kapital dan angka tanpa spasi."
+            error={fieldErrors.promoCode}
             required
           />
         </div>
@@ -199,8 +258,12 @@ export function CouponForm({
             max={type === "PERCENT" ? 100 : undefined}
             step={1}
             value={value}
-            onChange={(event) => setValue(event.target.value)}
+            onChange={(event) => {
+              setValue(event.target.value);
+              clearFieldError("value");
+            }}
             required
+            error={fieldErrors.value}
             hint={
               type === "PERCENT"
                 ? "Persentase potongan 1 sampai 100."
@@ -213,6 +276,7 @@ export function CouponForm({
             onValueChange={(nextScope) => {
               setScope(nextScope);
               setTargetIds([]);
+              clearFieldError("targets");
             }}
             options={COUPON_SCOPE_OPTIONS.map((item) => ({ ...item }))}
           />
@@ -222,22 +286,34 @@ export function CouponForm({
             min={0}
             step={1000}
             value={minPurchase}
-            onChange={(event) => setMinPurchase(event.target.value)}
+            onChange={(event) => {
+              setMinPurchase(event.target.value);
+              clearFieldError("minPurchase");
+            }}
             required
+            error={fieldErrors.minPurchase}
           />
           <Input
             label="Berlaku dari"
             type="datetime-local"
             value={validFrom}
-            onChange={(event) => setValidFrom(event.target.value)}
+            onChange={(event) => {
+              setValidFrom(event.target.value);
+              clearFieldError("validFrom");
+            }}
             required
+            error={fieldErrors.validFrom}
           />
           <Input
             label="Berlaku sampai"
             type="datetime-local"
             value={validUntil}
-            onChange={(event) => setValidUntil(event.target.value)}
+            onChange={(event) => {
+              setValidUntil(event.target.value);
+              clearFieldError("validUntil");
+            }}
             required
+            error={fieldErrors.validUntil}
           />
           <Input
             label="Maksimal pemakaian"
@@ -245,12 +321,16 @@ export function CouponForm({
             min={initial?.usedCount ? initial.usedCount : 1}
             step={1}
             value={maxUsage}
-            onChange={(event) => setMaxUsage(event.target.value)}
+            onChange={(event) => {
+              setMaxUsage(event.target.value);
+              clearFieldError("maxUsage");
+            }}
             hint={
               initial
                 ? `Sudah dipakai ${initial.usedCount} kali.`
                 : undefined
             }
+            error={fieldErrors.maxUsage}
             required
           />
           <Select
@@ -269,6 +349,11 @@ export function CouponForm({
             <legend className="px-1 text-sm font-medium text-ink">
               {targetLabel}
             </legend>
+            {fieldErrors.targets ? (
+              <p className="mb-2 text-xs text-[#a6261e]">
+                {fieldErrors.targets}
+              </p>
+            ) : null}
             {targetOptions.length === 0 ? (
               <p className="text-sm text-muted">
                 Belum ada data yang bisa dipilih.

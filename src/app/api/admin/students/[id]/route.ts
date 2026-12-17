@@ -36,6 +36,7 @@ export async function PATCH(
         throw new AdminActionError("Siswa tidak ditemukan", 404);
       }
 
+      const isActive = data.status === "ACTIVE";
       await tx.user.update({
         where: { id },
         data: {
@@ -43,10 +44,13 @@ export async function PATCH(
           phone: data.phone ? data.phone : null,
           city: data.city ? data.city : null,
           status: data.status,
+          banned: !isActive,
+          banReason: isActive ? null : `Akun ${data.status.toLowerCase()} oleh admin`,
+          banExpires: null,
         },
       });
 
-      if (data.status !== "ACTIVE") {
+      if (!isActive) {
         await tx.session.deleteMany({ where: { userId: id } });
       }
 

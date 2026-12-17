@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { formatDateInputValue, formatDateTimeId } from "@/app/admin/_lib/format";
 import { prisma } from "@/lib/db";
+import { sanitizeCsvRows } from "@/lib/security/csv";
 
 export async function GET(request: Request) {
   const authResult = await requireAdminApi();
@@ -38,14 +39,16 @@ export async function GET(request: Request) {
     include: { actor: { select: { name: true, email: true } } },
   });
 
-  const rows = logs.map((log) => ({
-    Waktu: formatDateTimeId(log.createdAt),
-    Admin: log.actor.name,
-    "Email Admin": log.actor.email,
-    Aksi: log.action,
-    Target: log.target,
-    Detail: log.detail,
-  }));
+  const rows = sanitizeCsvRows(
+    logs.map((log) => ({
+      Waktu: formatDateTimeId(log.createdAt),
+      Admin: log.actor.name,
+      "Email Admin": log.actor.email,
+      Aksi: log.action,
+      Target: log.target,
+      Detail: log.detail,
+    })),
+  );
 
   const csv = `\uFEFF${Papa.unparse(rows, {
     columns: ["Waktu", "Admin", "Email Admin", "Aksi", "Target", "Detail"],

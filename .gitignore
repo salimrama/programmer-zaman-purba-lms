@@ -12,6 +12,10 @@
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
 
 # next.js
 /.next/
@@ -44,6 +48,9 @@ next-env.d.ts
 
 # prisma generated client
 /src/generated/prisma
+
+# local backups
+/backups/
 
 # local docker data
 /docker-data/

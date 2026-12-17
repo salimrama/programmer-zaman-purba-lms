@@ -234,6 +234,8 @@ export default async function AdminOrdersPage({
   const safeStatus = statusOptions.some((option) => option.value === status)
     ? status
     : "all";
+  const hasActiveFilter =
+    Boolean(q) || safeStatus !== "all" || Boolean(dateFrom) || Boolean(dateTo);
 
   const headingTitle =
     tab === "verification"
@@ -274,7 +276,7 @@ export default async function AdminOrdersPage({
             className={cn(
               "inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm font-medium transition-colors",
               tab === item.key
-                ? "border-ink bg-olive text-surface"
+                ? "border-ink bg-olive text-surface focus-visible:outline-[#b8e356]"
                 : "border-subtle bg-surface text-ink hover:border-ink",
             )}
           >
@@ -328,7 +330,7 @@ export default async function AdminOrdersPage({
       <form
         method="get"
         action="/admin/pesanan"
-        className="mt-5 grid gap-3 rounded-2xl border border-subtle bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[1fr_200px_170px_170px_auto] lg:items-end"
+        className="mt-5 grid gap-3 rounded-2xl border border-subtle bg-surface p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_200px_170px_170px_auto] xl:items-end"
       >
         <input type="hidden" name="tab" value={tab} />
         <Input
@@ -375,10 +377,27 @@ export default async function AdminOrdersPage({
       <div className="mt-5">
         {tab === "refund" ? (
           refunds.length === 0 ? (
-            <AdminEmpty
-              title="Belum ada pengajuan refund"
-              description="Pengajuan refund dari siswa akan tampil di sini untuk ditinjau."
-            />
+            hasActiveFilter ? (
+              <AdminEmpty
+                title="Tidak ada refund yang cocok"
+                description="Ubah kata kunci atau filter untuk melihat pengajuan refund lain."
+                action={
+                  <Link
+                    href="/admin/pesanan?tab=refund"
+                    className={cn(
+                      buttonVariants({ variant: "secondary", size: "sm" }),
+                    )}
+                  >
+                    Reset filter
+                  </Link>
+                }
+              />
+            ) : (
+              <AdminEmpty
+                title="Belum ada pengajuan refund"
+                description="Pengajuan refund dari siswa akan tampil di sini untuk ditinjau."
+              />
+            )
           ) : (
             <AdminTable
               headers={[
@@ -428,14 +447,35 @@ export default async function AdminOrdersPage({
             </AdminTable>
           )
         ) : orders.length === 0 ? (
-          <AdminEmpty
-            title="Belum ada pesanan"
-            description={
-              tab === "verification"
-                ? "Semua bukti transfer sudah ditinjau. Pesanan yang menunggu verifikasi akan tampil di sini."
-                : "Pesanan siswa akan tampil di sini setelah checkout dibuat."
-            }
-          />
+          hasActiveFilter ? (
+            <AdminEmpty
+              title="Tidak ada pesanan yang cocok"
+              description="Ubah kata kunci atau filter untuk melihat pesanan lain."
+              action={
+                <Link
+                  href={
+                    tab === "all"
+                      ? "/admin/pesanan"
+                      : `/admin/pesanan?tab=${tab}`
+                  }
+                  className={cn(
+                    buttonVariants({ variant: "secondary", size: "sm" }),
+                  )}
+                >
+                  Reset filter
+                </Link>
+              }
+            />
+          ) : (
+            <AdminEmpty
+              title="Belum ada pesanan"
+              description={
+                tab === "verification"
+                  ? "Semua bukti transfer sudah ditinjau. Pesanan yang menunggu verifikasi akan tampil di sini."
+                  : "Pesanan siswa akan tampil di sini setelah checkout dibuat."
+              }
+            />
+          )
         ) : (
           <AdminTable
             headers={

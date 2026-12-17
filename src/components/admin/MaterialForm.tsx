@@ -433,7 +433,7 @@ export function MaterialForm({
                     href={storageFileUrl(initial?.videoPathOrUrl) ?? "#"}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex text-xs font-medium text-[#265c2b] underline underline-offset-4"
+                    className="inline-flex min-h-11 items-center text-xs font-medium text-[#265c2b] underline underline-offset-4"
                   >
                     Buka file video saat ini
                   </a>
@@ -555,7 +555,7 @@ export function MaterialForm({
                       <div
                         key={optionIndex}
                         className={cn(
-                          "flex items-center gap-3 rounded-xl border px-3 py-2",
+                          "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2",
                           isCorrect
                             ? "border-ink bg-lime"
                             : "border-subtle bg-surface",
@@ -590,10 +590,10 @@ export function MaterialForm({
                           aria-label={`Pilihan ${letter} soal ${questionIndex + 1}`}
                           placeholder={`Pilihan ${letter}`}
                           required
-                          className="min-h-11 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                          className="min-h-11 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                         />
                         {isCorrect && (
-                          <span className="shrink-0 text-xs font-semibold text-ink">
+                          <span className="hidden shrink-0 text-xs font-semibold text-ink sm:inline">
                             Jawaban benar
                           </span>
                         )}

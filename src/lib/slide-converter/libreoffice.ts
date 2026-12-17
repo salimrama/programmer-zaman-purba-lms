@@ -21,12 +21,14 @@ export async function convertOfficeBufferToPdf(
   const timeoutMs = options.timeoutMs ?? 120_000;
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "pzp-slide-"));
   const outDir = path.join(workDir, "out");
+  const profileDir = path.join(workDir, "profile");
   const inputName = `materi.${normalizedExtension}`;
   const inputPath = path.join(workDir, inputName);
   const expectedPdfPath = path.join(outDir, "materi.pdf");
 
   try {
     await fs.mkdir(outDir, { recursive: true });
+    await fs.mkdir(profileDir, { recursive: true });
     await fs.writeFile(inputPath, input);
 
     await new Promise<void>((resolve, reject) => {
@@ -36,6 +38,7 @@ export async function convertOfficeBufferToPdf(
           "--headless",
           "--norestore",
           "--nolockcheck",
+          `-env:UserInstallation=file://${profileDir}`,
           "--convert-to",
           "pdf",
           "--outdir",
@@ -44,6 +47,7 @@ export async function convertOfficeBufferToPdf(
         ],
         {
           stdio: ["ignore", "pipe", "pipe"],
+          detached: true,
         },
       );
 
@@ -53,7 +57,13 @@ export async function convertOfficeBufferToPdf(
       const timer = setTimeout(() => {
         if (!settled) {
           settled = true;
-          child.kill("SIGKILL");
+          try {
+            if (child.pid) {
+              process.kill(-child.pid, "SIGKILL");
+            }
+          } catch {
+            child.kill("SIGKILL");
+          }
           reject(
             new Error(
               "Konversi slide melebihi batas waktu. Coba file yang lebih kecil.",

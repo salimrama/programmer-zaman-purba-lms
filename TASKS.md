@@ -142,3 +142,24 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
   1. Login `SUPER_ADMIN`, tambah rekening/kelas/materi (video, artikel, kuis, slide PPTX terkonversi PDF), dan kalibrasi sertifikat.
   2. Daftar akun siswa baru, selesaikan onboarding 4 langkah, checkout dengan kupon, unggah bukti transfer.
   3. Setujui pembayaran di panel admin, uji penguncian materi berurutan, gagal & lulus kuis $\ge 80\%$ dengan soal teracak, terbitkan & unduh sertifikat PDF, serta uji alur pengajuan *refund* dan pencabutan akses.
+---
+
+## TAHAP 3: QA Visual, Pengujian E2E, Hardening Keamanan & Kesiapan Produksi
+- [x] Audit visual Portal Siswa & Panel Admin (mobile/desktop) serta perbaikan temuan:
+  - Navigasi mobile admin (drawer, fokus, Escape), target sentuh, `cn()` dengan `tailwind-merge`, tipografi input iOS, error form kredensial, QR TOTP 2FA, skeleton loading/error konsisten, empty state terfilter dengan tombol `Reset filter`, dan validasi inline field-level pada form admin utama.
+- [x] Hardening keamanan & integritas data:
+  - Otorisasi role/status akun aktif, blokir endpoint admin Better Auth, rate limit per IP (auth, order, kupon, bukti transfer, avatar, password, kontak), validasi magic bytes & anti-symlink penyimpanan, proteksi file privat berbasis enrollment aktif, sanitasi CSV & URL eksternal, transaksi terkunci untuk progres/sertifikat/kupon/approval/refund, state machine refund, dan cron dengan advisory/row lock.
+  - Header keamanan respons (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `poweredByHeader: false`).
+- [x] Kesiapan produksi:
+  - `docker-compose.prod.yml` (tanpa port publik DB, secret wajib, healthcheck, logging rotation), Dockerfile non-root tanpa secret build, guard seed produksi (`SEED_DEMO` & validasi password admin), `scripts/backup.sh` dengan checksum & `umask 077`, serta panduan `docs/DEPLOYMENT.md` (VPS, reverse proxy + header, backup/restore, rotasi secret, checklist).
+  - Index database tambahan untuk katalog dan pendapatan; paginasi server-side pada katalog, pesanan siswa, dan pendapatan admin.
+- [x] Suite E2E Playwright (`tests/e2e/phase3.spec.ts`, `playwright.config.ts`) mencakup:
+  - Registrasi, validasi password, onboarding 4 langkah, proteksi rute, login/logout.
+  - Katalog 10 kategori, pencarian, empty state + reset, preview gratis YouTube.
+  - Checkout kupon nominal & persen, batas 24 jam, email Mailpit `order_created`.
+  - Validasi unggah bukti transfer (format, ukuran, magic bytes), approval admin, `Coupon.usedCount`, `Enrollment` aktif, email `access_granted`.
+  - Sequential learning, video Range `206`, artikel, slide PPTX terkonversi PDF + viewer, kuis acak gagal→lulus dengan `PEMBAHASAN` dan tombol ulangi.
+  - Forum Q&A, badge `Admin`, notifikasi siswa; sertifikat PDF dengan 4 data dinamis dan unduhan terproteksi.
+  - Refund otomatis (`0→100`, `1–20→50`, `>20→0`), transisi proses→selesai, `Order.REFUNDED`, `Enrollment.REVOKED`, penolakan akses progres & file privat.
+  - Cron mengubah pesanan kedaluwarsa menjadi `EXPIRED` dan menghapus `AuditLog` > 90 hari; pembersihan record/file uji dan Mailpit.
+- [x] Verifikasi akhir lulus: `npx prisma validate`, `npx tsc --noEmit`, `npm run lint`, `npm run build`, rebuild Docker, `prisma db push`, seed, smoke test header/health, dan `npm run test:e2e`.

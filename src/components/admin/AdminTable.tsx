@@ -5,16 +5,23 @@ export interface AdminTableProps {
   headers: string[];
   children: ReactNode;
   minWidthClass?: string;
+  label?: string;
 }
 
 export function AdminTable({
   headers,
   children,
   minWidthClass = "min-w-[720px]",
+  label = "Tabel data admin",
 }: AdminTableProps) {
   return (
     <div className="overflow-hidden rounded-2xl border border-subtle bg-surface">
-      <div className="overflow-x-auto">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={label}
+        className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      >
         <table className={cn("w-full border-collapse text-left", minWidthClass)}>
           <thead className="bg-olive text-surface">
             <tr>

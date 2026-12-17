@@ -17,30 +17,104 @@ export const metadata: Metadata = {
   title: "Pesanan Saya",
 };
 
-export default async function OrdersPage() {
+const PAGE_SIZE = 10;
+
+interface OrdersPageProps {
+  searchParams: Promise<{ page?: string | string[] }>;
+}
+
+function firstParam(value: string | string[] | undefined) {
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+  return value ?? "";
+}
+
+export default async function OrdersPage({ searchParams }: OrdersPageProps) {
   const student = await getCurrentStudent();
   if (!student || student.status !== "ACTIVE") {
     redirect("/sesi-berakhir?next=%2Fpesanan");
   }
 
+  const params = await searchParams;
+  const rawPage = Number(firstParam(params.page));
+  const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const now = new Date();
-  const [navbarUser, orders] = await Promise.all([
+  const where = { userId: student.id };
+
+  const otherStatuses = [
+    "REJECTED",
+    "EXPIRED",
+    "CANCELLED",
+    "REFUND_REQUESTED",
+    "REFUND_PROCESSING",
+    "REFUNDED",
+    "REFUND_REJECTED",
+  ] as const;
+
+  const [
+    navbarUser,
+    totalOrders,
+    pendingCount,
+    firstPendingOrder,
+    verificationCount,
+    verifiedCount,
+    otherCount,
+  ] = await Promise.all([
     getNavbarUser(student),
-    prisma.order.findMany({
-      where: { userId: student.id },
+    prisma.order.count({ where }),
+    prisma.order.count({
+      where: {
+        userId: student.id,
+        status: "PENDING_PAYMENT",
+        expiresAt: { gt: now },
+      },
+    }),
+    prisma.order.findFirst({
+      where: {
+        userId: student.id,
+        status: "PENDING_PAYMENT",
+        expiresAt: { gt: now },
+      },
       orderBy: { createdAt: "desc" },
-      select: {
-        invoiceNumber: true,
-        status: true,
-        totalAmount: true,
-        createdAt: true,
-        expiresAt: true,
-        course: { select: { title: true } },
-        package: { select: { title: true } },
-        bankAccount: { select: { bankName: true, accountHolder: true } },
+      select: { invoiceNumber: true },
+    }),
+    prisma.order.count({
+      where: { userId: student.id, status: "PENDING_VERIFICATION" },
+    }),
+    prisma.order.count({
+      where: { userId: student.id, status: "APPROVED" },
+    }),
+    prisma.order.count({
+      where: {
+        userId: student.id,
+        OR: [
+          { status: { in: [...otherStatuses] } },
+          { status: "PENDING_PAYMENT", expiresAt: { lte: now } },
+        ],
       },
     }),
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(totalOrders / PAGE_SIZE));
+  const page = Math.min(requestedPage, totalPages);
+
+  const orders = await prisma.order.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    skip: (page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+    select: {
+      invoiceNumber: true,
+      status: true,
+      totalAmount: true,
+      createdAt: true,
+      expiresAt: true,
+      course: { select: { title: true } },
+      package: { select: { title: true } },
+      bankAccount: { select: { bankName: true, accountHolder: true } },
+    },
+  });
 
   const items: OrderListItem[] = orders.map((order) => {
     const effectiveStatus = getEffectiveOrderStatus(
@@ -65,10 +139,7 @@ export default async function OrdersPage() {
     };
   });
 
-  const pendingOrders = items.filter(
-    (item) => item.status === "PENDING_PAYMENT",
-  );
-  const firstPendingInvoice = pendingOrders[0]?.invoiceNumber ?? null;
+  const firstPendingInvoice = firstPendingOrder?.invoiceNumber ?? null;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -85,7 +156,7 @@ export default async function OrdersPage() {
           kamu lakukan.
         </p>
 
-        {pendingOrders.length > 0 && firstPendingInvoice && (
+        {pendingCount > 0 && firstPendingInvoice && (
           <section
             aria-label="Pengingat pembayaran"
             className="mt-6 flex flex-col gap-4 rounded-2xl border-[1.5px] border-ink bg-lime p-5 shadow-hard sm:flex-row sm:items-center sm:justify-between sm:p-6"
@@ -99,12 +170,12 @@ export default async function OrdersPage() {
               </span>
               <div>
                 <p className="text-sm font-semibold text-ink">
-                  {pendingOrders.length} pesanan menunggu pembayaran
+                  {pendingCount} pesanan menunggu pembayaran
                 </p>
                 <p className="mt-0.5 text-sm text-ink">
-                  {pendingOrders.length === 1
+                  {pendingCount === 1
                     ? `Bukti transfer untuk ${firstPendingInvoice} belum kami terima.`
-                    : `Bukti transfer untuk ${firstPendingInvoice} dan ${pendingOrders.length - 1} pesanan lain belum kami terima.`}
+                    : `Bukti transfer untuk ${firstPendingInvoice} dan ${pendingCount - 1} pesanan lain belum kami terima.`}
                 </p>
               </div>
             </div>
@@ -121,7 +192,56 @@ export default async function OrdersPage() {
           </section>
         )}
 
-        <OrdersListClient orders={items} />
+        <OrdersListClient
+          orders={items}
+          counts={{
+            all: totalOrders,
+            verification: verificationCount,
+            verified: verifiedCount,
+            other: otherCount,
+          }}
+        />
+
+        {totalPages > 1 ? (
+          <nav
+            aria-label="Navigasi halaman pesanan"
+            className="mt-6 flex flex-wrap items-center justify-between gap-3"
+          >
+            {page > 1 ? (
+              <Link
+                href={`/pesanan?page=${page - 1}`}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                Sebelumnya
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className="inline-flex min-h-11 items-center rounded-xl border border-subtle bg-surface px-4 text-xs text-muted opacity-50"
+              >
+                Sebelumnya
+              </span>
+            )}
+            <span className="text-xs text-muted">
+              Halaman {page} dari {totalPages}
+            </span>
+            {page < totalPages ? (
+              <Link
+                href={`/pesanan?page=${page + 1}`}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                Selanjutnya
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className="inline-flex min-h-11 items-center rounded-xl border border-subtle bg-surface px-4 text-xs text-muted opacity-50"
+              >
+                Selanjutnya
+              </span>
+            )}
+          </nav>
+        ) : null}
       </main>
       <PublicFooter />
     </div>

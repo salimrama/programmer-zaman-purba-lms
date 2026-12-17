@@ -436,8 +436,9 @@ export async function prepareMaterialPayload(
     if (error instanceof AdminActionError) {
       throw error;
     }
+    console.error("Gagal memproses materi:", error);
     throw new AdminActionError(
-      error instanceof Error ? error.message : "Gagal memproses materi",
+      "Gagal memproses materi. Periksa kembali data dan berkas yang dikirim.",
       400,
     );
   }

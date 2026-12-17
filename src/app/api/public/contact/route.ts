@@ -4,6 +4,11 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { CONTACT_CATEGORIES } from "@/app/(public)/_lib/contact";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 const contactSchema = z.object({
   senderName: z
@@ -25,6 +30,23 @@ const contactSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit({
+    key: `contact:${getClientIp(request)}`,
+    limit: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
+
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 32 * 1024) {
+    return NextResponse.json(
+      { error: "Pesan terlalu besar. Maksimal 5000 karakter." },
+      { status: 413 },
+    );
+  }
+
   let payload: unknown;
   try {
     payload = await request.json();

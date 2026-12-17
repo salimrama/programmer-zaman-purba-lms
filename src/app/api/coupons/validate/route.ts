@@ -4,6 +4,11 @@ import { validateCouponForProduct } from "@/lib/payment/coupon";
 import { jsonError, readJsonBody } from "@/lib/payment/http";
 import { loadCourseProduct, loadPackageProduct } from "@/lib/payment/products";
 import { getRequestStudent } from "@/lib/payment/student";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 const validateCouponSchema = z.object({
   code: z
@@ -28,6 +33,15 @@ const validateCouponSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit({
+    key: `coupon:${getClientIp(request)}`,
+    limit: 30,
+    windowMs: 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
+
   const student = await getRequestStudent(request);
   if (!student) {
     return jsonError("Silakan masuk terlebih dahulu untuk memakai kupon.", 401);

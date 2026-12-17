@@ -8,7 +8,7 @@ import {
   getOrderStatusMeta,
   type TimelineLog,
 } from "@/lib/payment/order-utils";
-import { formatRupiah } from "@/lib/utils";
+import { cn, formatRupiah } from "@/lib/utils";
 import { PaymentNota } from "./PaymentNota";
 import type { PaymentViewData } from "./types";
 
@@ -63,7 +63,14 @@ export function ClosedOrderView({
         <Badge variant={statusMeta.badgeVariant} className="gap-1.5">
           <span
             aria-hidden="true"
-            className="h-2 w-2 rounded-full bg-[#a6261e]"
+            className={cn(
+              "h-2 w-2 rounded-full",
+              statusMeta.badgeVariant === "success"
+                ? "bg-[#265c2b]"
+                : statusMeta.badgeVariant === "danger"
+                  ? "bg-[#a6261e]"
+                  : "bg-muted",
+            )}
           />
           {statusMeta.label}
         </Badge>
@@ -131,7 +138,7 @@ export function ClosedOrderView({
               <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                 Dana tertagih
               </dt>
-              <dd className="mt-1 font-medium text-[#265c2b]">
+              <dd className="mt-1 font-medium text-ink">
                 {formatRupiah(0)}
               </dd>
             </div>

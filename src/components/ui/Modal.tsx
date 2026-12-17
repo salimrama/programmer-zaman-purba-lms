@@ -44,9 +44,13 @@ export function Modal({
               <DialogPrimitive.Title className="font-serif text-xl font-semibold tracking-tight text-ink">
                 {title}
               </DialogPrimitive.Title>
-              {description && (
+              {description ? (
                 <DialogPrimitive.Description className="mt-1 text-sm text-muted">
                   {description}
+                </DialogPrimitive.Description>
+              ) : (
+                <DialogPrimitive.Description className="sr-only">
+                  {title}
                 </DialogPrimitive.Description>
               )}
             </div>

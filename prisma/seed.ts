@@ -648,6 +648,18 @@ async function main() {
     );
   }
 
+  const allowInsecureSeed = process.env.SEED_DEMO === "true";
+  if (
+    process.env.NODE_ENV === "production" &&
+    !allowInsecureSeed &&
+    (adminPassword.length < 12 ||
+      ["AdminPassword123!", "password", "admin"].includes(adminPassword))
+  ) {
+    throw new Error(
+      "ADMIN_DEFAULT_PASSWORD masih memakai nilai default atau terlalu lemah. Gunakan password kuat sebelum seeding produksi.",
+    );
+  }
+
   const adminId = await ensureUser({
     name: adminName,
     email: adminEmail,
@@ -655,12 +667,19 @@ async function main() {
     role: Role.SUPER_ADMIN,
   });
 
-  const studentId = await ensureUser({
-    name: "Siswa Demo",
-    email: "siswa.demo@example.com",
-    password: "SiswaDemo123!",
-    role: Role.STUDENT,
-  });
+  const shouldSeedDemo =
+    process.env.SEED_DEMO === "true" ||
+    (process.env.NODE_ENV !== "production" &&
+      process.env.SEED_DEMO !== "false");
+  let studentId: string | null = null;
+  if (shouldSeedDemo) {
+    studentId = await ensureUser({
+      name: "Siswa Demo",
+      email: "siswa.demo@example.com",
+      password: "SiswaDemo123!",
+      role: Role.STUDENT,
+    });
+  }
 
   await seedBankAccounts();
 
@@ -682,7 +701,7 @@ async function main() {
   await seedBundlePackage(bundleCourseIds);
 
   console.log(
-    `Seeding selesai: admin ${adminEmail}, siswa ${studentId}, ${courses.length} kelas, 1 paket bundling, admin id ${adminId}`,
+    `Seeding selesai: admin ${adminEmail}, ${studentId ? `siswa ${studentId}, ` : ""}${courses.length} kelas, 1 paket bundling, admin id ${adminId}`,
   );
 }
 

@@ -151,7 +151,7 @@ export default async function AdminBankAccountsPage({
         actions={
           <Link
             href="/admin/rekening/tambah"
-            className={cn(buttonVariants({ variant: "admin", size: "md" }))}
+            className={cn(buttonVariants({ variant: "coral", size: "md" }))}
           >
             Tambah rekening
           </Link>

@@ -12,6 +12,7 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       STORAGE_ROOT: /app/storage
+      SEED_DEMO: "true"
     volumes:
       - ./storage:/app/storage
     depends_on:
@@ -44,6 +45,6 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
     restart: unless-stopped

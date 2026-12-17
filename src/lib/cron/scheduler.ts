@@ -23,23 +23,48 @@ export async function expireOverdueOrders() {
       return 0;
     }
 
-    await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
+      const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(728391) AS locked
+      `;
+      if (!lock[0]?.locked) {
+        return 0;
+      }
+
+      let updatedCount = 0;
       for (const order of overdueOrders) {
+        const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "order"
+          WHERE id = ${order.id}
+            AND status = 'PENDING_PAYMENT'
+            AND "expiresAt" < ${now}
+          FOR UPDATE SKIP LOCKED
+        `;
+        if (lockedRows.length === 0) {
+          continue;
+        }
+        const current = await tx.order.findUnique({
+          where: { id: order.id },
+          select: { timelineLogs: true },
+        });
+        if (!current) {
+          continue;
+        }
         await tx.order.update({
           where: { id: order.id },
           data: {
             status: "EXPIRED",
             timelineLogs: appendTimeline(
-              order.timelineLogs,
+              current.timelineLogs,
               "Pesanan kedaluwarsa",
               "Batas waktu pembayaran 24 jam telah terlewati",
             ),
           },
         });
+        updatedCount += 1;
       }
+      return updatedCount;
     });
-
-    return overdueOrders.length;
   } catch (error) {
     console.error("[cron] Gagal memperbarui pesanan kedaluwarsa:", error);
     return 0;
@@ -49,10 +74,18 @@ export async function expireOverdueOrders() {
 export async function purgeOldAuditLogs() {
   const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
   try {
-    const result = await prisma.auditLog.deleteMany({
-      where: { createdAt: { lt: cutoff } },
+    return await prisma.$transaction(async (tx) => {
+      const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(728392) AS locked
+      `;
+      if (!lock[0]?.locked) {
+        return 0;
+      }
+      const result = await tx.auditLog.deleteMany({
+        where: { createdAt: { lt: cutoff } },
+      });
+      return result.count;
     });
-    return result.count;
   } catch (error) {
     console.error("[cron] Gagal menghapus audit log lama:", error);
     return 0;

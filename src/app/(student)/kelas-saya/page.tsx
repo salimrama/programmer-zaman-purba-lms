@@ -29,6 +29,8 @@ export default async function KelasSayaPage() {
       userId: user.id,
       status: "ACTIVE",
     },
+    orderBy: { lastAccessedAt: "desc" },
+    take: 60,
     include: {
       course: {
         include: {
@@ -187,7 +189,7 @@ export default async function KelasSayaPage() {
                 className: "min-h-12 shrink-0 px-6",
               })}
             >
-              Lanjutkan belajar
+              {highlight.isCompleted ? "Lihat kelulusan" : "Lanjutkan belajar"}
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </div>

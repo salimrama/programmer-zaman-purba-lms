@@ -66,6 +66,13 @@ export async function POST(
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const lockedOrder = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "order" WHERE "invoiceNumber" = ${invoice} FOR UPDATE
+      `;
+      if (lockedOrder.length === 0) {
+        throw new RefundRequestError("Pesanan tidak ditemukan.", 404);
+      }
+
       const order = await tx.order.findUnique({
         where: { invoiceNumber: invoice },
         include: {

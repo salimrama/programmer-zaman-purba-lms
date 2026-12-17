@@ -121,10 +121,62 @@ export function buildStoragePath(dir: StorageDir, originalName: string) {
   return `${dir}/${createStorageFileName(originalName)}`;
 }
 
+function startsWithBytes(data: Uint8Array, signature: readonly number[]) {
+  if (data.length < signature.length) {
+    return false;
+  }
+  return signature.every((byte, index) => data[index] === byte);
+}
+
+function hasMagicSignature(extension: string, data: Uint8Array) {
+  switch (extension) {
+    case "jpg":
+    case "jpeg":
+      return startsWithBytes(data, [0xff, 0xd8, 0xff]);
+    case "png":
+      return startsWithBytes(data, [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      ]);
+    case "webp":
+      return (
+        data.length >= 12 &&
+        Buffer.from(data.subarray(0, 4)).toString("ascii") === "RIFF" &&
+        Buffer.from(data.subarray(8, 12)).toString("ascii") === "WEBP"
+      );
+    case "pdf":
+      return startsWithBytes(data, [0x25, 0x50, 0x44, 0x46, 0x2d]);
+    case "mp4":
+      return (
+        data.length >= 12 &&
+        Buffer.from(data.subarray(4, 8)).toString("ascii") === "ftyp"
+      );
+    case "ppt":
+      return startsWithBytes(data, [
+        0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1,
+      ]);
+    case "pptx": {
+      const isZip =
+        startsWithBytes(data, [0x50, 0x4b, 0x03, 0x04]) ||
+        startsWithBytes(data, [0x50, 0x4b, 0x05, 0x06]);
+      if (!isZip) {
+        return false;
+      }
+      const archive = Buffer.from(data).toString("latin1");
+      return (
+        archive.includes("[Content_Types].xml") &&
+        archive.includes("ppt/presentation.xml")
+      );
+    }
+    default:
+      return false;
+  }
+}
+
 export function validateFileUpload(
   dir: StorageDir,
   originalName: string,
   sizeBytes: number,
+  data?: Uint8Array,
 ): UploadValidationResult {
   const rule = UPLOAD_RULES[dir];
   const extension = path.extname(originalName).toLowerCase().replace(".", "");
@@ -148,7 +200,25 @@ export function validateFileUpload(
     };
   }
 
+  if (data && !hasMagicSignature(extension, data)) {
+    return {
+      valid: false,
+      error: `Isi berkas tidak sesuai dengan format .${extension}. Gunakan berkas asli yang valid.`,
+    };
+  }
+
   return { valid: true };
+}
+
+async function assertRealPathInsideRoot(targetPath: string) {
+  const root = getStorageRoot();
+  const realRoot = await fs.realpath(root).catch(() => root);
+  const realTarget = await fs.realpath(targetPath);
+  const rootPrefix = `${realRoot}${path.sep}`;
+  if (realTarget !== realRoot && !realTarget.startsWith(rootPrefix)) {
+    throw new Error("Path penyimpanan keluar dari STORAGE_ROOT");
+  }
+  return realTarget;
 }
 
 export async function ensureStorageDirectories() {
@@ -168,7 +238,23 @@ export async function writeStorageFile(
 ) {
   const normalized = normalizeStoragePath(relativePath);
   const absolutePath = resolveStoragePath(normalized);
-  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+  const parentDir = path.dirname(absolutePath);
+  await fs.mkdir(parentDir, { recursive: true });
+  await assertRealPathInsideRoot(parentDir);
+
+  try {
+    const existing = await fs.lstat(absolutePath);
+    if (existing.isSymbolicLink()) {
+      throw new Error("Path penyimpanan tidak boleh berupa symlink");
+    }
+  } catch (error) {
+    if (
+      !(error instanceof Error && "code" in error && error.code === "ENOENT")
+    ) {
+      throw error;
+    }
+  }
+
   await fs.writeFile(absolutePath, data);
   return normalized;
 }
@@ -178,7 +264,12 @@ export async function saveUploadedFile(
   originalName: string,
   data: Buffer | Uint8Array,
 ) {
-  const validation = validateFileUpload(dir, originalName, data.byteLength);
+  const validation = validateFileUpload(
+    dir,
+    originalName,
+    data.byteLength,
+    data,
+  );
   if (!validation.valid) {
     throw new Error(validation.error);
   }
@@ -189,17 +280,19 @@ export async function saveUploadedFile(
 
 export async function readStorageFile(relativePath: string) {
   const absolutePath = resolveStoragePath(relativePath);
-  return fs.readFile(absolutePath);
+  const safePath = await assertRealPathInsideRoot(absolutePath);
+  return fs.readFile(safePath);
 }
 
 export async function statStorageFile(relativePath: string) {
   try {
     const absolutePath = resolveStoragePath(relativePath);
-    const stats = await fs.stat(absolutePath);
+    const safePath = await assertRealPathInsideRoot(absolutePath);
+    const stats = await fs.stat(safePath);
     if (!stats.isFile()) {
       return null;
     }
-    return { absolutePath, stats };
+    return { absolutePath: safePath, stats };
   } catch {
     return null;
   }
@@ -207,5 +300,6 @@ export async function statStorageFile(relativePath: string) {
 
 export async function deleteStorageFile(relativePath: string) {
   const absolutePath = resolveStoragePath(relativePath);
+  await assertRealPathInsideRoot(path.dirname(absolutePath));
   await fs.rm(absolutePath, { force: true });
 }

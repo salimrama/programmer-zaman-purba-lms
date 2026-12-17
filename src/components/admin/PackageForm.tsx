@@ -91,7 +91,18 @@ export function PackageForm({
       : [""],
   );
   const [courseModalOpen, setCourseModalOpen] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<
+      Record<"title" | "tagline" | "description" | "priceValue" | "courses", string>
+    >
+  >({});
   const [saving, setSaving] = useState(false);
+
+  function clearFieldError(field: keyof typeof fieldErrors) {
+    setFieldErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
 
   const normalPrice = useMemo(
     () =>
@@ -112,6 +123,7 @@ export function PackageForm({
   );
 
   function addCourse(courseId: string) {
+    clearFieldError("courses");
     setSelectedCourseIds((current) =>
       current.includes(courseId) ? current : [...current, courseId],
     );
@@ -136,21 +148,52 @@ export function PackageForm({
     if (saving) {
       return;
     }
+    const trimmedTitle = title.trim();
+    const trimmedTagline = tagline.trim();
+    const trimmedDescription = description.trim();
+    const numericValue = Number(priceValue);
+    const errors: typeof fieldErrors = {};
+
+    if (trimmedTitle.length < 3) {
+      errors.title = "Nama paket minimal 3 karakter";
+    } else if (trimmedTitle.length > 140) {
+      errors.title = "Nama paket terlalu panjang";
+    }
+    if (trimmedTagline.length < 5) {
+      errors.tagline = "Ringkasan minimal 5 karakter";
+    } else if (trimmedTagline.length > 200) {
+      errors.tagline = "Ringkasan terlalu panjang";
+    }
+    if (trimmedDescription.length < 10) {
+      errors.description = "Deskripsi minimal 10 karakter";
+    } else if (trimmedDescription.length > 5000) {
+      errors.description = "Deskripsi terlalu panjang";
+    }
+    if (!Number.isInteger(numericValue) || numericValue < 0) {
+      errors.priceValue = "Nilai harga harus bilangan bulat dan tidak negatif";
+    } else if (
+      pricingMode === "DISCOUNT_PERCENT" &&
+      (numericValue < 1 || numericValue > 100)
+    ) {
+      errors.priceValue = "Persentase diskon harus 1 sampai 100";
+    }
     if (selectedCourseIds.length === 0) {
-      toast.error("Pilih minimal satu kelas", {
-        description: "Tambahkan kelas anggota paket terlebih dahulu.",
-      });
+      errors.courses = "Pilih minimal satu kelas dalam paket";
+    }
+    if (Object.values(errors).some(Boolean)) {
+      setFieldErrors(errors);
       return;
     }
+    setFieldErrors({});
     setSaving(true);
     try {
       const payload = {
-        title: title.trim(),
-        tagline: tagline.trim(),
-        description: description.trim(),
+        title: trimmedTitle,
+        tagline: trimmedTagline,
+        description: trimmedDescription,
         isFeatured,
         pricingMode,
-        priceValue: Number(priceValue),
+        priceValue: numericValue,
         cardTheme,
         status,
         requirements: requirements
@@ -190,7 +233,11 @@ export function PackageForm({
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="space-y-6">
+    <form
+      onSubmit={(event) => void handleSubmit(event)}
+      className="space-y-6"
+      noValidate
+    >
       <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[220px_1fr]">
           <Input
@@ -202,8 +249,12 @@ export function PackageForm({
           <Input
             label="Nama paket"
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              setTitle(event.target.value);
+              clearFieldError("title");
+            }}
             placeholder="Contoh: Paket Web Dasar"
+            error={fieldErrors.title}
             required
           />
         </div>
@@ -269,8 +320,12 @@ export function PackageForm({
             max={pricingMode === "DISCOUNT_PERCENT" ? 100 : undefined}
             step={1}
             value={priceValue}
-            onChange={(event) => setPriceValue(event.target.value)}
+            onChange={(event) => {
+              setPriceValue(event.target.value);
+              clearFieldError("priceValue");
+            }}
             required
+            error={fieldErrors.priceValue}
             hint={
               pricingMode === "DISCOUNT_NOMINAL"
                 ? "Mengurangi harga normal."
@@ -291,8 +346,12 @@ export function PackageForm({
           containerClassName="mt-4"
           label="Ringkasan"
           value={tagline}
-          onChange={(event) => setTagline(event.target.value)}
+          onChange={(event) => {
+            setTagline(event.target.value);
+            clearFieldError("tagline");
+          }}
           placeholder="Ringkasan singkat paket untuk katalog."
+          error={fieldErrors.tagline}
           required
         />
 
@@ -300,8 +359,12 @@ export function PackageForm({
           containerClassName="mt-4"
           label="Deskripsi"
           value={description}
-          onChange={(event) => setDescription(event.target.value)}
+          onChange={(event) => {
+            setDescription(event.target.value);
+            clearFieldError("description");
+          }}
           placeholder="Jelaskan isi dan keunggulan paket ini"
+          error={fieldErrors.description}
           required
           rows={4}
         />
@@ -343,6 +406,11 @@ export function PackageForm({
             + Tambah kelas
           </Button>
         </div>
+        {fieldErrors.courses ? (
+          <p role="alert" className="mt-3 text-xs text-[#a6261e]">
+            {fieldErrors.courses}
+          </p>
+        ) : null}
         {selectedCourseIds.length === 0 ? (
           <p className="mt-4 rounded-xl border border-dashed border-subtle px-4 py-6 text-center text-sm text-muted">
             Belum ada kelas dalam paket ini.

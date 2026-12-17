@@ -12,36 +12,6 @@ import { adminUpdateSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 
-async function ensureNotLastActiveSuperAdmin(
-  targetId: string,
-  nextRole: string,
-  nextStatus: string,
-) {
-  const target = await prisma.user.findUnique({
-    where: { id: targetId },
-    select: { role: true, status: true },
-  });
-  if (!target || target.role !== "SUPER_ADMIN") {
-    return;
-  }
-  if (nextRole === "SUPER_ADMIN" && nextStatus === "ACTIVE") {
-    return;
-  }
-  const otherActiveSuperAdmins = await prisma.user.count({
-    where: {
-      role: "SUPER_ADMIN",
-      status: "ACTIVE",
-      id: { not: targetId },
-    },
-  });
-  if (otherActiveSuperAdmins === 0) {
-    throw new AdminActionError(
-      "Minimal harus ada satu admin utama aktif",
-      400,
-    );
-  }
-}
-
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -71,12 +41,6 @@ export async function PATCH(
       },
       { status: 400 },
     );
-  }
-
-  try {
-    await ensureNotLastActiveSuperAdmin(id, data.role, data.status);
-  } catch (error) {
-    return actionErrorResponse(error, "Gagal memperbarui admin.");
   }
 
   const existing = await prisma.user.findUnique({
@@ -116,6 +80,36 @@ export async function PATCH(
       : null;
 
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "user" WHERE role = 'SUPER_ADMIN' FOR UPDATE
+      `;
+      const currentTarget = await tx.user.findUnique({
+        where: { id },
+        select: { role: true, status: true },
+      });
+      if (!currentTarget) {
+        throw new AdminActionError("Admin tidak ditemukan", 404);
+      }
+      if (
+        currentTarget.role === "SUPER_ADMIN" &&
+        (data.role !== "SUPER_ADMIN" || data.status !== "ACTIVE")
+      ) {
+        const otherActiveSuperAdmins = await tx.user.count({
+          where: {
+            role: "SUPER_ADMIN",
+            status: "ACTIVE",
+            id: { not: id },
+          },
+        });
+        if (otherActiveSuperAdmins === 0) {
+          throw new AdminActionError(
+            "Minimal harus ada satu admin utama aktif",
+            400,
+          );
+        }
+      }
+
+      const isActive = data.status === "ACTIVE";
       await tx.user.update({
         where: { id },
         data: {
@@ -124,6 +118,9 @@ export async function PATCH(
           phone: data.phone ? data.phone : null,
           role: data.role,
           status: data.status,
+          banned: !isActive,
+          banReason: isActive ? null : `Akun ${data.status.toLowerCase()} oleh admin`,
+          banExpires: null,
         },
       });
 
@@ -149,7 +146,12 @@ export async function PATCH(
         }
       }
 
-      if (data.status !== "ACTIVE") {
+      if (
+        (data.status !== "ACTIVE" ||
+          Boolean(newPasswordHash) ||
+          data.role !== existing.role) &&
+        id !== actingAdmin.id
+      ) {
         await tx.session.deleteMany({ where: { userId: id } });
       }
 
@@ -264,6 +266,31 @@ export async function DELETE(
 
   try {
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "user" WHERE role = 'SUPER_ADMIN' FOR UPDATE
+      `;
+      const currentTarget = await tx.user.findUnique({
+        where: { id },
+        select: { role: true, status: true },
+      });
+      if (!currentTarget) {
+        throw new AdminActionError("Admin tidak ditemukan", 404);
+      }
+      if (currentTarget.role === "SUPER_ADMIN") {
+        const otherActiveSuperAdmins = await tx.user.count({
+          where: {
+            role: "SUPER_ADMIN",
+            status: "ACTIVE",
+            id: { not: id },
+          },
+        });
+        if (otherActiveSuperAdmins === 0) {
+          throw new AdminActionError(
+            "Minimal harus ada satu admin utama aktif",
+            400,
+          );
+        }
+      }
       await tx.user.delete({ where: { id } });
       await createAuditLog(
         {

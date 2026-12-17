@@ -54,31 +54,90 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
   const [status, setStatus] = useState(initial?.status ?? "DRAFT");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [cardTheme, setCardTheme] = useState(initial?.cardTheme ?? "CORAL");
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<
+      Record<
+        | "title"
+        | "category"
+        | "level"
+        | "price"
+        | "discountPrice"
+        | "status"
+        | "description",
+        string
+      >
+    >
+  >({});
   const [saving, setSaving] = useState(false);
 
   const hasCertificate = initial?.hasCertificateTemplate ?? false;
+
+  function clearFieldError(field: keyof typeof fieldErrors) {
+    setFieldErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) {
       return;
     }
+
+    const trimmedTitle = title.trim();
+    const trimmedDescription = description.trim();
+    const numericPrice = Number(price);
+    const hasDiscount = discountPrice.trim() !== "";
+    const numericDiscount = Number(discountPrice);
+    const errors: typeof fieldErrors = {};
+
+    if (trimmedTitle.length < 3) {
+      errors.title = "Nama kelas minimal 3 karakter";
+    } else if (trimmedTitle.length > 140) {
+      errors.title = "Nama kelas terlalu panjang";
+    }
     if (!category) {
-      toast.error("Kategori belum dipilih", {
-        description: "Pilih kategori kelas terlebih dahulu.",
-      });
+      errors.category = "Pilih kategori kelas";
+    }
+    if (!["PEMULA", "MENENGAH", "MAHIR"].includes(level)) {
+      errors.level = "Pilih level kelas";
+    }
+    if (!Number.isInteger(numericPrice) || numericPrice < 0) {
+      errors.price = "Harga harus bilangan bulat dan tidak boleh negatif";
+    }
+    if (hasDiscount) {
+      if (!Number.isInteger(numericDiscount) || numericDiscount < 0) {
+        errors.discountPrice = "Harga diskon harus bilangan bulat";
+      } else if (numericDiscount <= 0 || numericDiscount >= numericPrice) {
+        errors.discountPrice =
+          "Harga diskon harus lebih dari 0 dan lebih kecil dari harga normal";
+      }
+    }
+    if (status === "PUBLISHED" && !hasCertificate) {
+      errors.status =
+        "Status Terbit baru bisa dipilih setelah sertifikat kelas dibuat";
+    }
+    if (trimmedDescription.length < 10) {
+      errors.description = "Deskripsi minimal 10 karakter";
+    } else if (trimmedDescription.length > 5000) {
+      errors.description = "Deskripsi terlalu panjang";
+    }
+
+    if (Object.values(errors).some(Boolean)) {
+      setFieldErrors(errors);
       return;
     }
+    setFieldErrors({});
     setSaving(true);
     try {
       const payload = {
-        title: title.trim(),
+        title: trimmedTitle,
         category,
         level,
-        price: Number(price),
-        discountPrice: discountPrice.trim() === "" ? null : Number(discountPrice),
+        price: numericPrice,
+        discountPrice: hasDiscount ? numericDiscount : null,
         status,
-        description: description.trim(),
+        description: trimmedDescription,
         cardTheme,
       };
       const endpoint =
@@ -115,7 +174,11 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="space-y-6">
+    <form
+      onSubmit={(event) => void handleSubmit(event)}
+      className="space-y-6"
+      noValidate
+    >
       <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[220px_1fr]">
           <Input
@@ -127,8 +190,12 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
           <Input
             label="Nama kelas"
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              setTitle(event.target.value);
+              clearFieldError("title");
+            }}
             placeholder="Contoh: Kelas Golang Dasar"
+            error={fieldErrors.title}
             required
           />
         </div>
@@ -138,7 +205,11 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
             label="Kategori"
             placeholder="Pilih kategori"
             value={category || undefined}
-            onValueChange={setCategory}
+            onValueChange={(value) => {
+              setCategory(value);
+              clearFieldError("category");
+            }}
+            error={fieldErrors.category}
             options={COURSE_CATEGORY_OPTIONS.map((item) => ({
               value: item,
               label: item,
@@ -147,7 +218,11 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
           <Select
             label="Level"
             value={level}
-            onValueChange={setLevel}
+            onValueChange={(value) => {
+              setLevel(value);
+              clearFieldError("level");
+            }}
+            error={fieldErrors.level}
             options={COURSE_LEVEL_OPTIONS.map((item) => ({ ...item }))}
           />
         </div>
@@ -159,8 +234,13 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
             min={0}
             step={1000}
             value={price}
-            onChange={(event) => setPrice(event.target.value)}
+            onChange={(event) => {
+              setPrice(event.target.value);
+              clearFieldError("price");
+              clearFieldError("discountPrice");
+            }}
             placeholder="150000"
+            error={fieldErrors.price}
             required
           />
           <Input
@@ -169,8 +249,12 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
             min={0}
             step={1000}
             value={discountPrice}
-            onChange={(event) => setDiscountPrice(event.target.value)}
+            onChange={(event) => {
+              setDiscountPrice(event.target.value);
+              clearFieldError("discountPrice");
+            }}
             placeholder="Kosongkan bila tanpa diskon"
+            error={fieldErrors.discountPrice}
           />
           <Select
             label="Tema kartu"
@@ -184,7 +268,11 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
           <Select
             label="Status"
             value={status}
-            onValueChange={setStatus}
+            onValueChange={(value) => {
+              setStatus(value);
+              clearFieldError("status");
+            }}
+            error={fieldErrors.status}
             options={PUBLISH_STATUS_OPTIONS.map((item) => ({
               value: item.value,
               label: item.label,
@@ -239,8 +327,12 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
           containerClassName="mt-4"
           label="Deskripsi singkat"
           value={description}
-          onChange={(event) => setDescription(event.target.value)}
+          onChange={(event) => {
+            setDescription(event.target.value);
+            clearFieldError("description");
+          }}
           placeholder="Jelaskan apa yang dipelajari di kelas ini"
+          error={fieldErrors.description}
           required
           rows={4}
         />

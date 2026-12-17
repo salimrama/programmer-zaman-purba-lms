@@ -52,10 +52,23 @@ function matchesTab(order: OrderListItem, tab: TabValue) {
   }
 }
 
-export function OrdersListClient({ orders }: { orders: OrderListItem[] }) {
+export interface OrderTabCounts {
+  all: number;
+  verification: number;
+  verified: number;
+  other: number;
+}
+
+export function OrdersListClient({
+  orders,
+  counts: serverCounts,
+}: {
+  orders: OrderListItem[];
+  counts?: OrderTabCounts;
+}) {
   const [activeTab, setActiveTab] = useState<TabValue>("all");
 
-  const counts: Record<TabValue, number> = {
+  const counts: Record<TabValue, number> = serverCounts ?? {
     all: orders.length,
     verification: orders.filter((order) =>
       matchesTab(order, "verification"),

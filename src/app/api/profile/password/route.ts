@@ -8,6 +8,11 @@ import {
   apiErrorResponse,
   readJsonBody,
 } from "@/app/api/learning/_lib/errors";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, "Kata sandi saat ini wajib diisi"),
@@ -36,6 +41,15 @@ function extractAuthErrorMessage(error: unknown) {
 
 export async function POST(request: Request) {
   try {
+    const rate = checkRateLimit({
+      key: `profile-password:${getClientIp(request)}`,
+      limit: 10,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     await requireApiSession();
     const body = await readJsonBody(request);
     const parsed = changePasswordSchema.safeParse(body);
@@ -62,7 +76,7 @@ export async function POST(request: Request) {
         body: {
           currentPassword: parsed.data.currentPassword,
           newPassword: parsed.data.newPassword,
-          revokeOtherSessions: false,
+          revokeOtherSessions: true,
         },
       });
     } catch (error) {

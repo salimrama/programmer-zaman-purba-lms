@@ -34,6 +34,8 @@ const STATUS_LABELS: Record<string, string> = {
   REFUND_REJECTED: "Refund ditolak",
 };
 
+const PAGE_SIZE = 20;
+
 function firstParam(value: string | string[] | undefined) {
   if (Array.isArray(value)) {
     return value[0] ?? "";
@@ -56,6 +58,8 @@ export default async function AdminRevenuePage({
   const accountId = firstParam(params.accountId) || "all";
   const courseId = firstParam(params.courseId) || "all";
   const status = firstParam(params.status) || "all";
+  const rawPage = Number(firstParam(params.page));
+  const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
 
   const where: Prisma.OrderWhereInput = {
     status: { in: [...VERIFIED_STATUSES] },
@@ -81,20 +85,48 @@ export default async function AdminRevenuePage({
     where.status = status as Prisma.OrderWhereInput["status"];
   }
 
+  const hasActiveFilter =
+    Boolean(q) ||
+    accountId !== "all" ||
+    courseId !== "all" ||
+    status !== "all";
+
   const now = new Date();
   const monthStart = startOfMonth(now);
 
+  const [totalOrders, accounts, courses] = await Promise.all([
+    prisma.order.count({ where }),
+    prisma.bankAccount.findMany({
+      orderBy: { bankName: "asc" },
+      select: { id: true, bankName: true, accountNumber: true },
+    }),
+    prisma.course.findMany({
+      orderBy: { title: "asc" },
+      select: { id: true, title: true },
+    }),
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(totalOrders / PAGE_SIZE));
+  const currentPage = Math.min(requestedPage, totalPages);
+
+  const revenueWhere: Prisma.OrderWhereInput = {
+    ...where,
+    status: { in: [...REVENUE_STATUSES] },
+  };
+
   const [
     orders,
-    accounts,
-    courses,
     totalRevenue,
     monthRevenue,
     pendingRevenue,
+    filteredRevenue,
+    filteredPaidCount,
   ] = await Promise.all([
     prisma.order.findMany({
       where,
       orderBy: { verifiedAt: "desc" },
+      skip: (currentPage - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
       select: {
         id: true,
         invoiceNumber: true,
@@ -107,14 +139,6 @@ export default async function AdminRevenuePage({
         course: { select: { title: true } },
         package: { select: { title: true } },
       },
-    }),
-    prisma.bankAccount.findMany({
-      orderBy: { bankName: "asc" },
-      select: { id: true, bankName: true, accountNumber: true },
-    }),
-    prisma.course.findMany({
-      orderBy: { title: "asc" },
-      select: { id: true, title: true },
     }),
     prisma.order.aggregate({
       _sum: { totalAmount: true },
@@ -134,15 +158,14 @@ export default async function AdminRevenuePage({
       _sum: { totalAmount: true },
       where: { status: "PENDING_VERIFICATION" },
     }),
+    prisma.order.aggregate({
+      _sum: { totalAmount: true },
+      where: revenueWhere,
+    }),
+    prisma.order.count({ where: revenueWhere }),
   ]);
 
-  const filteredPaid = orders.filter((order) =>
-    (REVENUE_STATUSES as readonly string[]).includes(order.status),
-  );
-  const filteredTotal = filteredPaid.reduce(
-    (sum, order) => sum + order.totalAmount,
-    0,
-  );
+  const filteredTotal = filteredRevenue._sum.totalAmount ?? 0;
 
   const safeAccountId =
     accountId === "all" || accounts.some((account) => account.id === accountId)
@@ -164,6 +187,17 @@ export default async function AdminRevenuePage({
   if (safeCourseId !== "all") exportParams.set("courseId", safeCourseId);
   if (safeStatus !== "all") exportParams.set("status", safeStatus);
   const exportQuery = exportParams.toString();
+
+  function paginationHref(pageNumber: number) {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (safeAccountId !== "all") params.set("accountId", safeAccountId);
+    if (safeCourseId !== "all") params.set("courseId", safeCourseId);
+    if (safeStatus !== "all") params.set("status", safeStatus);
+    if (pageNumber > 1) params.set("page", String(pageNumber));
+    const text = params.toString();
+    return `/admin/pendapatan${text ? `?${text}` : ""}`;
+  }
 
   return (
     <div>
@@ -208,7 +242,7 @@ export default async function AdminRevenuePage({
             Riwayat pendapatan
           </h2>
           <p className="text-sm text-muted">
-            {orders.length.toLocaleString("id-ID")} transaksi
+            {totalOrders.toLocaleString("id-ID")} transaksi
           </p>
         </div>
 
@@ -220,15 +254,15 @@ export default async function AdminRevenuePage({
             {formatRupiah(filteredTotal)}
           </p>
           <p className="mt-1 text-xs text-ink">
-            {filteredPaid.length.toLocaleString("id-ID")} transaksi lunas dari{" "}
-            {orders.length.toLocaleString("id-ID")} transaksi terverifikasi
+            {filteredPaidCount.toLocaleString("id-ID")} transaksi lunas dari{" "}
+            {totalOrders.toLocaleString("id-ID")} transaksi terverifikasi
           </p>
         </div>
 
         <form
           method="get"
           action="/admin/pendapatan"
-          className="mt-4 grid gap-3 rounded-2xl border border-subtle bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[1fr_200px_190px_170px_auto] lg:items-end"
+          className="mt-4 grid gap-3 rounded-2xl border border-subtle bg-surface p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_200px_190px_170px_auto] xl:items-end"
         >
           <Input
             label="Cari invoice atau siswa"
@@ -286,11 +320,28 @@ export default async function AdminRevenuePage({
         </form>
 
         <div className="mt-4">
-          {orders.length === 0 ? (
-            <AdminEmpty
-              title="Belum ada pendapatan"
-              description="Transaksi yang sudah disetujui akan tercatat sebagai pendapatan di sini."
-            />
+          {totalOrders === 0 ? (
+            hasActiveFilter ? (
+              <AdminEmpty
+                title="Tidak ada transaksi yang cocok"
+                description="Ubah filter tanggal, rekening, kelas, atau status untuk melihat transaksi lain."
+                action={
+                  <Link
+                    href="/admin/pendapatan"
+                    className={cn(
+                      buttonVariants({ variant: "secondary", size: "sm" }),
+                    )}
+                  >
+                    Reset filter
+                  </Link>
+                }
+              />
+            ) : (
+              <AdminEmpty
+                title="Belum ada pendapatan"
+                description="Transaksi yang sudah disetujui akan tercatat sebagai pendapatan di sini."
+              />
+            )
           ) : (
             <AdminTable
               headers={[
@@ -335,6 +386,53 @@ export default async function AdminRevenuePage({
               ))}
             </AdminTable>
           )}
+
+          {totalPages > 1 ? (
+            <nav
+              aria-label="Navigasi halaman pendapatan"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              {currentPage > 1 ? (
+                <Link
+                  href={paginationHref(currentPage - 1)}
+                  className={buttonVariants({
+                    variant: "secondary",
+                    size: "sm",
+                  })}
+                >
+                  Sebelumnya
+                </Link>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  className="inline-flex min-h-11 items-center rounded-xl border border-subtle bg-surface px-4 text-xs text-muted opacity-50"
+                >
+                  Sebelumnya
+                </span>
+              )}
+              <span className="text-xs text-muted">
+                Halaman {currentPage} dari {totalPages}
+              </span>
+              {currentPage < totalPages ? (
+                <Link
+                  href={paginationHref(currentPage + 1)}
+                  className={buttonVariants({
+                    variant: "secondary",
+                    size: "sm",
+                  })}
+                >
+                  Selanjutnya
+                </Link>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  className="inline-flex min-h-11 items-center rounded-xl border border-subtle bg-surface px-4 text-xs text-muted opacity-50"
+                >
+                  Selanjutnya
+                </span>
+              )}
+            </nav>
+          ) : null}
         </div>
       </section>
     </div>

@@ -52,6 +52,8 @@ export default async function AdminAccountsPage({
     where.status = status;
   }
 
+  const hasActiveFilter = Boolean(q) || role !== "all" || status !== "all";
+
   const now = new Date();
   const last30Days = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
@@ -165,18 +167,35 @@ export default async function AdminAccountsPage({
 
       <div className="mt-5">
         {admins.length === 0 ? (
-          <AdminEmpty
-            title="Belum ada admin"
-            description="Tambahkan akun admin untuk membantu mengelola panel."
-            action={
-              <Link
-                href="/admin/admin/tambah"
-                className={cn(buttonVariants({ variant: "admin", size: "md" }))}
-              >
-                Tambah admin
-              </Link>
-            }
-          />
+          hasActiveFilter ? (
+            <AdminEmpty
+              title="Tidak ada admin yang cocok"
+              description="Ubah kata kunci atau reset filter untuk melihat semua admin."
+              action={
+                <Link
+                  href="/admin/admin"
+                  className={cn(
+                    buttonVariants({ variant: "secondary", size: "sm" }),
+                  )}
+                >
+                  Reset filter
+                </Link>
+              }
+            />
+          ) : (
+            <AdminEmpty
+              title="Belum ada admin"
+              description="Tambahkan akun admin untuk membantu mengelola panel."
+              action={
+                <Link
+                  href="/admin/admin/tambah"
+                  className={cn(buttonVariants({ variant: "coral", size: "md" }))}
+                >
+                  Tambah admin
+                </Link>
+              }
+            />
+          )
         ) : (
           <AdminTable
             headers={[

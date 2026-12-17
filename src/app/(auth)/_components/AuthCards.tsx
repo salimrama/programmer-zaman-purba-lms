@@ -26,7 +26,7 @@ export function AuthInfoCard({
   return (
     <aside
       className={cn(
-        "flex min-h-[540px] flex-col justify-between rounded-2xl border-[1.5px] border-ink p-6 shadow-hard sm:p-8",
+        "flex md:min-h-[540px] flex-col justify-between rounded-2xl border-[1.5px] border-ink p-6 shadow-hard sm:p-8",
         tone === "lime" ? "bg-lime" : "bg-purple",
         className,
       )}
@@ -87,7 +87,7 @@ export function AuthFormCard({
   return (
     <section
       className={cn(
-        "flex min-h-[540px] flex-col justify-center rounded-2xl border-[1.5px] border-ink bg-surface p-6 shadow-hard sm:p-8",
+        "flex md:min-h-[540px] flex-col justify-center rounded-2xl border-[1.5px] border-ink bg-surface p-6 shadow-hard sm:p-8",
         className,
       )}
     >
@@ -105,11 +105,11 @@ export function AuthPageFallback() {
       <span className="sr-only">Memuat halaman...</span>
       <div
         aria-hidden="true"
-        className="min-h-[540px] animate-pulse rounded-2xl border-[1.5px] border-ink bg-surface shadow-hard"
+        className="md:min-h-[540px] animate-pulse rounded-2xl border-[1.5px] border-ink bg-surface shadow-hard"
       />
       <div
         aria-hidden="true"
-        className="min-h-[540px] animate-pulse rounded-2xl border-[1.5px] border-ink bg-sand shadow-hard"
+        className="md:min-h-[540px] animate-pulse rounded-2xl border-[1.5px] border-ink bg-sand shadow-hard"
       />
     </div>
   );

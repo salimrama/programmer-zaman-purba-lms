@@ -21,6 +21,11 @@ import {
 import { getRequestStudent } from "@/lib/payment/student";
 import { generateInvoiceNumber } from "@/lib/sequence";
 import { formatRupiah } from "@/lib/utils";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 const createOrderSchema = z.object({
   productType: z
@@ -59,6 +64,15 @@ class OrderError extends Error {
 }
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit({
+    key: `order-create:${getClientIp(request)}`,
+    limit: 15,
+    windowMs: 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
+
   const student = await getRequestStudent(request);
   if (!student) {
     return jsonError(
@@ -145,6 +159,9 @@ export async function POST(request: Request) {
       const couponCode = data.couponCode?.trim();
 
       if (couponCode) {
+        const normalizedCouponCode = couponCode.toUpperCase();
+        await tx.$queryRaw`SELECT id FROM "coupon" WHERE UPPER("promoCode") = ${normalizedCouponCode} FOR UPDATE`;
+
         const couponResult = await validateCouponForProduct({
           code: couponCode,
           productType: product.productType,
@@ -156,6 +173,27 @@ export async function POST(request: Request) {
 
         if (!couponResult.valid) {
           throw new OrderError(couponResult.error, 400);
+        }
+
+        const couponState = await tx.coupon.findUnique({
+          where: { id: couponResult.coupon.id },
+          select: { id: true, usedCount: true, maxUsage: true },
+        });
+        if (couponState) {
+          const pendingCouponOrders = await tx.order.count({
+            where: {
+              couponId: couponState.id,
+              status: {
+                in: ["PENDING_PAYMENT", "PENDING_VERIFICATION", "REJECTED"],
+              },
+            },
+          });
+          if (
+            couponState.usedCount + pendingCouponOrders >=
+            couponState.maxUsage
+          ) {
+            throw new OrderError("Kuota kupon sudah habis.", 400);
+          }
         }
 
         couponId = couponResult.coupon.id;

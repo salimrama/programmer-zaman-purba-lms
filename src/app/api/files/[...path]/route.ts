@@ -41,19 +41,20 @@ async function getSessionUser(request: Request): Promise<SessionUser | null> {
     const session = await auth.api.getSession({
       headers: new Headers(request.headers),
     });
-    if (!session?.user) {
+    if (!session?.user?.id) {
+      return null;
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { id: true, role: true, status: true },
+    });
+    if (!user) {
       return null;
     }
     return {
-      id: session.user.id,
-      role:
-        "role" in session.user && typeof session.user.role === "string"
-          ? session.user.role
-          : undefined,
-      status:
-        "status" in session.user && typeof session.user.status === "string"
-          ? session.user.status
-          : undefined,
+      id: user.id,
+      role: user.role,
+      status: user.status,
     };
   } catch {
     return null;
@@ -103,30 +104,38 @@ async function canAccessFile(
       },
       select: {
         isFreePreview: true,
-        chapter: { select: { courseId: true } },
+        chapter: {
+          select: {
+            courseId: true,
+            course: { select: { status: true } },
+          },
+        },
       },
     });
 
-    if (material?.isFreePreview) {
+    if (
+      material?.isFreePreview &&
+      material.chapter.course.status === "PUBLISHED"
+    ) {
       return true;
     }
 
-    if (!user || !material) {
+    if (!user || user.status !== "ACTIVE" || !material) {
       return false;
     }
 
     return hasActiveEnrollment(user.id, material.chapter.courseId);
   }
 
-  if (dir === "templates" || dir === "certificates") {
-    if (!user) {
-      return false;
-    }
+  if (!user || user.status !== "ACTIVE") {
+    return false;
+  }
 
-    if (dir === "templates") {
-      return false;
-    }
+  if (dir === "templates") {
+    return false;
+  }
 
+  if (dir === "certificates") {
     const certificate = await prisma.certificate.findFirst({
       where: {
         pdfPath: { in: pathCandidates(relativePath) },
@@ -135,10 +144,6 @@ async function canAccessFile(
     });
 
     return certificate?.userId === user.id;
-  }
-
-  if (!user) {
-    return false;
   }
 
   if (dir === "proofs") {

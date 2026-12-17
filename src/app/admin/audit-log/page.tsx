@@ -54,6 +54,8 @@ export default async function AdminAuditLogPage({
     where.action = action;
   }
 
+  const hasActiveFilter = Boolean(q) || actorId !== "all" || action !== "all";
+
   const [actors, actionGroups, total, logs] = await Promise.all([
     prisma.user.findMany({
       where: { auditLogs: { some: {} } },
@@ -173,10 +175,27 @@ export default async function AdminAuditLogPage({
 
       <div className="mt-5">
         {logs.length === 0 ? (
-          <AdminEmpty
-            title="Belum ada audit log"
-            description="Setiap aksi perubahan data oleh admin akan tercatat di sini."
-          />
+          hasActiveFilter ? (
+            <AdminEmpty
+              title="Tidak ada audit log yang cocok"
+              description="Ubah kata kunci atau reset filter untuk melihat semua catatan."
+              action={
+                <Link
+                  href="/admin/audit-log"
+                  className={cn(
+                    buttonVariants({ variant: "secondary", size: "sm" }),
+                  )}
+                >
+                  Reset filter
+                </Link>
+              }
+            />
+          ) : (
+            <AdminEmpty
+              title="Belum ada audit log"
+              description="Setiap aksi perubahan data oleh admin akan tercatat di sini."
+            />
+          )
         ) : (
           <AdminTable
             headers={["Waktu", "Admin", "Aksi", "Target", "Detail"]}
@@ -207,29 +226,39 @@ export default async function AdminAuditLogPage({
         </p>
         {total > PAGE_SIZE && (
           <div className="flex items-center gap-2">
-            <Link
-              href={`/admin/audit-log${buildQuery({ page: String(Math.max(1, currentPage - 1)) })}`}
-              aria-disabled={currentPage <= 1}
-              className={cn(
-                buttonVariants({ variant: "secondary", size: "sm" }),
-                currentPage <= 1 && "pointer-events-none opacity-50",
-              )}
-            >
-              Sebelumnya
-            </Link>
+            {currentPage > 1 ? (
+              <Link
+                href={`/admin/audit-log${buildQuery({ page: String(Math.max(1, currentPage - 1)) })}`}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                Sebelumnya
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className="inline-flex min-h-11 items-center rounded-xl border border-subtle bg-surface px-4 text-xs text-muted opacity-50"
+              >
+                Sebelumnya
+              </span>
+            )}
             <span className="text-xs text-muted">
               Halaman {currentPage} dari {totalPages}
             </span>
-            <Link
-              href={`/admin/audit-log${buildQuery({ page: String(Math.min(totalPages, currentPage + 1)) })}`}
-              aria-disabled={currentPage >= totalPages}
-              className={cn(
-                buttonVariants({ variant: "secondary", size: "sm" }),
-                currentPage >= totalPages && "pointer-events-none opacity-50",
-              )}
-            >
-              Berikutnya
-            </Link>
+            {currentPage < totalPages ? (
+              <Link
+                href={`/admin/audit-log${buildQuery({ page: String(Math.min(totalPages, currentPage + 1)) })}`}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                Berikutnya
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className="inline-flex min-h-11 items-center rounded-xl border border-subtle bg-surface px-4 text-xs text-muted opacity-50"
+              >
+                Berikutnya
+              </span>
+            )}
           </div>
         )}
       </div>

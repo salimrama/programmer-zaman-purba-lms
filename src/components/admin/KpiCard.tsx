@@ -31,7 +31,7 @@ export function KpiCard({
       >
         {label}
       </p>
-      <p className="mt-2 font-serif text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl">
+      <p className="mt-2 break-words font-serif text-2xl font-semibold leading-tight tracking-tight text-ink tabular-nums sm:text-3xl xl:text-4xl">
         {value}
       </p>
       {hint && (

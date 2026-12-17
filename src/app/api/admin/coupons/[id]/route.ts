@@ -84,6 +84,22 @@ export async function PATCH(
     }
 
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "coupon" WHERE id = ${id} FOR UPDATE`;
+      const pendingOrdersUsingCoupon = await tx.order.count({
+        where: {
+          couponId: id,
+          status: {
+            in: ["PENDING_PAYMENT", "PENDING_VERIFICATION", "REJECTED"],
+          },
+        },
+      });
+      if (data.maxUsage < existing.usedCount + pendingOrdersUsingCoupon) {
+        throw new AdminActionError(
+          `Maksimal pemakaian tidak boleh lebih kecil dari pemakaian saat ini dan pesanan yang masih memakai kupon (${existing.usedCount + pendingOrdersUsingCoupon})`,
+          400,
+        );
+      }
+
       if (data.scope === "SPECIFIC_COURSES") {
         if (targetIds.length === 0) {
           throw new AdminActionError(

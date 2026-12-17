@@ -44,6 +44,10 @@ export async function POST(
 
   try {
     const updatedOrder = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "order" WHERE id = ${initialOrder.id} FOR UPDATE
+      `;
+
       const current = await tx.order.findUnique({
         where: { id: initialOrder.id },
         select: {

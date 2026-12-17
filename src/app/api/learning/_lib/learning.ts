@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { sendTemplateEmail } from "@/lib/mailer";
 import { generateCertificateCode } from "@/lib/sequence";
 import { saveCertificatePdf } from "@/lib/pdf/certificate";
+import { deleteStorageFile } from "@/lib/storage";
 import { ApiError, isUniqueConstraintError } from "./errors";
 
 export interface MaterialAccessContext {
@@ -265,8 +266,13 @@ export async function issueCertificateIfMissing(
   issued: boolean;
   certificate: CertificateRecord;
 }> {
+  let savedPdfPath: string | null = null;
   const run = () =>
     prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "enrollment" WHERE id = ${enrollmentId} FOR UPDATE
+      `;
+
       const existing = await tx.certificate.findUnique({
         where: {
           userId_courseId: {
@@ -305,6 +311,7 @@ export async function issueCertificateIfMissing(
             title: true,
             certPrefix: true,
             certCoordConfig: true,
+            hasCertificateTemplate: true,
           },
         }),
         tx.user.findUnique({
@@ -325,6 +332,13 @@ export async function issueCertificateIfMissing(
         throw new ApiError("Kelas belum selesai 100%", 400);
       }
 
+      if (!course.hasCertificateTemplate) {
+        throw new ApiError(
+          "Template sertifikat kelas belum disiapkan admin",
+          400,
+        );
+      }
+
       const issuedAt = new Date();
       const certPrefix = course.certPrefix.trim() || "PZP-KLS";
       const certificateCode = await generateCertificateCode(certPrefix, { tx });
@@ -335,6 +349,7 @@ export async function issueCertificateIfMissing(
         issuedAt,
         coordConfig: course.certCoordConfig,
       });
+      savedPdfPath = saved.pdfPath;
 
       const certificate = await tx.certificate.create({
         data: {
@@ -389,6 +404,11 @@ export async function issueCertificateIfMissing(
     }
     return { issued: result.issued, certificate: result.certificate };
   } catch (error) {
+    if (savedPdfPath) {
+      await deleteStorageFile(savedPdfPath).catch((cleanupError) => {
+        console.error("Gagal membersihkan PDF sertifikat yatim:", cleanupError);
+      });
+    }
     if (isUniqueConstraintError(error)) {
       const existing = await prisma.certificate.findUnique({
         where: {
@@ -426,6 +446,10 @@ export async function completeMaterial(
   }
 
   const progressResult = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT id FROM "enrollment" WHERE id = ${context.enrollment.id} FOR UPDATE
+    `;
+
     const existingProgress = await tx.materialProgress.findUnique({
       where: {
         enrollmentId_materialId: {

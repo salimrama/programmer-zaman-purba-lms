@@ -23,6 +23,13 @@ export async function POST(
 
   try {
     const order = await prisma.$transaction(async (tx) => {
+      const lockedOrder = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "order" WHERE "invoiceNumber" = ${invoice} FOR UPDATE
+      `;
+      if (lockedOrder.length === 0) {
+        throw new AdminActionError("Pesanan tidak ditemukan", 404);
+      }
+
       const current = await tx.order.findUnique({
         where: { invoiceNumber: invoice },
         include: {
@@ -92,6 +99,19 @@ export async function POST(
       }
 
       if (current.couponId) {
+        const lockedCoupons = await tx.$queryRaw<
+          Array<{ id: string; usedCount: number; maxUsage: number }>
+        >`
+          SELECT id, "usedCount", "maxUsage" FROM "coupon"
+          WHERE id = ${current.couponId} FOR UPDATE
+        `;
+        const coupon = lockedCoupons[0];
+        if (!coupon || coupon.usedCount >= coupon.maxUsage) {
+          throw new AdminActionError(
+            "Kuota kupon untuk pesanan ini sudah habis. Tolak pesanan atau minta siswa membuat pesanan baru tanpa kupon.",
+            409,
+          );
+        }
         await tx.coupon.update({
           where: { id: current.couponId },
           data: { usedCount: { increment: 1 } },

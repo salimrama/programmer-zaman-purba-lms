@@ -5,12 +5,18 @@ import {
   deleteStorageFile,
   MAX_IMAGE_SIZE_BYTES,
   saveUploadedFile,
+  validateFileUpload,
 } from "@/lib/storage";
 import { requireApiSession } from "@/app/api/learning/_lib/auth";
 import {
   ApiError,
   apiErrorResponse,
 } from "@/app/api/learning/_lib/errors";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 const MIME_EXTENSIONS: Record<string, string[]> = {
   "image/jpeg": ["jpg", "jpeg"],
@@ -20,6 +26,20 @@ const MIME_EXTENSIONS: Record<string, string[]> = {
 
 export async function POST(request: Request) {
   try {
+    const rate = checkRateLimit({
+      key: `avatar:${getClientIp(request)}`,
+      limit: 20,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
+    const contentLength = Number(request.headers.get("content-length") ?? "0");
+    if (Number.isFinite(contentLength) && contentLength > 3 * 1024 * 1024) {
+      throw new ApiError("Ukuran unggahan terlalu besar. Maksimal 2 MB", 413);
+    }
+
     const user = await requireApiSession();
 
     let formData: FormData;
@@ -63,13 +83,23 @@ export async function POST(request: Request) {
     if (buffer.byteLength > MAX_IMAGE_SIZE_BYTES) {
       throw new ApiError("Ukuran foto maksimal 2 MB", 400);
     }
+    const contentValidation = validateFileUpload(
+      "avatars",
+      originalName,
+      buffer.byteLength,
+      buffer,
+    );
+    if (!contentValidation.valid) {
+      throw new ApiError(contentValidation.error, 400);
+    }
 
     let storedPath: string;
     try {
       storedPath = await saveUploadedFile("avatars", originalName, buffer);
     } catch (error) {
+      console.error("Gagal menyimpan foto profil:", error);
       throw new ApiError(
-        error instanceof Error ? error.message : "Gagal menyimpan foto profil",
+        "Gagal menyimpan foto profil. Periksa kembali berkas lalu coba lagi.",
         400,
       );
     }

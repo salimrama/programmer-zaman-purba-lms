@@ -305,6 +305,7 @@ export function QuizPlayer({
 
         </div>
 
+        {passed ? (
         <div className="space-y-4">
           <h3 className="font-serif text-2xl font-semibold tracking-tight text-ink">
             Review jawaban
@@ -378,6 +379,12 @@ export function QuizPlayer({
             ))}
           </ol>
         </div>
+        ) : (
+          <p className="rounded-xl border border-subtle bg-cream px-4 py-3 text-sm text-muted">
+            Review jawaban dan pembahasan akan tersedia setelah kamu lulus kuis
+            dengan skor minimal 80%.
+          </p>
+        )}
       </div>
     );
   }

@@ -163,6 +163,8 @@ export function AdminLoginForm({
           response.status === 400 ||
           errorCode === "INVALID_EMAIL_OR_PASSWORD"
         ) {
+          setEmailError("Email atau kata sandi salah");
+          setPasswordError("Email atau kata sandi salah");
           setFormError({
             title: "Email atau kata sandi salah",
             description: "Periksa kembali keduanya, lalu coba lagi.",
@@ -332,7 +334,7 @@ export function AdminLoginForm({
                 setCode("");
                 setCodeError(undefined);
               }}
-              className="font-semibold text-ink underline underline-offset-2"
+              className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2"
             >
               Kembali ke halaman masuk
             </button>
@@ -400,9 +402,9 @@ export function AdminLoginForm({
             </label>
             <Link
               href="/kontak?kategori=Login"
-              className="text-xs text-muted underline underline-offset-2 transition-colors hover:text-ink"
+              className="inline-flex min-h-11 items-center text-xs text-muted underline underline-offset-2 transition-colors hover:text-ink"
             >
-              Lupa password?
+              Butuh bantuan?
             </Link>
           </div>
           <Input

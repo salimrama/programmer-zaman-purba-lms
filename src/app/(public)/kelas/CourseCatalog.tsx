@@ -1,16 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { Button, Pagination, buttonVariants } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { CourseCard, type CourseCardData } from "../_components/CourseCard";
-import {
-  CATALOG_FILTERS,
-  CATALOG_PAGE_SIZE,
-  type CatalogFilter,
-} from "../_lib/catalog";
+import { CATALOG_FILTERS, type CatalogFilter } from "../_lib/catalog";
 
 export interface CatalogCourse extends CourseCardData {
   id: string;
@@ -18,49 +15,90 @@ export interface CatalogCourse extends CourseCardData {
 
 export interface CourseCatalogProps {
   courses: CatalogCourse[];
+  totalCourses: number;
+  totalPublished: number;
   initialQuery: string;
   initialCategory: CatalogFilter;
+  page: number;
+  totalPages: number;
 }
 
 export function CourseCatalog({
   courses,
+  totalCourses,
+  totalPublished,
   initialQuery,
   initialCategory,
+  page,
+  totalPages,
 }: CourseCatalogProps) {
+  const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
-  const [category, setCategory] = useState<CatalogFilter>(initialCategory);
-  const [page, setPage] = useState(1);
+  const [isPending, startTransition] = useTransition();
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const filteredCourses = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return courses.filter((course) => {
-      const matchesCategory =
-        category === "Semua" || course.category === category;
-      const matchesQuery =
-        normalizedQuery.length === 0 ||
-        course.title.toLowerCase().includes(normalizedQuery);
-      return matchesCategory && matchesQuery;
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+    };
+  }, []);
+
+  function navigateTo(
+    nextQuery: string,
+    nextCategory: CatalogFilter,
+    nextPage: number,
+  ) {
+    const params = new URLSearchParams();
+    const trimmedQuery = nextQuery.trim();
+    if (trimmedQuery) {
+      params.set("q", trimmedQuery);
+    }
+    if (nextCategory !== "Semua") {
+      params.set("kategori", nextCategory);
+    }
+    if (nextPage > 1) {
+      params.set("page", String(nextPage));
+    }
+    const queryString = params.toString();
+    startTransition(() => {
+      router.replace(queryString ? `/kelas?${queryString}` : "/kelas", {
+        scroll: false,
+      });
     });
-  }, [category, courses, query]);
+  }
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredCourses.length / CATALOG_PAGE_SIZE),
-  );
-  const safePage = Math.min(page, totalPages);
-  const visibleCourses = filteredCourses.slice(
-    (safePage - 1) * CATALOG_PAGE_SIZE,
-    safePage * CATALOG_PAGE_SIZE,
-  );
+  function handleQueryChange(value: string) {
+    setQuery(value);
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+    }
+    searchTimerRef.current = setTimeout(() => {
+      navigateTo(value, initialCategory, 1);
+    }, 250);
+  }
 
-  const hasActiveFilter = category !== "Semua" || query.trim().length > 0;
-  const isCatalogEmpty = courses.length === 0;
+  function handleCategoryChange(nextCategory: CatalogFilter) {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    navigateTo(query, nextCategory, 1);
+  }
 
   function resetFilter() {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
     setQuery("");
-    setCategory("Semua");
-    setPage(1);
+    navigateTo("", "Semua", 1);
   }
+
+  const hasActiveFilter =
+    initialCategory !== "Semua" || initialQuery.trim().length > 0;
+  const isCatalogEmpty = totalPublished === 0;
 
   return (
     <div>
@@ -81,20 +119,21 @@ export function CourseCatalog({
               id="catalog-search"
               type="search"
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => handleQueryChange(event.target.value)}
               placeholder="Cari kelas..."
-              className="min-h-11 w-full rounded-xl border border-subtle bg-surface py-2.5 pl-10 pr-12 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              className="min-h-11 w-full rounded-xl border border-subtle bg-surface py-2.5 pl-10 pr-12 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-search-cancel-button]:appearance-none"
             />
             {query.length > 0 ? (
               <button
                 type="button"
                 aria-label="Hapus pencarian"
                 onClick={() => {
+                  if (searchTimerRef.current) {
+                    clearTimeout(searchTimerRef.current);
+                    searchTimerRef.current = null;
+                  }
                   setQuery("");
-                  setPage(1);
+                  navigateTo("", initialCategory, 1);
                 }}
                 className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-muted transition-colors hover:bg-sand hover:text-ink"
               >
@@ -104,11 +143,8 @@ export function CourseCatalog({
           </div>
         </div>
 
-        <p
-          aria-live="polite"
-          className="text-sm text-muted lg:pb-2.5"
-        >
-          {filteredCourses.length} kelas
+        <p aria-live="polite" className="text-sm text-muted lg:pb-2.5">
+          {totalCourses} kelas
         </p>
       </div>
 
@@ -118,16 +154,13 @@ export function CourseCatalog({
         className="mt-4 flex flex-wrap gap-2"
       >
         {CATALOG_FILTERS.map((item) => {
-          const active = category === item;
+          const active = initialCategory === item;
           return (
             <button
               key={item}
               type="button"
               aria-pressed={active}
-              onClick={() => {
-                setCategory(item);
-                setPage(1);
-              }}
+              onClick={() => handleCategoryChange(item)}
               className={cn(
                 "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors",
                 active
@@ -142,20 +175,25 @@ export function CourseCatalog({
       </div>
 
       <div className="mt-7">
-        {visibleCourses.length > 0 ? (
+        {courses.length > 0 ? (
           <>
             <h2 className="sr-only">Daftar kelas</h2>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {visibleCourses.map((course) => (
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-5 transition-opacity duration-150 md:grid-cols-2 lg:grid-cols-3",
+                isPending && "opacity-60",
+              )}
+            >
+              {courses.map((course) => (
                 <CourseCard key={course.id} course={course} />
               ))}
             </div>
             <Pagination
               className="mt-8"
-              page={safePage}
+              page={page}
               totalPages={totalPages}
               onPageChange={(nextPage) =>
-                setPage(Math.min(Math.max(nextPage, 1), totalPages))
+                navigateTo(query, initialCategory, nextPage)
               }
             />
           </>

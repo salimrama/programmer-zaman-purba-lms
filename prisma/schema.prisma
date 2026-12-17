@@ -239,6 +239,7 @@ model Course {
   forumThreads   ForumThread[]
 
   @@index([status, category])
+  @@index([status, createdAt])
   @@map("course")
 }
 
@@ -404,6 +405,7 @@ model Order {
 
   @@index([userId, createdAt])
   @@index([status, expiresAt])
+  @@index([status, verifiedAt])
   @@index([courseId])
   @@index([packageId])
   @@map("order")

@@ -54,6 +54,7 @@ export default async function AdminCouponsPage({
   const status = firstParam(params.status) || "all";
   const type = firstParam(params.type) || "all";
   const now = new Date();
+  const hasActiveFilter = Boolean(q) || status !== "all" || type !== "all";
 
   const allCoupons = await prisma.coupon.findMany({
     orderBy: { createdAt: "desc" },
@@ -190,18 +191,35 @@ export default async function AdminCouponsPage({
 
       <div className="mt-5">
         {coupons.length === 0 ? (
-          <AdminEmpty
-            title="Belum ada kupon"
-            description="Buat kode promo untuk memberikan potongan harga kepada siswa."
-            action={
-              <Link
-                href="/admin/kupon/tambah"
-                className={cn(buttonVariants({ variant: "coral", size: "md" }))}
-              >
-                Tambah kupon
-              </Link>
-            }
-          />
+          hasActiveFilter ? (
+            <AdminEmpty
+              title="Tidak ada kupon yang cocok"
+              description="Ubah kata kunci atau reset filter untuk melihat semua kupon."
+              action={
+                <Link
+                  href="/admin/kupon"
+                  className={cn(
+                    buttonVariants({ variant: "secondary", size: "sm" }),
+                  )}
+                >
+                  Reset filter
+                </Link>
+              }
+            />
+          ) : (
+            <AdminEmpty
+              title="Belum ada kupon"
+              description="Buat kode promo untuk memberikan potongan harga kepada siswa."
+              action={
+                <Link
+                  href="/admin/kupon/tambah"
+                  className={cn(buttonVariants({ variant: "coral", size: "md" }))}
+                >
+                  Tambah kupon
+                </Link>
+              }
+            />
+          )
         ) : (
           <AdminTable
             headers={[

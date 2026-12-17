@@ -10,6 +10,11 @@ import {
   saveUploadedFile,
   validateFileUpload,
 } from "@/lib/storage";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 const ALLOWED_UPLOAD_STATUSES = new Set(["PENDING_PAYMENT", "REJECTED"]);
 
@@ -42,6 +47,15 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ invoice: string }> },
 ) {
+  const rate = checkRateLimit({
+    key: `proof:${getClientIp(request)}`,
+    limit: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
+
   const { invoice } = await context.params;
   const student = await getRequestStudent(request);
 
@@ -50,6 +64,11 @@ export async function POST(
   }
   if (student.status !== "ACTIVE") {
     return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
+  }
+
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 3 * 1024 * 1024) {
+    return jsonError("Ukuran unggahan terlalu besar. Maksimal 2 MB.", 413);
   }
 
   const initialOrder = await prisma.order.findUnique({
@@ -152,13 +171,23 @@ export async function POST(
 
   const originalName = fileEntry.name || "bukti-transfer.jpg";
   const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
+  const contentValidation = validateFileUpload(
+    "proofs",
+    originalName,
+    fileBuffer.byteLength,
+    fileBuffer,
+  );
+  if (!contentValidation.valid) {
+    return jsonError(contentValidation.error, 400);
+  }
 
   let savedProofPath: string;
   try {
     savedProofPath = await saveUploadedFile("proofs", originalName, fileBuffer);
   } catch (error) {
+    console.error("Gagal menyimpan bukti transfer:", error);
     return jsonError(
-      error instanceof Error ? error.message : "Gagal menyimpan bukti transfer.",
+      "Gagal menyimpan bukti transfer. Periksa kembali berkas lalu coba lagi.",
       400,
     );
   }
@@ -183,6 +212,10 @@ export async function POST(
 
   try {
     updatedOrder = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "order" WHERE id = ${initialOrder.id} FOR UPDATE
+      `;
+
       const current = await tx.order.findUnique({
         where: { id: initialOrder.id },
         select: {

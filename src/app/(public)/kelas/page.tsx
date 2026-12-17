@@ -1,9 +1,14 @@
 import { Suspense } from "react";
+import type { Prisma } from "@/generated/prisma/client";
 import { connection } from "next/server";
 import { prisma } from "@/lib/db";
 import { PublicLoading } from "../_components/PublicLoading";
 import { StackedCards } from "../_components/StackedCards";
-import { isCatalogCategory, type CatalogFilter } from "../_lib/catalog";
+import {
+  CATALOG_PAGE_SIZE,
+  isCatalogCategory,
+  type CatalogFilter,
+} from "../_lib/catalog";
 import { CourseCatalog, type CatalogCourse } from "./CourseCatalog";
 
 export const metadata = {
@@ -14,27 +19,52 @@ interface KelasPageProps {
   searchParams: Promise<{
     q?: string | string[];
     kategori?: string | string[];
+    page?: string | string[];
   }>;
+}
+
+function firstParam(value: string | string[] | undefined) {
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+  return value ?? "";
 }
 
 async function KelasContent({ searchParams }: KelasPageProps) {
   await connection();
   const params = await searchParams;
-  const queryValue = Array.isArray(params.q) ? params.q[0] : params.q;
-  const categoryValue = Array.isArray(params.kategori)
-    ? params.kategori[0]
-    : params.kategori;
+  const initialQuery = firstParam(params.q).trim().slice(0, 100);
+  const categoryValue = firstParam(params.kategori);
+  const initialCategory: CatalogFilter = isCatalogCategory(categoryValue)
+    ? categoryValue
+    : "Semua";
+  const rawPage = Number(firstParam(params.page));
+  const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
 
-  const initialQuery =
-    typeof queryValue === "string" ? queryValue.trim().slice(0, 100) : "";
-  const initialCategory: CatalogFilter =
-    typeof categoryValue === "string" && isCatalogCategory(categoryValue)
-      ? categoryValue
-      : "Semua";
+  const where: Prisma.CourseWhereInput = {
+    status: "PUBLISHED",
+    ...(initialCategory !== "Semua" ? { category: initialCategory } : {}),
+    ...(initialQuery
+      ? { title: { contains: initialQuery, mode: "insensitive" } }
+      : {}),
+  };
+
+  const [totalPublished, totalFiltered] = await Promise.all([
+    prisma.course.count({ where: { status: "PUBLISHED" } }),
+    prisma.course.count({ where }),
+  ]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(totalFiltered / CATALOG_PAGE_SIZE),
+  );
+  const page = Math.min(requestedPage, totalPages);
 
   const courses = await prisma.course.findMany({
-    where: { status: "PUBLISHED" },
+    where,
     orderBy: { createdAt: "desc" },
+    skip: (page - 1) * CATALOG_PAGE_SIZE,
+    take: CATALOG_PAGE_SIZE,
     select: {
       id: true,
       slug: true,
@@ -83,8 +113,12 @@ async function KelasContent({ searchParams }: KelasPageProps) {
       <div className="mt-10 sm:mt-14">
         <CourseCatalog
           courses={catalogCourses}
+          totalCourses={totalFiltered}
+          totalPublished={totalPublished}
           initialQuery={initialQuery}
           initialCategory={initialCategory}
+          page={page}
+          totalPages={totalPages}
         />
       </div>
     </div>

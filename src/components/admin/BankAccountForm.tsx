@@ -34,7 +34,16 @@ export function BankAccountForm({ mode, initial }: BankAccountFormProps) {
   );
   const [isActive, setIsActive] = useState(initial?.isActive ?? true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<"bankName" | "accountNumber" | "accountHolder", string>>
+  >({});
   const [saving, setSaving] = useState(false);
+
+  function clearFieldError(field: keyof typeof fieldErrors) {
+    setFieldErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,12 +51,42 @@ export function BankAccountForm({ mode, initial }: BankAccountFormProps) {
       return;
     }
     setErrorMessage(null);
+
+    const trimmedBankName = bankName.trim();
+    const trimmedAccountNumber = accountNumber.trim();
+    const trimmedAccountHolder = accountHolder.trim();
+    const errors: typeof fieldErrors = {};
+
+    if (trimmedBankName.length < 2) {
+      errors.bankName = "Nama bank minimal 2 karakter";
+    } else if (trimmedBankName.length > 50) {
+      errors.bankName = "Nama bank terlalu panjang";
+    }
+    if (trimmedAccountNumber.length < 3) {
+      errors.accountNumber = "Nomor rekening minimal 3 karakter";
+    } else if (trimmedAccountNumber.length > 40) {
+      errors.accountNumber = "Nomor rekening terlalu panjang";
+    } else if (!/^[0-9\s-]+$/.test(trimmedAccountNumber)) {
+      errors.accountNumber =
+        "Nomor rekening hanya boleh berisi angka, spasi, dan tanda hubung";
+    }
+    if (trimmedAccountHolder.length < 2) {
+      errors.accountHolder = "Atas nama minimal 2 karakter";
+    } else if (trimmedAccountHolder.length > 120) {
+      errors.accountHolder = "Atas nama terlalu panjang";
+    }
+
+    if (Object.values(errors).some(Boolean)) {
+      setFieldErrors(errors);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     try {
       const payload = {
-        bankName: bankName.trim(),
-        accountNumber: accountNumber.trim(),
-        accountHolder: accountHolder.trim(),
+        bankName: trimmedBankName,
+        accountNumber: trimmedAccountNumber,
+        accountHolder: trimmedAccountHolder,
         isActive,
       };
       const endpoint =
@@ -87,6 +126,7 @@ export function BankAccountForm({ mode, initial }: BankAccountFormProps) {
         <form
           onSubmit={(event) => void handleSubmit(event)}
           className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6"
+          noValidate
         >
           <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
             Informasi rekening
@@ -100,10 +140,14 @@ export function BankAccountForm({ mode, initial }: BankAccountFormProps) {
               <Input
                 label="Bank"
                 value={bankName}
-                onChange={(event) => setBankName(event.target.value)}
+                onChange={(event) => {
+                  setBankName(event.target.value);
+                  clearFieldError("bankName");
+                }}
                 placeholder="Contoh: BCA"
                 list="bank-name-options"
                 hint="Pilih bank dari daftar atau ketik nama bank lain."
+                error={fieldErrors.bankName}
                 required
               />
               <datalist id="bank-name-options">
@@ -127,16 +171,24 @@ export function BankAccountForm({ mode, initial }: BankAccountFormProps) {
             <Input
               label="Nomor rekening"
               value={accountNumber}
-              onChange={(event) => setAccountNumber(event.target.value)}
+              onChange={(event) => {
+                setAccountNumber(event.target.value);
+                clearFieldError("accountNumber");
+              }}
               placeholder="Contoh: 1234567890"
               inputMode="numeric"
+              error={fieldErrors.accountNumber}
               required
             />
             <Input
               label="Atas nama"
               value={accountHolder}
-              onChange={(event) => setAccountHolder(event.target.value)}
+              onChange={(event) => {
+                setAccountHolder(event.target.value);
+                clearFieldError("accountHolder");
+              }}
               placeholder="Nama pemilik rekening"
+              error={fieldErrors.accountHolder}
               required
             />
           </div>

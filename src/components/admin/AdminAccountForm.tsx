@@ -40,7 +40,16 @@ export function AdminAccountForm({
   const [password, setPassword] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<"name" | "email" | "phone" | "password", string>>
+  >({});
   const [saving, setSaving] = useState(false);
+
+  function clearFieldError(field: keyof typeof fieldErrors) {
+    setFieldErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,6 +57,39 @@ export function AdminAccountForm({
       return;
     }
     setErrorMessage(null);
+
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const trimmedPhone = phone.trim();
+    const errors: typeof fieldErrors = {};
+
+    if (trimmedName.length < 2) {
+      errors.name = "Nama minimal 2 karakter";
+    } else if (trimmedName.length > 120) {
+      errors.name = "Nama terlalu panjang";
+    }
+    if (!trimmedEmail) {
+      errors.email = "Email wajib diisi";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      errors.email = "Format email tidak valid";
+    }
+    if (trimmedPhone.length > 30) {
+      errors.phone = "Nomor telepon terlalu panjang";
+    }
+    if (mode === "create" && !password) {
+      errors.password = "Kata sandi wajib diisi";
+    } else if (
+      (mode === "create" || password) &&
+      !/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(password)
+    ) {
+      errors.password = "Kata sandi minimal 8 karakter dengan huruf dan angka";
+    }
+
+    if (Object.values(errors).some(Boolean)) {
+      setFieldErrors(errors);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     try {
       const payload =
@@ -106,6 +148,7 @@ export function AdminAccountForm({
         <form
           onSubmit={(event) => void handleSubmit(event)}
           className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6"
+          noValidate
         >
           <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
             Informasi admin
@@ -130,23 +173,35 @@ export function AdminAccountForm({
             <Input
               label="Nama lengkap"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                clearFieldError("name");
+              }}
               placeholder="Contoh: Admin Demo"
+              error={fieldErrors.name}
               required
             />
             <Input
               label="Email"
               type="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                clearFieldError("email");
+              }}
               placeholder="nama@perusahaan.com"
+              error={fieldErrors.email}
               required
             />
             <Input
               label="Nomor telepon"
               value={phone}
-              onChange={(event) => setPhone(event.target.value)}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                clearFieldError("phone");
+              }}
               placeholder="+62 812 3456 7890"
+              error={fieldErrors.phone}
             />
             <Select
               label="Peran"
@@ -184,7 +239,11 @@ export function AdminAccountForm({
               }
               type="password"
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                clearFieldError("password");
+              }}
+              error={fieldErrors.password}
               required={mode === "create"}
               minLength={8}
               autoComplete="new-password"

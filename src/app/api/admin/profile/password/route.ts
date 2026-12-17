@@ -58,6 +58,7 @@ export async function POST(request: Request) {
         where: { id: account.id },
         data: { password: newHash },
       });
+      await tx.session.deleteMany({ where: { userId: admin.id } });
       await createAuditLog(
         {
           actorId: admin.id,

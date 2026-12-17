@@ -50,6 +50,8 @@ export default async function AdminStudentsPage({
     where.enrollments = { some: { courseId } };
   }
 
+  const hasActiveFilter = Boolean(q) || status !== "all" || courseId !== "all";
+
   const now = new Date();
   const last7Days = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
@@ -176,18 +178,35 @@ export default async function AdminStudentsPage({
 
       <div className="mt-5">
         {students.length === 0 ? (
-          <AdminEmpty
-            title="Belum ada siswa"
-            description="Siswa yang mendaftar atau ditambahkan manual akan tampil di sini."
-            action={
-              <Link
-                href="/admin/siswa/tambah"
-                className={cn(buttonVariants({ variant: "coral", size: "md" }))}
-              >
-                Tambah siswa
-              </Link>
-            }
-          />
+          hasActiveFilter ? (
+            <AdminEmpty
+              title="Tidak ada siswa yang cocok"
+              description="Ubah kata kunci atau reset filter untuk melihat semua siswa."
+              action={
+                <Link
+                  href="/admin/siswa"
+                  className={cn(
+                    buttonVariants({ variant: "secondary", size: "sm" }),
+                  )}
+                >
+                  Reset filter
+                </Link>
+              }
+            />
+          ) : (
+            <AdminEmpty
+              title="Belum ada siswa"
+              description="Siswa yang mendaftar atau ditambahkan manual akan tampil di sini."
+              action={
+                <Link
+                  href="/admin/siswa/tambah"
+                  className={cn(buttonVariants({ variant: "coral", size: "md" }))}
+                >
+                  Tambah siswa
+                </Link>
+              }
+            />
+          )
         ) : (
           <AdminTable
             headers={[

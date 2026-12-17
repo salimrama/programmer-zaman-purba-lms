@@ -138,7 +138,7 @@ export default async function AdminForumMaterialPage({
             className={cn(
               "inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm font-medium transition-colors",
               safeStatus === tab.key
-                ? "border-ink bg-olive text-surface"
+                ? "border-ink bg-olive text-surface focus-visible:outline-[#b8e356]"
                 : "border-subtle bg-surface text-ink hover:border-ink",
             )}
           >

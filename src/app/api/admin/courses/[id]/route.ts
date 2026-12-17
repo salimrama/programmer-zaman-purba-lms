@@ -140,6 +140,18 @@ export async function DELETE(
         throw new AdminActionError("Kelas tidak ditemukan", 404);
       }
 
+      const [orderCount, enrollmentCount, certificateCount] = await Promise.all([
+        tx.order.count({ where: { courseId: id } }),
+        tx.enrollment.count({ where: { courseId: id } }),
+        tx.certificate.count({ where: { courseId: id } }),
+      ]);
+      if (orderCount + enrollmentCount + certificateCount > 0) {
+        throw new AdminActionError(
+          "Kelas tidak dapat dihapus karena sudah memiliki riwayat pesanan, enrollment, atau sertifikat.",
+          409,
+        );
+      }
+
       const filePaths: string[] = [];
       for (const chapter of course.chapters) {
         for (const material of chapter.materials) {

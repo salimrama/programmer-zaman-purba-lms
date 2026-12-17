@@ -4,6 +4,7 @@
 - Pertahankan file `prisma7.config.ts` yang sudah ada di root proyek; jangan mengubahnya kembali ke format Prisma 5/6.
 - Gunakan driver PostgreSQL resmi (`pg` + `@prisma/adapter-pg`) pada `src/lib/db.ts` sesuai konfigurasi Prisma 7.
 - Seluruh operasi pembuatan nomor urut (`INV-...`, `KLS-...`, `PKT-...`, `PZP-...`) dan perubahan status transaksi wajib dijalankan di dalam `prisma.$transaction(...)`.
+- Indeks performa tambahan untuk halaman berbeban tinggi: `Course @@index([status, createdAt])` (katalog terbit terbaru) dan `Order @@index([status, verifiedAt])` (laporan pendapatan dan filter transaksi terverifikasi).
 
 ---
 

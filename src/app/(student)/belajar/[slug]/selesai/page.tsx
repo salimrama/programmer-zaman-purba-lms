@@ -195,10 +195,9 @@ export default async function BelajarSelesaiPage({
         issuedAt: issued.certificate.issuedAt,
       };
     } catch (error) {
+      console.error("Gagal menerbitkan sertifikat:", error);
       certificateError =
-        error instanceof Error
-          ? error.message
-          : "Sertifikat belum dapat dibuat. Coba muat ulang halaman ini.";
+        "Sertifikat belum dapat dibuat saat ini. Coba muat ulang halaman ini atau hubungi admin.";
     }
   }
 

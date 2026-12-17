@@ -289,7 +289,10 @@ export function PaymentClient({ mode, payment }: PaymentClientProps) {
             variant="danger"
             size="sm"
             className="rounded-full px-5"
-            onClick={() => setCancelOpen(true)}
+            onClick={() => {
+              setCancelError(null);
+              setCancelOpen(true);
+            }}
           >
             Batalkan pesanan
           </Button>
@@ -339,6 +342,7 @@ export function PaymentClient({ mode, payment }: PaymentClientProps) {
               accept=".jpg,.jpeg,.png,image/jpeg,image/png"
               onChange={handleFileChange}
               aria-label="Pilih file bukti transfer"
+              tabIndex={-1}
               className="sr-only"
             />
 
@@ -403,11 +407,7 @@ export function PaymentClient({ mode, payment }: PaymentClientProps) {
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={openFilePicker}
-                  className="flex min-h-72 w-full flex-col items-center justify-center gap-3 rounded-xl border border-subtle bg-surface px-6 py-12 text-center transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-                >
+                <div className="flex min-h-72 w-full flex-col items-center justify-center gap-3 rounded-xl border border-subtle bg-surface px-6 py-12 text-center">
                   <span
                     aria-hidden="true"
                     className="flex h-11 w-11 items-center justify-center rounded-full border border-subtle bg-surface text-ink"
@@ -420,12 +420,13 @@ export function PaymentClient({ mode, payment }: PaymentClientProps) {
                   <span className="text-xs text-muted">
                     Pratinjau bukti transfer akan muncul di sini.
                   </span>
-                </button>
+                </div>
 
                 <button
                   type="button"
                   onClick={openFilePicker}
-                  className="mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-subtle bg-surface px-3.5 py-2.5 text-left text-sm text-muted transition-colors hover:border-ink"
+                  aria-controls="proof-file"
+                  className="mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-subtle bg-surface px-3.5 py-2.5 text-left text-sm text-muted transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   <span>Pilih file bukti transaksi</span>
                   <span className="shrink-0 text-xs font-semibold text-ink">
@@ -479,14 +480,6 @@ export function PaymentClient({ mode, payment }: PaymentClientProps) {
           />
 
           <PaymentNota payment={payment}>
-            {submitError && (
-              <p
-                role="alert"
-                className="mt-4 rounded-xl border border-[#f3c6c1] bg-[#fbe9e7] px-3.5 py-2.5 text-xs text-[#a6261e]"
-              >
-                {submitError}
-              </p>
-            )}
             <p className="mt-3 text-xs text-muted">
               Selesaikan pembayaran sebelum{" "}
               {formatDateTimeId(payment.expiresAt)}.
@@ -526,7 +519,10 @@ export function PaymentClient({ mode, payment }: PaymentClientProps) {
               type="button"
               variant="secondary"
               disabled={cancelling}
-              onClick={() => setCancelOpen(false)}
+              onClick={() => {
+                setCancelError(null);
+                setCancelOpen(false);
+              }}
             >
               Kembali
             </Button>

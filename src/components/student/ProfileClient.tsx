@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
 } from "react";
 import Image from "next/image";
+import QRCode from "qrcode";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -234,6 +236,7 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
     totpURI: string;
     backupCodes: string[];
   } | null>(null);
+  const [totpQrDataUrl, setTotpQrDataUrl] = useState<string | null>(null);
   const [twoFactorError, setTwoFactorError] = useState<string | null>(null);
   const [twoFactorBusy, setTwoFactorBusy] = useState(false);
 
@@ -259,11 +262,37 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
     setPasswordOpen(true);
   }
 
+  useEffect(() => {
+    if (twoFactorStep !== "verify" || !totpData?.totpURI) {
+      return;
+    }
+    let active = true;
+    QRCode.toDataURL(totpData.totpURI, {
+      width: 220,
+      margin: 1,
+      color: { dark: "#182218", light: "#FAF9F5" },
+    })
+      .then((dataUrl) => {
+        if (active) {
+          setTotpQrDataUrl(dataUrl);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setTotpQrDataUrl(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [totpData, twoFactorStep]);
+
   function resetTwoFactorState() {
     setTwoFactorStep("password");
     setTwoFactorPassword("");
     setTwoFactorCode("");
     setTotpData(null);
+    setTotpQrDataUrl(null);
     setTwoFactorError(null);
     setTwoFactorBusy(false);
   }
@@ -1174,6 +1203,25 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
             noValidate
           >
             <div className="space-y-4">
+              {totpQrDataUrl ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-subtle bg-cream p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    Pindai QR code autentikator
+                  </p>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={totpQrDataUrl}
+                    alt="QR code verifikasi dua langkah"
+                    width={220}
+                    height={220}
+                    className="h-[220px] w-[220px] rounded-lg border border-ink bg-surface"
+                  />
+                  <p className="text-center text-xs text-muted">
+                    Pindai dengan Google Authenticator, Authy, atau aplikasi
+                    TOTP lain.
+                  </p>
+                </div>
+              ) : null}
               <div className="rounded-xl border border-subtle bg-cream p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                   Kode manual autentikator
@@ -1207,9 +1255,13 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
                     {totpData.totpURI}
                   </p>
                 )}
+                <p className="mt-3 text-xs text-muted">
+                  Di perangkat mobile kamu juga dapat membuka tautan berikut
+                  untuk menambahkan akun ke aplikasi autentikator.
+                </p>
                 <a
                   href={totpData.totpURI}
-                  className="mt-3 inline-flex min-h-11 items-center text-xs font-medium text-ink underline decoration-lime decoration-2 underline-offset-2"
+                  className="mt-1 inline-flex min-h-11 items-center text-xs font-medium text-ink underline decoration-lime decoration-2 underline-offset-2"
                 >
                   Buka di aplikasi autentikator
                 </a>

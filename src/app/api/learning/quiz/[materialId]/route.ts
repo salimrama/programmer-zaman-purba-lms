@@ -250,7 +250,7 @@ export async function POST(
       passed: false,
       correctCount,
       totalQuestions,
-      review,
+      review: [],
       progressPercent:
         totalMaterials > 0
           ? Math.min(

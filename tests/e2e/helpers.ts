@@ -1,0 +1,144 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import type { APIResponse } from "@playwright/test";
+
+export const ROOT = process.cwd();
+export const MAILPIT_URL =
+  process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";
+
+export function sqlLiteral(value: string) {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+export function psql(sql: string) {
+  return execFileSync(
+    "docker",
+    [
+      "compose",
+      "exec",
+      "-T",
+      "db",
+      "psql",
+      "-U",
+      process.env.POSTGRES_USER ?? "postgres",
+      "-d",
+      process.env.POSTGRES_DB ?? "programmer_zaman_purba",
+      "-At",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-c",
+      sql,
+    ],
+    { cwd: ROOT, encoding: "utf8" },
+  ).trim();
+}
+
+export function queryJson<T>(selectQuery: string): T[] {
+  const raw = psql(
+    `SELECT COALESCE(json_agg(t), '[]'::json)::text FROM (${selectQuery}) t`,
+  );
+  return JSON.parse(raw) as T[];
+}
+
+export async function readJsonResponse<T>(
+  response: APIResponse,
+  label: string,
+): Promise<T> {
+  const text = await response.text();
+  if (!response.ok()) {
+    throw new Error(`${label} gagal (${response.status()}): ${text}`);
+  }
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+export interface MailpitMessage {
+  ID: string;
+  Subject: string;
+  To?: Array<{ Address?: string; Name?: string }>;
+}
+
+export async function clearMailpit() {
+  await fetch(`${MAILPIT_URL}/api/v1/messages`, { method: "DELETE" });
+}
+
+export async function getMailpitMessages(): Promise<MailpitMessage[]> {
+  const response = await fetch(`${MAILPIT_URL}/api/v1/messages?limit=200`);
+  const payload = (await response.json()) as {
+    messages?: MailpitMessage[];
+  };
+  return payload.messages ?? [];
+}
+
+export async function waitForMailpitMessage(
+  recipient: string,
+  subjectPart: string,
+) {
+  const deadline = Date.now() + 12_000;
+  while (Date.now() < deadline) {
+    const messages = await getMailpitMessages();
+    const found = messages.find(
+      (message) =>
+        message.Subject.includes(subjectPart) &&
+        (message.To ?? []).some(
+          (target) =>
+            (target.Address ?? "").toLowerCase() === recipient.toLowerCase(),
+        ),
+    );
+    if (found) {
+      return found;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(
+    `Email dengan subjek mengandung "${subjectPart}" untuk ${recipient} tidak ditemukan di Mailpit`,
+  );
+}
+
+export function hostStoragePath(relativePath: string) {
+  const storageRoot = path.resolve(ROOT, "storage");
+  const absolutePath = path.resolve(storageRoot, relativePath.replace(/^\/+/, ""));
+  if (!absolutePath.startsWith(`${storageRoot}${path.sep}`)) {
+    throw new Error(`Path storage tidak aman: ${relativePath}`);
+  }
+  return absolutePath;
+}
+
+export function removeHostStorageFiles(paths: Array<string | null | undefined>) {
+  for (const relativePath of paths) {
+    if (!relativePath || relativePath.includes("templates/certificate-base.pdf")) {
+      continue;
+    }
+    try {
+      const absolutePath = hostStoragePath(relativePath);
+      fs.rmSync(absolutePath, { force: true });
+    } catch {
+      // File sementara mungkin sudah dihapus oleh cleanup server.
+    }
+  }
+}
+
+export function runInAppContainer(script: string) {
+  return execFileSync(
+    "docker",
+    ["compose", "exec", "-T", "app", "npx", "tsx", "-e", script],
+    { cwd: ROOT, encoding: "utf8" },
+  ).trim();
+}
+
+export async function pollDbValue(
+  sql: string,
+  predicate: (value: string) => boolean,
+  timeoutMs = 12_000,
+) {
+  const deadline = Date.now() + timeoutMs;
+  let last = "";
+  while (Date.now() < deadline) {
+    last = psql(sql);
+    if (predicate(last)) {
+      return last;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(`Nilai DB tidak memenuhi kondisi. Terakhir: ${last}`);
+}

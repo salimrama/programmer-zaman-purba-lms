@@ -35,13 +35,35 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
   const [city, setCity] = useState(admin.city ?? "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileFieldErrors, setProfileFieldErrors] = useState<
+    Partial<Record<"name" | "phone" | "city" | "currentPassword", string>>
+  >({});
   const [profileSaving, setProfileSaving] = useState(false);
 
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordFieldErrors, setPasswordFieldErrors] = useState<
+    Partial<Record<"oldPassword" | "newPassword" | "confirmPassword", string>>
+  >({});
   const [passwordSaving, setPasswordSaving] = useState(false);
+
+  function clearProfileFieldError(
+    field: keyof typeof profileFieldErrors,
+  ) {
+    setProfileFieldErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
+
+  function clearPasswordFieldError(
+    field: keyof typeof passwordFieldErrors,
+  ) {
+    setPasswordFieldErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
 
   function openProfileModal() {
     setName(admin.name);
@@ -49,6 +71,7 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
     setCity(admin.city ?? "");
     setCurrentPassword("");
     setProfileError(null);
+    setProfileFieldErrors({});
     setProfileOpen(true);
   }
 
@@ -57,6 +80,7 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
     setNewPassword("");
     setConfirmPassword("");
     setPasswordError(null);
+    setPasswordFieldErrors({});
     setPasswordOpen(true);
   }
 
@@ -66,19 +90,40 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
       return;
     }
     setProfileError(null);
+
+    const trimmedName = name.trim();
+    const trimmedPhone = phone.trim();
+    const trimmedCity = city.trim();
+    const errors: typeof profileFieldErrors = {};
+    if (trimmedName.length < 2) {
+      errors.name = "Nama minimal 2 karakter";
+    } else if (trimmedName.length > 120) {
+      errors.name = "Nama terlalu panjang";
+    }
+    if (trimmedPhone.length > 30) {
+      errors.phone = "Nomor telepon terlalu panjang";
+    }
+    if (trimmedCity.length > 80) {
+      errors.city = "Kota terlalu panjang";
+    }
     if (!currentPassword) {
-      setProfileError("Masukkan kata sandi saat ini untuk menyimpan perubahan");
+      errors.currentPassword =
+        "Masukkan kata sandi saat ini untuk menyimpan perubahan";
+    }
+    if (Object.values(errors).some(Boolean)) {
+      setProfileFieldErrors(errors);
       return;
     }
+    setProfileFieldErrors({});
     setProfileSaving(true);
     try {
       const response = await fetch("/api/admin/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: name.trim(),
-          phone: phone.trim(),
-          city: city.trim(),
+          name: trimmedName,
+          phone: trimmedPhone,
+          city: trimmedCity,
           currentPassword,
         }),
       });
@@ -86,7 +131,12 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
         | { error?: string; message?: string }
         | null;
       if (!response.ok) {
-        throw new Error(data?.error ?? "Gagal memperbarui profil");
+        const message = data?.error ?? "Gagal memperbarui profil";
+        if (/sandi|password/i.test(message)) {
+          setProfileFieldErrors({ currentPassword: message });
+          return;
+        }
+        throw new Error(message);
       }
       toast.success("Profil diperbarui", { description: data?.message });
       setProfileOpen(false);
@@ -107,10 +157,27 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
       return;
     }
     setPasswordError(null);
-    if (newPassword !== confirmPassword) {
-      setPasswordError("Konfirmasi kata sandi baru tidak sama");
+
+    const errors: typeof passwordFieldErrors = {};
+    if (!oldPassword) {
+      errors.oldPassword = "Kata sandi saat ini wajib diisi";
+    }
+    if (!newPassword) {
+      errors.newPassword = "Kata sandi baru wajib diisi";
+    } else if (!/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(newPassword)) {
+      errors.newPassword =
+        "Kata sandi minimal 8 karakter dengan huruf dan angka";
+    }
+    if (!confirmPassword) {
+      errors.confirmPassword = "Konfirmasi kata sandi wajib diisi";
+    } else if (newPassword !== confirmPassword) {
+      errors.confirmPassword = "Konfirmasi kata sandi baru tidak sama";
+    }
+    if (Object.values(errors).some(Boolean)) {
+      setPasswordFieldErrors(errors);
       return;
     }
+    setPasswordFieldErrors({});
     setPasswordSaving(true);
     try {
       const response = await fetch("/api/admin/profile/password", {
@@ -126,7 +193,12 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
         | { error?: string; message?: string }
         | null;
       if (!response.ok) {
-        throw new Error(data?.error ?? "Gagal mengganti kata sandi");
+        const message = data?.error ?? "Gagal mengganti kata sandi";
+        if (/saat ini|current/i.test(message)) {
+          setPasswordFieldErrors({ oldPassword: message });
+          return;
+        }
+        throw new Error(message);
       }
       toast.success("Kata sandi diperbarui", { description: data?.message });
       setPasswordOpen(false);
@@ -270,7 +342,10 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
         title="Ubah profil"
         className="max-w-lg"
       >
-        <form onSubmit={(event) => void handleProfileSubmit(event)}>
+        <form
+          onSubmit={(event) => void handleProfileSubmit(event)}
+          noValidate
+        >
           <div className="space-y-4">
             <Input
               label="ID admin"
@@ -281,7 +356,11 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
             <Input
               label="Nama lengkap"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                clearProfileFieldError("name");
+              }}
+              error={profileFieldErrors.name}
               required
             />
             <Input
@@ -294,26 +373,42 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
             <Input
               label="Nomor telepon"
               value={phone}
-              onChange={(event) => setPhone(event.target.value)}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                clearProfileFieldError("phone");
+              }}
               placeholder="+62 812 3456 7890"
+              error={profileFieldErrors.phone}
             />
             <Input
               label="Kota"
               value={city}
-              onChange={(event) => setCity(event.target.value)}
+              onChange={(event) => {
+                setCity(event.target.value);
+                clearProfileFieldError("city");
+              }}
               placeholder="Contoh: Bandung"
+              error={profileFieldErrors.city}
             />
             <Input
               label="Password"
               type="password"
               value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
+              onChange={(event) => {
+                setCurrentPassword(event.target.value);
+                clearProfileFieldError("currentPassword");
+              }}
               hint="Masukkan password akun untuk menyimpan perubahan."
-              error={profileError ?? undefined}
+              error={profileFieldErrors.currentPassword}
               required
               autoComplete="current-password"
             />
           </div>
+          {profileError && (
+            <p role="alert" className="mt-4 text-sm text-[#a6261e]">
+              {profileError}
+            </p>
+          )}
           <div className="mt-6 flex flex-wrap justify-end gap-3">
             <Button
               type="button"
@@ -339,13 +434,20 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
         }}
         title="Ganti password"
       >
-        <form onSubmit={(event) => void handlePasswordSubmit(event)}>
+        <form
+          onSubmit={(event) => void handlePasswordSubmit(event)}
+          noValidate
+        >
           <div className="space-y-4">
             <Input
               label="Password saat ini"
               type="password"
               value={oldPassword}
-              onChange={(event) => setOldPassword(event.target.value)}
+              onChange={(event) => {
+                setOldPassword(event.target.value);
+                clearPasswordFieldError("oldPassword");
+              }}
+              error={passwordFieldErrors.oldPassword}
               required
               autoComplete="current-password"
             />
@@ -353,7 +455,12 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
               label="Password baru"
               type="password"
               value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
+              onChange={(event) => {
+                setNewPassword(event.target.value);
+                clearPasswordFieldError("newPassword");
+                clearPasswordFieldError("confirmPassword");
+              }}
+              error={passwordFieldErrors.newPassword}
               required
               minLength={8}
               autoComplete="new-password"
@@ -362,14 +469,22 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
               label="Konfirmasi password baru"
               type="password"
               value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
+              onChange={(event) => {
+                setConfirmPassword(event.target.value);
+                clearPasswordFieldError("confirmPassword");
+              }}
               required
               minLength={8}
               autoComplete="new-password"
               hint="Minimal 8 karakter, kombinasi huruf dan angka."
-              error={passwordError ?? undefined}
+              error={passwordFieldErrors.confirmPassword}
             />
           </div>
+          {passwordError && (
+            <p role="alert" className="mt-4 text-sm text-[#a6261e]">
+              {passwordError}
+            </p>
+          )}
           <div className="mt-6 flex flex-wrap justify-end gap-3">
             <Button
               type="button"

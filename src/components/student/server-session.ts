@@ -23,21 +23,30 @@ export async function getSessionUser(): Promise<StudentSessionUser | null> {
       return null;
     }
 
-    const raw = session.user as typeof session.user & {
-      image?: string | null;
-      role?: string;
-      status?: string;
-      twoFactorEnabled?: boolean;
-    };
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        image: true,
+        role: true,
+        status: true,
+        twoFactorEnabled: true,
+      },
+    });
+    if (!user) {
+      return null;
+    }
 
     return {
-      id: raw.id,
-      name: raw.name,
-      email: raw.email,
-      image: raw.image ?? null,
-      role: raw.role ?? "STUDENT",
-      status: raw.status ?? "ACTIVE",
-      twoFactorEnabled: Boolean(raw.twoFactorEnabled),
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      image: user.image ?? null,
+      role: user.role,
+      status: user.status,
+      twoFactorEnabled: user.twoFactorEnabled,
     };
   } catch {
     return null;

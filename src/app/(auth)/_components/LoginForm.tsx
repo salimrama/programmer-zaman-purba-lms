@@ -139,6 +139,8 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
           response.status === 400 ||
           errorCode === "INVALID_EMAIL_OR_PASSWORD"
         ) {
+          setEmailError("Email atau kata sandi salah");
+          setPasswordError("Email atau kata sandi salah");
           setFormError({
             title: "Email atau kata sandi salah",
             description: "Periksa kembali keduanya, lalu coba lagi.",
@@ -369,9 +371,9 @@ export function LoginForm({ nextPath, initialEmail = "" }: LoginFormProps) {
             </label>
             <Link
               href="/kontak?kategori=Login"
-              className="text-xs text-muted underline underline-offset-2 transition-colors hover:text-ink"
+              className="inline-flex min-h-11 items-center text-xs text-muted underline underline-offset-2 transition-colors hover:text-ink"
             >
-              Lupa password?
+              Butuh bantuan?
             </Link>
           </div>
           <Input

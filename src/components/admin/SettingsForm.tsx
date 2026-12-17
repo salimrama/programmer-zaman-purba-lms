@@ -27,7 +27,18 @@ export function SettingsForm({ initial }: SettingsFormProps) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [passwordErrors, setPasswordErrors] = useState<
+    Partial<Record<"currentPassword" | "newPassword" | "confirmPassword", string>>
+  >({});
   const [saving, setSaving] = useState(false);
+
+  function clearPasswordError(
+    field: keyof typeof passwordErrors,
+  ) {
+    setPasswordErrors((current) =>
+      current[field] ? { ...current, [field]: undefined } : current,
+    );
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,17 +52,27 @@ export function SettingsForm({ initial }: SettingsFormProps) {
     );
 
     if (wantsPasswordChange) {
-      if (!currentPassword || !newPassword || !confirmPassword) {
-        setErrorMessage(
-          "Lengkapi password saat ini, password baru, dan konfirmasi password baru",
-        );
-        return;
+      const errors: typeof passwordErrors = {};
+      if (!currentPassword) {
+        errors.currentPassword = "Password saat ini wajib diisi";
       }
-      if (newPassword !== confirmPassword) {
-        setErrorMessage("Konfirmasi password baru tidak sama");
+      if (!newPassword) {
+        errors.newPassword = "Password baru wajib diisi";
+      } else if (!/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(newPassword)) {
+        errors.newPassword =
+          "Password minimal 8 karakter dengan kombinasi huruf dan angka";
+      }
+      if (!confirmPassword) {
+        errors.confirmPassword = "Konfirmasi password baru wajib diisi";
+      } else if (newPassword !== confirmPassword) {
+        errors.confirmPassword = "Konfirmasi password baru tidak sama";
+      }
+      if (Object.values(errors).some(Boolean)) {
+        setPasswordErrors(errors);
         return;
       }
     }
+    setPasswordErrors({});
 
     setSaving(true);
     try {
@@ -130,6 +151,7 @@ export function SettingsForm({ initial }: SettingsFormProps) {
         id="admin-settings-form"
         onSubmit={(event) => void handleSubmit(event)}
         className="space-y-5"
+        noValidate
       >
         <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
           <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
@@ -143,7 +165,11 @@ export function SettingsForm({ initial }: SettingsFormProps) {
               label="Password saat ini"
               type="password"
               value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
+              onChange={(event) => {
+                setCurrentPassword(event.target.value);
+                clearPasswordError("currentPassword");
+              }}
+              error={passwordErrors.currentPassword}
               autoComplete="current-password"
             />
             <div className="grid gap-4 sm:grid-cols-2">
@@ -151,14 +177,23 @@ export function SettingsForm({ initial }: SettingsFormProps) {
                 label="Password baru"
                 type="password"
                 value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
+                onChange={(event) => {
+                  setNewPassword(event.target.value);
+                  clearPasswordError("newPassword");
+                  clearPasswordError("confirmPassword");
+                }}
+                error={passwordErrors.newPassword}
                 autoComplete="new-password"
               />
               <Input
                 label="Konfirmasi password baru"
                 type="password"
                 value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
+                onChange={(event) => {
+                  setConfirmPassword(event.target.value);
+                  clearPasswordError("confirmPassword");
+                }}
+                error={passwordErrors.confirmPassword}
                 autoComplete="new-password"
                 hint="Minimal 8 karakter, kombinasi huruf dan angka."
               />

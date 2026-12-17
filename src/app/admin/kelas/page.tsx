@@ -53,6 +53,8 @@ export default async function AdminCoursesPage({
     where.status = status;
   }
 
+  const hasActiveFilter = Boolean(q) || category !== "all" || status !== "all";
+
   const [courses, totalCourses, activeCourses, totalStudents] =
     await Promise.all([
       prisma.course.findMany({
@@ -173,18 +175,35 @@ export default async function AdminCoursesPage({
 
       <div className="mt-5">
         {courses.length === 0 ? (
-          <AdminEmpty
-            title="Belum ada kelas"
-            description="Mulai susun katalog dengan menambahkan kelas pertama beserta bab dan materinya."
-            action={
-              <Link
-                href="/admin/kelas/tambah"
-                className={cn(buttonVariants({ variant: "coral", size: "md" }))}
-              >
-                Tambah kelas
-              </Link>
-            }
-          />
+          hasActiveFilter ? (
+            <AdminEmpty
+              title="Tidak ada kelas yang cocok"
+              description="Ubah kata kunci atau reset filter untuk melihat semua kelas."
+              action={
+                <Link
+                  href="/admin/kelas"
+                  className={cn(
+                    buttonVariants({ variant: "secondary", size: "sm" }),
+                  )}
+                >
+                  Reset filter
+                </Link>
+              }
+            />
+          ) : (
+            <AdminEmpty
+              title="Belum ada kelas"
+              description="Mulai susun katalog dengan menambahkan kelas pertama beserta bab dan materinya."
+              action={
+                <Link
+                  href="/admin/kelas/tambah"
+                  className={cn(buttonVariants({ variant: "coral", size: "md" }))}
+                >
+                  Tambah kelas
+                </Link>
+              }
+            />
+          )
         ) : (
           <AdminTable
             headers={[

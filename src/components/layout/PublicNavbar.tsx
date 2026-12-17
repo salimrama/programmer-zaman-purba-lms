@@ -41,6 +41,7 @@ function NavLinkList({ pathname }: { pathname: string | null }) {
           <Link
             key={item.href}
             href={item.href}
+            aria-current={active ? "page" : undefined}
             className={cn(NAV_LINK_CLASS, active && "border-b-2 border-lime")}
           >
             {item.label}
@@ -91,9 +92,11 @@ export function PublicNavbar({ user = null }: PublicNavbarProps) {
       >
         <Link
           href="/"
-          className="font-serif text-sm font-semibold tracking-tight text-ink sm:text-base"
+          aria-label="Programmer Zaman Purba, beranda"
+          className="inline-flex min-h-11 items-center font-serif text-sm font-semibold tracking-tight text-ink sm:text-base"
         >
-          Programmer Zaman Purba
+          <span className="sm:hidden">PZP</span>
+          <span className="hidden sm:inline">Programmer Zaman Purba</span>
         </Link>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">

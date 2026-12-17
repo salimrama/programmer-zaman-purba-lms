@@ -23,6 +23,18 @@ interface TiptapNode {
   content?: TiptapNode[];
 }
 
+function isSafeHref(href: string) {
+  if (!href || href.startsWith("//") || href.includes("\\")) {
+    return false;
+  }
+  return (
+    href.startsWith("http://") ||
+    href.startsWith("https://") ||
+    href.startsWith("mailto:") ||
+    (href.startsWith("/") && !href.startsWith("//"))
+  );
+}
+
 function renderTextNode(node: TiptapNode, key: string): ReactNode {
   let content: ReactNode = node.text ?? "";
   const marks = Array.isArray(node.marks) ? node.marks : [];
@@ -49,18 +61,19 @@ function renderTextNode(node: TiptapNode, key: string): ReactNode {
       case "link": {
         const href =
           typeof mark.attrs?.href === "string" ? mark.attrs.href : undefined;
-        content = href ? (
-          <a
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-2"
-          >
-            {content}
-          </a>
-        ) : (
-          content
-        );
+        content =
+          href && isSafeHref(href) ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-2"
+            >
+              {content}
+            </a>
+          ) : (
+            content
+          );
         break;
       }
       default:

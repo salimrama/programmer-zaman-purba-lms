@@ -57,6 +57,8 @@ async function HomeContent() {
   const [allCourses, featuredPackage, materialCount] = await Promise.all([
     prisma.course.findMany({
       where: { status: "PUBLISHED" },
+      orderBy: { createdAt: "desc" },
+      take: 60,
       select: {
         id: true,
         slug: true,

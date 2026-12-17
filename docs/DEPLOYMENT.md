@@ -1,0 +1,220 @@
+# Panduan Deployment Produksi
+
+Panduan ini untuk menjalankan Programmer Zaman Purba LMS di VPS Linux dengan Docker Compose produksi, reverse proxy HTTPS, backup harian, dan rotasi secret.
+
+## 1. Prasyarat VPS
+
+- Ubuntu 22.04/24.04 LTS atau Debian 12, minimal 2 vCPU, 4 GB RAM, dan 40 GB disk.
+- Docker Engine dan Docker Compose plugin terpasang.
+- Domain mengarah ke IP publik VPS (record A/AAAA).
+- Port publik yang dibuka: `80` dan `443` saja. Port `5432` PostgreSQL tidak boleh diekspos ke publik.
+
+## 2. Menyiapkan Aplikasi
+
+```bash
+git clone https://github.com/salimrama/programmer-zaman-purba-lms.git /opt/programmer-zaman-purba
+cd /opt/programmer-zaman-purba
+
+cp .env.example .env
+nano .env
+chmod 600 .env
+```
+
+Konfigurasi produksi minimal di `.env`:
+
+```env
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=<password-db-kuat-dan-acak>
+POSTGRES_DB=programmer_zaman_purba
+DATABASE_URL="postgresql://postgres:<password-db-kuat-dan-acak>@db:5432/programmer_zaman_purba?schema=public"
+BETTER_AUTH_SECRET="<secret-acak-minimal-32-karakter>"
+BETTER_AUTH_URL="https://domain-anda.id"
+STORAGE_ROOT="/app/storage"
+ADMIN_DEFAULT_NAME="Admin Utama"
+ADMIN_DEFAULT_EMAIL="admin@domain-anda.id"
+ADMIN_DEFAULT_PASSWORD="<password-admin-awal-yang-kuat>"
+SMTP_HOST="smtp.provider-anda.id"
+SMTP_PORT="587"
+SMTP_USER="smtp-user"
+SMTP_PASS="smtp-password"
+SMTP_FROM="no-reply@domain-anda.id"
+```
+
+Generate secret acak:
+
+```bash
+openssl rand -base64 48
+```
+
+Pastikan folder `storage/` berisi subfolder `articles`, `avatars`, `certificates`, `proofs`, `slides`, `templates`, `videos`, dan template `storage/templates/certificate-base.pdf`.
+
+## 3. Build dan Jalankan Produksi
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps
+```
+
+Inisialisasi database dan akun awal:
+
+```bash
+docker compose -f docker-compose.prod.yml exec app npx prisma db push
+docker compose -f docker-compose.prod.yml exec app npx tsx prisma/seed.ts
+```
+
+Catatan keamanan seed: di produksi, siswa demo `siswa.demo@example.com` tidak dibuat kecuali `SEED_DEMO=true` secara eksplisit. Seeding produksi juga menolak `ADMIN_DEFAULT_PASSWORD` yang masih memakai nilai default atau kurang dari 12 karakter. Jangan pernah mengaktifkan `SEED_DEMO=true` di server produksi.
+
+Cek kesehatan aplikasi:
+
+```bash
+curl -I http://127.0.0.1:3000/
+docker compose -f docker-compose.prod.yml logs app --tail=100
+```
+
+Service `app` hanya bind ke `127.0.0.1:3000`; trafik publik masuk melalui reverse proxy HTTPS.
+
+## 4. Reverse Proxy HTTPS
+
+### Opsi Caddy (disarankan, TLS otomatis)
+
+`/etc/caddy/Caddyfile`:
+
+```caddy
+domain-anda.id {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:3000
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+}
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+### Opsi Nginx + Certbot
+
+`/etc/nginx/sites-available/programmer-zaman-purba`:
+
+```nginx
+server {
+    listen 80;
+    server_name domain-anda.id;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name domain-anda.id;
+
+    ssl_certificate /etc/letsencrypt/live/domain-anda.id/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/domain-anda.id/privkey.pem;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+
+    client_max_body_size 32k;
+
+    location /api/orders/ {
+        client_max_body_size 3m;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api/admin/ {
+        client_max_body_size 500m;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/programmer-zaman-purba /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo certbot --nginx -d domain-anda.id
+sudo systemctl reload nginx
+```
+
+Pastikan `BETTER_AUTH_URL` memakai `https://domain-anda.id` tanpa trailing slash.
+
+## 5. Backup Harian dan Restore
+
+Script backup membuat dump `pg_dump` dan arsip `storage/` ber-timestamp di folder `backups/`:
+
+```bash
+./scripts/backup.sh backup
+```
+
+Jadwalkan cron harian pukul 02.30 WIB:
+
+```bash
+sudo crontab -e
+```
+
+```cron
+30 2 * * * cd /opt/programmer-zaman-purba && BACKUP_DIR=/var/backups/programmer-zaman-purba ./scripts/backup.sh backup >> /var/log/pzp-backup.log 2>&1
+```
+
+Script memakai `umask 077`, memilih `docker-compose.prod.yml` secara default bila tersedia (override dengan `COMPOSE_FILE` atau `USE_DEV_COMPOSE=true`), membuat arsip ber-timestamp, dan menulis checksum SHA-256 ke file `.sha256` bila `sha256sum` tersedia. Pastikan file backup disalin ke penyimpanan off-site terenkripsi dan retensi lama dibersihkan berkala.
+
+Simpan salinan off-site (S3/Backblaze/VPS lain) secara terenkripsi, dan uji restore berkala di lingkungan staging.
+
+Restore membutuhkan konfirmasi eksplisit:
+
+```bash
+BACKUP_DIR=/var/backups/programmer-zaman-purba ./scripts/backup.sh restore 20261217-023000 --yes
+```
+
+Lakukan restore dalam maintenance window: hentikan trafik publik/tulis aplikasi terlebih dahulu, jalankan restore, lalu nyalakan kembali `app` dan cek log.
+
+## 6. Rotasi Secret
+
+Lakukan rotasi minimal setiap 90 hari atau segera setelah ada indikasi kebocoran:
+
+1. **BETTER_AUTH_SECRET**: generate nilai baru dengan `openssl rand -base64 48`, perbarui `.env`, lalu `docker compose -f docker-compose.prod.yml up -d --force-recreate app`. Semua sesi lama otomatis tidak valid; minta pengguna login ulang.
+2. **Password database**: buat user/password baru di PostgreSQL, update `POSTGRES_PASSWORD` dan `DATABASE_URL`, lalu recreate `db` dan `app` dengan prosedur maintenance window. Jangan pernah menghapus volume data tanpa backup terverifikasi.
+3. **Password admin**: login sebagai `SUPER_ADMIN`, ganti password melalui `/admin/pengaturan`, lalu perbarui `ADMIN_DEFAULT_PASSWORD` di `.env` atau hapus variabel default bila seeding sudah selesai. Aktifkan 2FA TOTP untuk semua admin.
+4. **SMTP**: rotasi kredensial di penyedia email, perbarui `SMTP_USER`/`SMTP_PASS` di `.env`, lalu recreate service `app`.
+5. **File `.env`**: jaga permission `600`, jangan pernah commit ke Git, dan batasi akses SSH ke VPS.
+
+## 7. Checklist Go-Live
+
+- [ ] Domain dan DNS sudah mengarah ke VPS.
+- [ ] Sertifikat HTTPS aktif dan redirect HTTP ke HTTPS berjalan.
+- [ ] `.env` produksi berisi secret acak minimal 32 karakter dan tidak ikut Git.
+- [ ] `POSTGRES_PASSWORD` bukan nilai default `postgres`.
+- [ ] Port `5432` dan `1025`/`8025` tidak terbuka ke publik.
+- [ ] `docker compose -f docker-compose.prod.yml ps` menunjukkan `app` dan `db` sehat.
+- [ ] `prisma db push` dan `prisma seed` sudah dijalankan; password admin awal sudah diganti.
+- [ ] `storage/templates/certificate-base.pdf` tersedia dan permission folder storage dapat ditulis container.
+- [ ] SMTP produksi teruji (email order_created, access_granted, certificate_issued masuk).
+- [ ] Backup manual pertama berhasil dan file arsip tersimpan di lokasi aman.
+- [ ] Cron backup harian dan monitoring log sudah aktif.
+- [ ] Smoke test halaman publik, login admin, proteksi rute siswa/admin, upload bukti, dan unduh sertifikat lulus.
+- [ ] Log aplikasi bersih dari error berulang dan secret tidak tercetak di log.
+- [ ] 2FA aktif untuk akun admin utama dan daftar admin sudah diperiksa.
+- [ ] Prosedur restore sudah pernah diuji di staging.

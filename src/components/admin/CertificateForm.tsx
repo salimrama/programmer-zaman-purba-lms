@@ -192,7 +192,7 @@ export function CertificateForm({
   return (
     <form
       onSubmit={(event) => void handleSubmit(event)}
-      className="grid gap-5 lg:grid-cols-[1fr_360px] lg:items-start"
+      className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start"
     >
       <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
         <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
@@ -236,7 +236,7 @@ export function CertificateForm({
               <legend className="px-1 text-sm font-medium text-ink">
                 {POINT_LABELS[key]}
               </legend>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 <Input
                   label={`${POINT_LABELS[key]} X`}
                   type="number"

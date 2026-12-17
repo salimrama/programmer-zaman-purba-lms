@@ -4,6 +4,7 @@ import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { formatDateTimeId, formatDateInputValue } from "@/app/admin/_lib/format";
 import { prisma } from "@/lib/db";
 import { formatRupiah } from "@/lib/utils";
+import { sanitizeCsvRows } from "@/lib/security/csv";
 
 const VERIFIED_STATUSES = [
   "APPROVED",
@@ -73,16 +74,18 @@ export async function GET(request: Request) {
     },
   });
 
-  const rows = orders.map((order) => ({
-    Waktu: formatDateTimeId(order.verifiedAt ?? order.createdAt),
-    Invoice: order.invoiceNumber,
-    Siswa: order.user.name,
-    Email: order.user.email,
-    Produk: order.course?.title ?? order.package?.title ?? "-",
-    Rekening: `${order.bankAccount.bankName} ${order.bankAccount.accountNumber}`,
-    Jumlah: formatRupiah(order.totalAmount),
-    Status: STATUS_LABELS[order.status] ?? order.status,
-  }));
+  const rows = sanitizeCsvRows(
+    orders.map((order) => ({
+      Waktu: formatDateTimeId(order.verifiedAt ?? order.createdAt),
+      Invoice: order.invoiceNumber,
+      Siswa: order.user.name,
+      Email: order.user.email,
+      Produk: order.course?.title ?? order.package?.title ?? "-",
+      Rekening: `${order.bankAccount.bankName} ${order.bankAccount.accountNumber}`,
+      Jumlah: formatRupiah(order.totalAmount),
+      Status: STATUS_LABELS[order.status] ?? order.status,
+    })),
+  );
 
   const csv = `\uFEFF${Papa.unparse(rows, {
     columns: [

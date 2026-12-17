@@ -1,22 +1,38 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { admin, twoFactor } from "better-auth/plugins";
-import { adminAc, userAc } from "better-auth/plugins/admin/access";
+import { adminAc, defaultAc, userAc } from "better-auth/plugins/admin/access";
 import { prisma } from "@/lib/db";
 import { generateCode } from "@/lib/sequence";
 
 const adminRoles = ["ADMIN", "SUPER_ADMIN"];
 
+const adminRestrictedAc = defaultAc.newRole({
+  user: ["list", "get", "update"],
+  session: ["list", "revoke"],
+});
+
+const isBuildPhase =
+  process.env.NEXT_PHASE === "phase-production-build" ||
+  process.env.npm_lifecycle_event === "build";
+const authSecret =
+  process.env.BETTER_AUTH_SECRET ||
+  (isBuildPhase
+    ? "build-phase-only-placeholder-secret-32-chars"
+    : undefined);
+
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
-  secret: process.env.BETTER_AUTH_SECRET,
+  secret: authSecret,
   baseURL: process.env.BETTER_AUTH_URL,
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    maxPasswordLength: 128,
     requireEmailVerification: false,
   },
   user: {
@@ -101,6 +117,23 @@ export const auth = betterAuth({
         },
       },
     },
+    session: {
+      create: {
+        before: async (session) => {
+          const user = await prisma.user.findUnique({
+            where: { id: session.userId },
+            select: { status: true, banned: true },
+          });
+          if (!user || user.status !== "ACTIVE" || user.banned) {
+            throw APIError.from("FORBIDDEN", {
+              message:
+                "Akun kamu sedang tidak aktif. Hubungi admin untuk mengaktifkan kembali.",
+              code: "ACCOUNT_INACTIVE",
+            });
+          }
+        },
+      },
+    },
   },
   plugins: [
     admin({
@@ -108,7 +141,7 @@ export const auth = betterAuth({
       adminRoles,
       roles: {
         STUDENT: userAc,
-        ADMIN: adminAc,
+        ADMIN: adminRestrictedAc,
         SUPER_ADMIN: adminAc,
       },
     }),

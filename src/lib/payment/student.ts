@@ -40,10 +40,24 @@ function mapSessionUser(session: RawSession | null | undefined) {
   } satisfies StudentSessionUser;
 }
 
+async function resolveFreshStudent(
+  session: RawSession | null | undefined,
+): Promise<StudentSessionUser | null> {
+  const mapped = mapSessionUser(session);
+  if (!mapped) {
+    return null;
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: mapped.id },
+    select: { id: true, name: true, email: true, role: true, status: true },
+  });
+  return user;
+}
+
 export async function getCurrentStudent(): Promise<StudentSessionUser | null> {
   try {
     const session = await auth.api.getSession({ headers: await headers() });
-    return mapSessionUser(session as RawSession | null);
+    return resolveFreshStudent(session as RawSession | null);
   } catch {
     return null;
   }
@@ -56,7 +70,7 @@ export async function getRequestStudent(
     const session = await auth.api.getSession({
       headers: new Headers(request.headers),
     });
-    return mapSessionUser(session as RawSession | null);
+    return resolveFreshStudent(session as RawSession | null);
   } catch {
     return null;
   }

@@ -97,8 +97,8 @@ export default async function AdminStudentDetailPage({
         <KpiCard label="Total belanja" value={formatRupiah(stats.totalSpent)} />
       </div>
 
-      <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_300px]">
-        <section>
+      <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <section className="min-w-0">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
               Kelas yang diikuti
