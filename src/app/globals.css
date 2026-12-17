@@ -110,3 +110,38 @@
     @apply translate-x-[2px] translate-y-[2px] shadow-[2px_2px_0_#182218];
   }
 }
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@layer utilities {
+  .animate-page-enter {
+    animation: page-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .student-page-enter > div > main {
+    animation: page-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter {
+    animation: none;
+    opacity: 1;
+    translate: none;
+  }
+
+  .student-page-enter > div > main {
+    animation: none;
+    opacity: 1;
+    translate: none;
+  }
+}

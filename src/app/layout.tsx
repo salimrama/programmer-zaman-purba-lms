@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import NextTopLoader from "nextjs-toploader";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import "./globals.css";
 
@@ -34,6 +35,16 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${playfair.variable} ${jakarta.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-cream font-sans text-ink">
+        <NextTopLoader
+          color="#B8E356"
+          shadow="0 0 8px #B8E356, 0 0 4px #182218"
+          height={3}
+          showSpinner={false}
+          initialPosition={0.08}
+          crawlSpeed={200}
+          speed={250}
+          zIndex={1600}
+        />
         {children}
         <ToastProvider />
       </body>

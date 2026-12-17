@@ -117,7 +117,11 @@ Konfigurasikan dua keluarga font melalui `next/font/google`:
     1. Kartu `Progres kelas` dengan persentase besar di kanan atas dan progress bar hitam-olive.
     2. Kartu `BAB & Materi` dengan daftar bab yang bisa dibuka-tutup (*accordion*). Materi aktif disorot penuh dengan latar `#B8E356` dan sudut `rounded-xl`; materi selesai diberi ikon centang hijau; materi terkunci diberi ikon gembok.
 
-### 5.6 Panel Admin Shell (`/admin/*`)
+### 5.6 Transisi Halaman & Loading Bar Navigasi
+- **Page Enter:** Setiap perpindahan rute pada grup `(public)`, `(student)`, dan `admin` memakai animasi `.animate-page-enter` (`page-enter`: opacity `0 → 1` dan `translate: 0 16px → 0 0`, durasi `0.35s cubic-bezier(0.22, 1, 0.36, 1)`). Animasi hanya dipasang pada konten halaman utama lewat `template.tsx`, sehingga Navbar dan Sidebar Admin tetap diam. Pengguna dengan `prefers-reduced-motion: reduce` langsung melihat konten tanpa animasi.
+- **Loading Bar Navigasi:** `NextTopLoader` dipasang di root layout dengan garis tipis setinggi `3px`, warna hijau limau `#B8E356`, glow `0 0 8px #B8E356, 0 0 4px #182218`, `showSpinner={false}`, dan `zIndex={1600}` agar selalu terlihat di atas konten namun tetap selaras dengan palet krem dan olive.
+
+### 5.7 Panel Admin Shell (`/admin/*`)
 - **Sidebar Kiri Tetap (`w-60 bg-[#182218] text-[#FAF9F5] shrink-0 flex flex-col justify-between p-4`):**
   - Header logo: Kotak hijau limau `w-8 h-8 rounded-lg bg-[#B8E356]` + `Programmer Zaman Purba` & subjudul `Panel admin`.
   - Kelompok menu dengan label kategori `10px uppercase tracking-wider text-[#8C968A]`:
