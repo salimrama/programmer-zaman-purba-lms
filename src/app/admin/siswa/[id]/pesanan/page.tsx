@@ -31,7 +31,7 @@ export default async function AdminStudentOrdersPage({
   const { student, orders } = overview;
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Siswa / Detail siswa / Pesanan"
         title="Pesanan siswa"

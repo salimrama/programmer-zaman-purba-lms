@@ -111,37 +111,63 @@
   }
 }
 
-@keyframes page-enter {
+@keyframes page-section-enter {
   from {
     opacity: 0;
-    translate: 0 16px;
+    translate: 0 14px;
   }
   to {
     opacity: 1;
-    translate: 0 0;
+    translate: none;
   }
 }
 
 @layer utilities {
-  .animate-page-enter {
-    animation: page-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  .animate-page-enter > * {
+    animation: page-section-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
-  .student-page-enter > div > main {
-    animation: page-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  .animate-page-enter > *:nth-child(1) {
+    animation-delay: 0ms;
+  }
+
+  .animate-page-enter > *:nth-child(2) {
+    animation-delay: 50ms;
+  }
+
+  .animate-page-enter > *:nth-child(3) {
+    animation-delay: 100ms;
+  }
+
+  .animate-page-enter > *:nth-child(4) {
+    animation-delay: 150ms;
+  }
+
+  .animate-page-enter > *:nth-child(5) {
+    animation-delay: 200ms;
+  }
+
+  .animate-page-enter > *:nth-child(n + 6) {
+    animation-delay: 250ms;
+  }
+
+  .animate-reveal {
+    animation: page-section-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: var(--reveal-delay, 0ms);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-page-enter {
+  .animate-page-enter > *,
+  .animate-reveal {
     animation: none;
     opacity: 1;
     translate: none;
   }
 
-  .student-page-enter > div > main {
-    animation: none;
-    opacity: 1;
-    translate: none;
+  #nprogress,
+  #nprogress .bar {
+    transition: none !important;
+    animation: none !important;
   }
 }

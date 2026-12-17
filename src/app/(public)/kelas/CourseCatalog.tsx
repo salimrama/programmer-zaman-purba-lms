@@ -101,8 +101,8 @@ export function CourseCatalog({
   const isCatalogEmpty = totalPublished === 0;
 
   return (
-    <div>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <>
+      <div className="mt-10 flex flex-col gap-4 sm:mt-14 lg:flex-row lg:items-end lg:justify-between">
         <div className="w-full max-w-xs space-y-1.5">
           <label
             htmlFor="catalog-search"
@@ -237,6 +237,6 @@ export function CourseCatalog({
           </div>
         )}
       </div>
-    </div>
+    </>
   );
 }

@@ -46,7 +46,7 @@ export default async function AdminEditPackagePage({
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Paket / Edit paket"
         title="Edit paket"

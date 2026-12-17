@@ -130,7 +130,7 @@ export function SettingsForm({ initial }: SettingsFormProps) {
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Akun / Pengaturan"
         title="Pengaturan akun"

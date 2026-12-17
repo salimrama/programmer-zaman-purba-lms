@@ -10,7 +10,7 @@ export default async function AdminCreateCoursePage() {
   const previewCode = await getSequencePreview("KLS");
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Kelas / Tambah kelas"
         title="Tambah kelas"

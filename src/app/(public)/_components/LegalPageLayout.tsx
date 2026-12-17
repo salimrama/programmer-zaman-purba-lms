@@ -3,7 +3,7 @@ import type { LegalDocument } from "../_lib/legal-content";
 
 export function LegalPageLayout({ document }: { document: LegalDocument }) {
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
+    <div className="animate-page-enter mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
       <header>
         <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
           Legal

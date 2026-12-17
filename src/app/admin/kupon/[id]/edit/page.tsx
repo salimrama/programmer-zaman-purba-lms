@@ -37,7 +37,7 @@ export default async function AdminEditCouponPage({
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Kupon / Edit kupon"
         title="Edit kupon"

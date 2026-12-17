@@ -48,7 +48,7 @@ export default async function AdminEditCoursePage({
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Kelas / Edit kelas"
         title="Edit kelas"

@@ -112,7 +112,7 @@ export default async function AdminCouponsPage({
   const safeType = ["all", "PERCENT", "NOMINAL"].includes(type) ? type : "all";
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management"
         title="Kupon"

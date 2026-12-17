@@ -89,7 +89,7 @@ async function KelasContent({ searchParams }: KelasPageProps) {
   }));
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
+    <div className="animate-page-enter mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
       <header className="grid grid-cols-1 items-center gap-8 md:grid-cols-[minmax(0,1fr)_260px]">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
@@ -110,17 +110,15 @@ async function KelasContent({ searchParams }: KelasPageProps) {
         />
       </header>
 
-      <div className="mt-10 sm:mt-14">
-        <CourseCatalog
-          courses={catalogCourses}
-          totalCourses={totalFiltered}
-          totalPublished={totalPublished}
-          initialQuery={initialQuery}
-          initialCategory={initialCategory}
-          page={page}
-          totalPages={totalPages}
-        />
-      </div>
+      <CourseCatalog
+        courses={catalogCourses}
+        totalCourses={totalFiltered}
+        totalPublished={totalPublished}
+        initialQuery={initialQuery}
+        initialCategory={initialCategory}
+        page={page}
+        totalPages={totalPages}
+      />
     </div>
   );
 }

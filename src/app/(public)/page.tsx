@@ -82,7 +82,7 @@ async function HomeContent() {
   const recommendedCourses = ranked.courses.slice(0, 3);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-8 sm:px-6">
+    <div className="animate-page-enter mx-auto max-w-6xl px-4 pb-8 sm:px-6">
       <section className="grid grid-cols-1 items-center gap-10 pt-10 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">

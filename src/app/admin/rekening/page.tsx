@@ -143,7 +143,7 @@ export default async function AdminBankAccountsPage({
       : "all";
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Rekening"
         title="Rekening"

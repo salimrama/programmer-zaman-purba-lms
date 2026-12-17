@@ -97,7 +97,7 @@ export default async function AdminOrderDetailPage({
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Pesanan / Detail pesanan"
         title="Detail pesanan"

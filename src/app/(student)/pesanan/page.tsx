@@ -144,17 +144,19 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
   return (
     <div className="flex min-h-screen flex-col">
       <PublicNavbar user={navbarUser} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-          AKUN SAYA
-        </p>
-        <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl lg:text-6xl">
-          Pesanan saya
-        </h1>
-        <p className="mt-3 max-w-2xl text-sm text-muted sm:text-base">
-          Cek status pembayaran dan verifikasi setiap transaksi yang pernah
-          kamu lakukan.
-        </p>
+      <main className="animate-page-enter mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
+        <header>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+            AKUN SAYA
+          </p>
+          <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl lg:text-6xl">
+            Pesanan saya
+          </h1>
+          <p className="mt-3 max-w-2xl text-sm text-muted sm:text-base">
+            Cek status pembayaran dan verifikasi setiap transaksi yang pernah
+            kamu lakukan.
+          </p>
+        </header>
 
         {pendingCount > 0 && firstPendingInvoice && (
           <section

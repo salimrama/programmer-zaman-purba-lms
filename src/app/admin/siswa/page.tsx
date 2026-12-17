@@ -98,7 +98,7 @@ export default async function AdminStudentsPage({
       : "all";
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management"
         title="Siswa"

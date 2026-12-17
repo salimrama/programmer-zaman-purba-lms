@@ -43,7 +43,7 @@ export default async function AdminCreateMaterialPage({
       : course.chapters[0]?.id;
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Kelas / Tambah materi"
         title="Tambah materi"

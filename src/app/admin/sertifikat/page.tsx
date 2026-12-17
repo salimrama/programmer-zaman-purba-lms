@@ -82,7 +82,7 @@ export default async function AdminCertificatesPage({
   });
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Sertifikat"
         title="Sertifikat"

@@ -91,7 +91,7 @@ export default async function AdminForumMaterialPage({
   const course = material.chapter.course;
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow={`Overview / Forum / ${course.title} / ${material.title}`}
         title="Jawab pertanyaan"

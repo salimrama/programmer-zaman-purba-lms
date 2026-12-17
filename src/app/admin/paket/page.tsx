@@ -50,7 +50,7 @@ export default async function AdminPackagesPage() {
     ]);
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview"
         title="Paket"

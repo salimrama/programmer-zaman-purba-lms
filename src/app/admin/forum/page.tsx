@@ -104,7 +104,7 @@ export default async function AdminForumPage({
   });
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Forum"
         title="Forum"

@@ -146,10 +146,11 @@ export default async function KelasSayaPage() {
       </header>
 
       {highlight && (
-        <section
-          aria-labelledby="terakhir-dipelajari-heading"
-          className="card-3d mt-8 rounded-2xl bg-lime p-6 sm:p-8"
-        >
+        <div className="mt-8">
+          <section
+            aria-labelledby="terakhir-dipelajari-heading"
+            className="card-3d rounded-2xl bg-lime p-6 sm:p-8"
+          >
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink/80">
@@ -193,7 +194,8 @@ export default async function KelasSayaPage() {
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </div>
-        </section>
+          </section>
+        </div>
       )}
 
       <KelasSayaList items={items} />

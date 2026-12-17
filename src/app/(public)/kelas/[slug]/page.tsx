@@ -213,7 +213,7 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
     : `/checkout?course=${encodeURIComponent(course.slug)}`;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
+    <div className="animate-page-enter mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
       <header>
         <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
           Kelas
@@ -226,10 +226,11 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
         </p>
       </header>
 
-      <section
-        aria-label="Ringkasan kelas"
-        className={`card-3d mt-8 rounded-2xl p-6 sm:p-8 ${getCardBgClass(course.cardTheme)}`}
-      >
+      <div className="mt-8">
+        <section
+          aria-label="Ringkasan kelas"
+          className={`card-3d rounded-2xl p-6 sm:p-8 ${getCardBgClass(course.cardTheme)}`}
+        >
         <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]">
           <div>
             <span className="inline-flex rounded-full bg-olive px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-surface">
@@ -287,14 +288,15 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
             >
               {hasActiveEnrollment ? "Lanjutkan belajar" : "Beli kelas"}
             </Link>
-            <p className="mt-2 text-xs leading-relaxed text-muted">
-              {hasActiveEnrollment
-                ? "Kamu sudah memiliki akses aktif ke kelas ini."
-                : "Akses semua materi kelas ini, berlaku selamanya."}
-            </p>
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                {hasActiveEnrollment
+                  ? "Kamu sudah memiliki akses aktif ke kelas ini."
+                  : "Akses semua materi kelas ini, berlaku selamanya."}
+              </p>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <section

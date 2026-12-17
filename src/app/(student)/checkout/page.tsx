@@ -33,7 +33,7 @@ function CheckoutShell({
   return (
     <div className="flex min-h-screen flex-col">
       <PublicNavbar user={navbarUser} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
+      <main className="animate-page-enter mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
         {children}
       </main>
       <PublicFooter />
@@ -216,12 +216,14 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
 
   return (
     <CheckoutShell navbarUser={navbarUser}>
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-        PEMBAYARAN
-      </p>
-      <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl lg:text-6xl">
-        Selesaikan pembelian
-      </h1>
+      <header>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+          PEMBAYARAN
+        </p>
+        <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl lg:text-6xl">
+          Selesaikan pembelian
+        </h1>
+      </header>
 
       <CheckoutClient
         productType={product.productType}

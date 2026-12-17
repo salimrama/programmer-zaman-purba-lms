@@ -214,7 +214,7 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Akun / Profil"
         title="Profil admin"

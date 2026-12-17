@@ -7,7 +7,7 @@ export const instant = false;
 export default async function AdminCreateBankAccountPage() {
   await connection();
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Rekening / Tambah rekening"
         title="Tambah rekening"

@@ -90,7 +90,7 @@ export default async function AdminAccountsPage({
     : "all";
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Admin"
         title="Kelola admin"

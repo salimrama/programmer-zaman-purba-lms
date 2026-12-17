@@ -251,7 +251,7 @@ export default async function AdminOrdersPage({
         : "Kelola dan verifikasi pesanan siswa.";
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow={
           tab === "verification"

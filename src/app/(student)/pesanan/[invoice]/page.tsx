@@ -218,16 +218,18 @@ export default async function OrderDetailPage({
   return (
     <div className="flex min-h-screen flex-col">
       <PublicNavbar user={navbarUser} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-          PESANAN SAYA / DETAIL
-        </p>
-        <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl lg:text-6xl">
-          Detail pesanan
-        </h1>
-        <p className="mt-3 max-w-2xl text-sm text-muted sm:text-base">
-          {detailSubtitle(effectiveStatus)}
-        </p>
+      <main className="animate-page-enter mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
+        <header>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+            PESANAN SAYA / DETAIL
+          </p>
+          <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl lg:text-6xl">
+            Detail pesanan
+          </h1>
+          <p className="mt-3 max-w-2xl text-sm text-muted sm:text-base">
+            {detailSubtitle(effectiveStatus)}
+          </p>
+        </header>
 
         <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-xl border-[1.5px] border-ink bg-lime p-5 shadow-hard-sm">

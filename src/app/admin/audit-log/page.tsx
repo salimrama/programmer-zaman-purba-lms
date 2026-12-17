@@ -110,7 +110,7 @@ export default async function AdminAuditLogPage({
   const exportQuery = buildQuery({ page: "1" });
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Audit log"
         title="Audit log"

@@ -200,7 +200,7 @@ export default async function AdminRevenuePage({
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Laporan / Pendapatan"
         title="Pendapatan"

@@ -254,7 +254,7 @@ export default async function PayOrderPage({ params }: PayOrderPageProps) {
   return (
     <div className="flex min-h-screen flex-col">
       <PublicNavbar user={navbarUser} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
+      <main className="animate-page-enter mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-12">
         {content}
       </main>
       <PublicFooter />

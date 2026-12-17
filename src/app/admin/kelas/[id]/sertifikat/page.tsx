@@ -36,7 +36,7 @@ export default async function AdminCourseCertificatePage({
   const config = parseCertCoordConfig(course.certCoordConfig);
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Kelas / Sertifikat"
         title={

@@ -149,7 +149,7 @@ export default async function AdminRefundDetailPage({
     refund.status === "PENDING_REVIEW" || refund.status === "PROCESSING";
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Pesanan / Refund / Detail"
         title="Detail refund"

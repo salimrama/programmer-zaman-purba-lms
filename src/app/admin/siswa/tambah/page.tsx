@@ -9,7 +9,7 @@ export default async function AdminCreateStudentPage() {
   await connection();
   const previewCode = await getSequencePreview("SIS");
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Siswa / Tambah siswa"
         title="Tambah siswa"

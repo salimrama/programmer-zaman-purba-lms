@@ -36,7 +36,7 @@ export default async function AdminEditAdminPage({
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Admin / Edit admin"
         title="Edit admin"

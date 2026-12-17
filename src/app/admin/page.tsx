@@ -118,7 +118,7 @@ export default async function AdminDashboardPage() {
   const totalEmails = pendingEmailCount + sentEmailCount + failedEmailCount;
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview"
         title="Dashboard"

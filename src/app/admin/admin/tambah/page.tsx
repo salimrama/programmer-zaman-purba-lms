@@ -10,7 +10,7 @@ export default async function AdminCreateAdminPage() {
   await connection();
   const previewCode = await getSequencePreview("ADM");
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Admin / Tambah admin"
         title="Tambah admin"

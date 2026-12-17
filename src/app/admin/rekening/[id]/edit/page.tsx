@@ -22,7 +22,7 @@ export default async function AdminEditBankAccountPage({
   }
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Rekening / Edit rekening"
         title="Edit rekening"

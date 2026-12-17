@@ -77,7 +77,7 @@ export default async function AdminForumCoursePage({
   const answeredQuestions = totalQuestions - pendingQuestions;
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow={`Overview / Forum / ${course.title}`}
         title={course.title}

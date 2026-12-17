@@ -22,7 +22,7 @@ export default async function AdminCreatePackagePage() {
   ]);
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Overview / Paket / Tambah paket"
         title="Tambah paket"

@@ -36,7 +36,7 @@ export default async function AdminStudentDetailPage({
   const nextStatus = isActive ? "INACTIVE" : "ACTIVE";
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Siswa / Detail siswa"
         title="Detail siswa"

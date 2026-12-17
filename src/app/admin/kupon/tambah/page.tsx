@@ -21,7 +21,7 @@ export default async function AdminCreateCouponPage() {
   ]);
 
   return (
-    <div>
+    <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Kupon / Tambah kupon"
         title="Tambah kupon"
