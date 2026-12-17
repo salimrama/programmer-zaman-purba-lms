@@ -3,11 +3,18 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, X } from "lucide-react";
+import { Search } from "lucide-react";
 import { Button, Pagination, buttonVariants } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { CourseCard, type CourseCardData } from "../_components/CourseCard";
-import { CATALOG_FILTERS, type CatalogFilter } from "../_lib/catalog";
+import { PackageCard } from "../_components/PackageCard";
+import {
+  CATALOG_FILTERS,
+  isCatalogCategory,
+  type CatalogFilter,
+} from "../_lib/catalog";
+import type { PackageView } from "../_lib/packages";
+import { CatalogSearchBox } from "./CatalogSearchBox";
 
 export interface CatalogCourse extends CourseCardData {
   id: string;
@@ -21,6 +28,9 @@ export interface CourseCatalogProps {
   initialCategory: CatalogFilter;
   page: number;
   totalPages: number;
+  isFuzzyMatch: boolean;
+  suggestedCategories: string[];
+  relatedPackages: PackageView[];
 }
 
 export function CourseCatalog({
@@ -31,11 +41,22 @@ export function CourseCatalog({
   initialCategory,
   page,
   totalPages,
+  isFuzzyMatch,
+  suggestedCategories,
+  relatedPackages,
 }: CourseCatalogProps) {
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [isPending, startTransition] = useTransition();
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previousInitialQueryRef = useRef(initialQuery);
+
+  useEffect(() => {
+    if (previousInitialQueryRef.current !== initialQuery) {
+      previousInitialQueryRef.current = initialQuery;
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
 
   useEffect(() => {
     return () => {
@@ -69,29 +90,48 @@ export function CourseCatalog({
     });
   }
 
-  function handleQueryChange(value: string) {
-    setQuery(value);
+  function clearSearchTimer() {
     if (searchTimerRef.current) {
       clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
     }
+  }
+
+  function handleQueryChange(value: string) {
+    setQuery(value);
+    clearSearchTimer();
     searchTimerRef.current = setTimeout(() => {
       navigateTo(value, initialCategory, 1);
     }, 250);
   }
 
+  function handleSearchSubmit(value: string) {
+    clearSearchTimer();
+    const trimmed = value.trim();
+    setQuery(trimmed);
+    navigateTo(trimmed, initialCategory, 1);
+  }
+
+  function handleClearQuery() {
+    clearSearchTimer();
+    setQuery("");
+    navigateTo("", initialCategory, 1);
+  }
+
   function handleCategoryChange(nextCategory: CatalogFilter) {
-    if (searchTimerRef.current) {
-      clearTimeout(searchTimerRef.current);
-      searchTimerRef.current = null;
-    }
+    clearSearchTimer();
     navigateTo(query, nextCategory, 1);
   }
 
-  function resetFilter() {
-    if (searchTimerRef.current) {
-      clearTimeout(searchTimerRef.current);
-      searchTimerRef.current = null;
+  function handleSelectSuggestedCategory(category: string) {
+    if (!isCatalogCategory(category)) {
+      return;
     }
+    handleCategoryChange(category);
+  }
+
+  function resetFilter() {
+    clearSearchTimer();
     setQuery("");
     navigateTo("", "Semua", 1);
   }
@@ -99,48 +139,25 @@ export function CourseCatalog({
   const hasActiveFilter =
     initialCategory !== "Semua" || initialQuery.trim().length > 0;
   const isCatalogEmpty = totalPublished === 0;
+  const showFuzzyNotice = initialQuery.trim().length > 0 && isFuzzyMatch;
 
   return (
     <>
       <div className="mt-10 flex flex-col gap-4 sm:mt-14 lg:flex-row lg:items-end lg:justify-between">
-        <div className="w-full max-w-xs space-y-1.5">
+        <div className="w-full max-w-md space-y-1.5">
           <label
             htmlFor="catalog-search"
             className="block text-xs font-semibold uppercase tracking-[0.08em] text-muted"
           >
             Cari kelas
           </label>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-            />
-            <input
-              id="catalog-search"
-              type="search"
-              value={query}
-              onChange={(event) => handleQueryChange(event.target.value)}
-              placeholder="Cari kelas..."
-              className="min-h-11 w-full rounded-xl border border-subtle bg-surface py-2.5 pl-10 pr-12 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-search-cancel-button]:appearance-none"
-            />
-            {query.length > 0 ? (
-              <button
-                type="button"
-                aria-label="Hapus pencarian"
-                onClick={() => {
-                  if (searchTimerRef.current) {
-                    clearTimeout(searchTimerRef.current);
-                    searchTimerRef.current = null;
-                  }
-                  setQuery("");
-                  navigateTo("", initialCategory, 1);
-                }}
-                className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-muted transition-colors hover:bg-sand hover:text-ink"
-              >
-                <X aria-hidden="true" className="h-4 w-4" />
-              </button>
-            ) : null}
-          </div>
+          <CatalogSearchBox
+            query={query}
+            onQueryChange={handleQueryChange}
+            onClear={handleClearQuery}
+            onSubmit={handleSearchSubmit}
+            onSelectCategory={handleSelectSuggestedCategory}
+          />
         </div>
 
         <p aria-live="polite" className="text-sm text-muted lg:pb-2.5">
@@ -173,6 +190,39 @@ export function CourseCatalog({
           );
         })}
       </div>
+
+      {showFuzzyNotice ? (
+        <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border-[1.5px] border-ink bg-sand px-4 py-2.5 text-xs text-ink sm:text-sm">
+          <span>
+            Menampilkan hasil yang mirip dengan{" "}
+            <strong className="font-semibold">
+              &quot;{initialQuery}&quot;
+            </strong>
+          </span>
+          {suggestedCategories.length > 0 ? (
+            <span className="flex flex-wrap items-center gap-1.5">
+              {suggestedCategories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => handleSelectSuggestedCategory(category)}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-ink bg-lime px-3 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-lime"
+                >
+                  {category}
+                  <span aria-hidden="true">→</span>
+                </button>
+              ))}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={resetFilter}
+            className="ml-auto text-xs font-semibold underline decoration-ink underline-offset-4 transition-colors hover:text-coral"
+          >
+            Reset filter
+          </button>
+        </div>
+      ) : null}
 
       <div className="mt-7">
         {courses.length > 0 ? (
@@ -212,6 +262,22 @@ export function CourseCatalog({
                 ? "Admin belum menerbitkan kelas. Silakan kembali lagi nanti atau hubungi admin untuk informasi terbaru."
                 : "Coba kata kunci lain atau hapus filter yang aktif."}
             </p>
+            {suggestedCategories.length > 0 ? (
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <span className="text-xs text-muted">Coba kategori:</span>
+                {suggestedCategories.map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    onClick={() => handleSelectSuggestedCategory(category)}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-ink bg-lime px-3 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-lime"
+                  >
+                    {category}
+                    <span aria-hidden="true">→</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             {hasActiveFilter ? (
               <Button
                 type="button"
@@ -237,6 +303,25 @@ export function CourseCatalog({
           </div>
         )}
       </div>
+
+      {initialQuery.trim().length > 0 && relatedPackages.length > 0 ? (
+        <section className="mt-10" aria-labelledby="related-packages-heading">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+            Paket belajar
+          </p>
+          <h2
+            id="related-packages-heading"
+            className="mt-1 font-serif text-2xl font-semibold tracking-tight text-ink"
+          >
+            Paket yang juga memuat materi terkait
+          </h2>
+          <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {relatedPackages.map((pkg) => (
+              <PackageCard key={pkg.id} pkg={pkg} />
+            ))}
+          </div>
+        </section>
+      ) : null}
     </>
   );
 }

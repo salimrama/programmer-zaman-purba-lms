@@ -41,9 +41,13 @@
 ### 3.2 Katalog Kelas & Paket Bundling
 - **Beranda (`/`):** Menampilkan *hero section* editorial, sorotan kategori populer, paket unggulan, daftar kelas pilihan/rekomendasi, serta ajakan mendaftar.
 - **Semua Kelas (`/kelas`):**
-  - Input pencarian *real-time* berdasarkan judul kelas dan filter kategori berbentuk *pill* (`Semua`, `AI Agent`, `Arsitektur`, `Database`, `DevOps`, `Framework`, `Fundamental`, `Mobile`, `Pemrograman`, `Quality Assurance`, `Tools`).
+  - Pencarian *fuzzy* toleran salah ketik dan singkatan/alias teknologi (contoh: `databs` → `Database SQL`, `dtbs`/`db`/`sql` → kategori `Database`, `js` → `JavaScript`, `golng` → `Golang`, `pyton` → `Python`) dengan urutan prioritas judul, kategori, deskripsi, kode kelas, lalu judul bab/materi. Kata kunci multi-kata dicocokkan per kata dan pencarian tetap dibatasi pada data `PUBLISHED`.
+  - Filter kategori berbentuk *pill* (`Semua`, `AI Agent`, `Arsitektur`, `Database`, `DevOps`, `Framework`, `Fundamental`, `Mobile`, `Pemrograman`, `Quality Assurance`, `Tools`). Perubahan kata kunci maupun filter selalu mengembalikan ke halaman pertama.
+  - Kotak `Cari kelas...` menampilkan *dropdown* saran langsung (*debounce* ±220ms, pembatalan permintaan lama) berisi chip kategori terkait (`Database →`), maksimal 6 kelas (judul, kategori, harga, dan alasan kecocokan bila bukan kecocokan judul), maksimal 3 paket terkait, serta tautan `Lihat semua hasil untuk "{kata kunci}" →`. Mendukung navigasi keyboard (`ArrowDown`, `ArrowUp`, `Enter`, `Escape`), tombol hapus `X`, dan menutup saat klik di luar.
+  - Jika hasil teratas cocok karena salah ketik/alias, tampil baris info `Menampilkan hasil yang mirip dengan "{kata kunci}"` beserta chip kategori terkait dan tombol `Reset filter`. Paket yang memuat kelas terkait ditampilkan di bagian `Paket yang juga memuat materi terkait` di bawah grid kelas meskipun hasil kelas kosong.
+  - Endpoint publik `GET /api/search?q=...&category=...` memakai mesin pencarian yang sama dengan SSR `/kelas` dan mengembalikan `query`, `isFuzzyMatch`, `categories` (maks. 3), `courses` (maks. 6), `packages` (maks. 3), dan `totalCourses` tanpa field internal/rahasia.
   - Grid kartu kelas berwarna tema (`Coral`, `Lime`, `Purple`) menampilkan kategori, level, judul, label `Akses selamanya · Sertifikat`, harga (menampilkan harga coret jika ada diskon), dan tombol `Lihat kelas`.
-  - Dilengkapi paginasi dan tampilan kosong (`Tidak ada kelas yang cocok`) beserta tombol `Reset filter`.
+  - Dilengkapi paginasi dan tampilan kosong (`Tidak ada kelas yang cocok`) beserta tombol `Reset filter` serta saran kategori/paket terkait bila ada.
 - **Detail Kelas (`/kelas/[slug]`):**
   - Menampilkan deskripsi lengkap, daftar kurikulum BAB & Materi (materi bertanda `Free Preview` dapat langsung diputar/dibaca oleh pengunjung), pratinjau info sertifikat, harga, dan tombol `Beli kelas` (atau `Lanjutkan belajar` jika siswa sudah memiliki akses aktif).
 - **Paket Kelas (`/paket`) & Detail Paket (`/paket/[slug]`):**

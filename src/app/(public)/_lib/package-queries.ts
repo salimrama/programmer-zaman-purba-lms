@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { parseStringArray, type PackageView } from "./packages";
 
-interface RawPackageCourse {
+export interface RawPackageCourse {
   course: {
     id: string;
     slug: string;
@@ -11,7 +11,7 @@ interface RawPackageCourse {
   };
 }
 
-interface RawPackage {
+export interface RawPackage {
   id: string;
   slug: string;
   title: string;
@@ -35,7 +35,7 @@ function normalizePricingMode(
   return "DISCOUNT_NOMINAL";
 }
 
-function mapPackageView(raw: RawPackage): PackageView {
+export function mapPackageView(raw: RawPackage): PackageView {
   return {
     id: raw.id,
     slug: raw.slug,
@@ -58,7 +58,7 @@ function mapPackageView(raw: RawPackage): PackageView {
   };
 }
 
-const PACKAGE_INCLUDE = {
+export const PACKAGE_INCLUDE = {
   packageCourses: {
     orderBy: { order: "asc" as const },
     include: {
