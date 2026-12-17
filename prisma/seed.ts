@@ -1,4 +1,5 @@
 import "dotenv/config";
+import path from "node:path";
 import { hashPassword } from "better-auth/crypto";
 import {
   CardTheme,
@@ -13,6 +14,15 @@ import {
 import type { Prisma } from "../src/generated/prisma/client";
 import { prisma } from "../src/lib/db";
 import { generateCode, type SequenceCodeType } from "../src/lib/sequence";
+import {
+  convertOfficeBufferToPdf,
+  countPdfPages,
+} from "../src/lib/slide-converter/libreoffice";
+import {
+  readStorageFile,
+  statStorageFile,
+  writeStorageFile,
+} from "../src/lib/storage";
 
 interface SeedChapter {
   title: string;
@@ -511,6 +521,116 @@ async function seedBankAccounts() {
   }
 }
 
+interface SeedSlideAsset {
+  pdfPath: string;
+  pageCount: number;
+  fileSizeBytes: number;
+}
+
+const seedSlideAssetCache = new Map<string, SeedSlideAsset>();
+
+async function readValidPdfBuffer(relativePath: string) {
+  const fileInfo = await statStorageFile(relativePath);
+  if (!fileInfo || fileInfo.stats.size === 0) {
+    return null;
+  }
+
+  try {
+    const candidate = await readStorageFile(relativePath);
+    await countPdfPages(candidate);
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+async function prepareSeedSlideAsset(
+  originalPath: string,
+): Promise<SeedSlideAsset> {
+  const cached = seedSlideAssetCache.get(originalPath);
+  if (cached) {
+    return cached;
+  }
+
+  const extension = path.extname(originalPath).toLowerCase();
+  if (extension !== ".pdf" && extension !== ".ppt" && extension !== ".pptx") {
+    throw new Error(`Format berkas slide seed tidak didukung: ${originalPath}`);
+  }
+
+  const originalBuffer = await readStorageFile(originalPath);
+  const pdfPath =
+    extension === ".pdf"
+      ? originalPath
+      : originalPath.replace(/\.[^./]+$/, ".pdf");
+
+  let pdfBuffer: Buffer | null = null;
+  if (extension === ".pdf") {
+    pdfBuffer = originalBuffer;
+  } else {
+    pdfBuffer = await readValidPdfBuffer(pdfPath);
+    if (!pdfBuffer) {
+      pdfBuffer = await convertOfficeBufferToPdf(
+        originalBuffer,
+        extension.slice(1),
+      );
+      await writeStorageFile(pdfPath, pdfBuffer);
+    }
+  }
+
+  const asset: SeedSlideAsset = {
+    pdfPath,
+    pageCount: await countPdfPages(pdfBuffer),
+    fileSizeBytes: originalBuffer.byteLength,
+  };
+  seedSlideAssetCache.set(originalPath, asset);
+  return asset;
+}
+
+async function repairExistingSlidePdfs() {
+  const slideMaterials = await prisma.material.findMany({
+    where: {
+      type: MaterialType.SLIDE,
+      slideOriginalPath: { not: null },
+    },
+    select: {
+      id: true,
+      slideOriginalPath: true,
+      slidePdfPath: true,
+    },
+  });
+
+  for (const material of slideMaterials) {
+    if (!material.slideOriginalPath) {
+      continue;
+    }
+
+    const existingPdf = material.slidePdfPath
+      ? await readValidPdfBuffer(material.slidePdfPath)
+      : null;
+    if (existingPdf) {
+      continue;
+    }
+
+    try {
+      const asset = await prepareSeedSlideAsset(material.slideOriginalPath);
+      await prisma.material.update({
+        where: { id: material.id },
+        data: {
+          slidePdfPath: asset.pdfPath,
+          slidePageCount: asset.pageCount,
+          slideFileSizeBytes: asset.fileSizeBytes,
+        },
+      });
+    } catch (error) {
+      console.warn(
+        `[seed] PDF slide untuk materi ${material.id} tidak dapat disiapkan: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+}
+
 async function seedCourse(definition: SeedCourse) {
   const existing = await prisma.course.findUnique({
     where: { slug: definition.slug },
@@ -556,6 +676,10 @@ async function seedCourse(definition: SeedCourse) {
           ...materialFields
         } = materialDefinition;
 
+        const slideAsset = materialFields.slideOriginalPath
+          ? await prepareSeedSlideAsset(materialFields.slideOriginalPath)
+          : null;
+
         const material = await tx.material.create({
           data: {
             chapterId: chapter.id,
@@ -570,7 +694,9 @@ async function seedCourse(definition: SeedCourse) {
             articleImagePath: materialFields.articleImagePath ?? null,
             articleTags: articleTags ?? undefined,
             slideOriginalPath: materialFields.slideOriginalPath ?? null,
-            slidePdfPath: null,
+            slidePdfPath: slideAsset?.pdfPath ?? null,
+            slidePageCount: slideAsset?.pageCount ?? null,
+            slideFileSizeBytes: slideAsset?.fileSizeBytes ?? null,
           },
         });
 
@@ -687,6 +813,8 @@ async function main() {
   for (const definition of COURSE_DEFINITIONS) {
     courses.push(await seedCourse(definition));
   }
+
+  await repairExistingSlidePdfs();
 
   const bundleCourseIds = courses
     .filter((course) =>

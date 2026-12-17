@@ -25,6 +25,7 @@ interface SessionUser {
   id: string;
   role?: string;
   status?: string;
+  banned: boolean;
 }
 
 interface ByteRange {
@@ -46,7 +47,7 @@ async function getSessionUser(request: Request): Promise<SessionUser | null> {
     }
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { id: true, role: true, status: true },
+      select: { id: true, role: true, status: true, banned: true },
     });
     if (!user) {
       return null;
@@ -55,24 +56,32 @@ async function getSessionUser(request: Request): Promise<SessionUser | null> {
       id: user.id,
       role: user.role,
       status: user.status,
+      banned: user.banned,
     };
   } catch {
     return null;
   }
 }
 
+function isActiveUser(user: SessionUser | null): user is SessionUser {
+  return Boolean(user && user.status === "ACTIVE" && !user.banned);
+}
+
 function isActiveAdmin(user: SessionUser | null) {
-  if (!user || user.status !== "ACTIVE") {
+  if (!isActiveUser(user)) {
     return false;
   }
   return user.role === "ADMIN" || user.role === "SUPER_ADMIN";
 }
 
-async function hasActiveEnrollment(userId: string, courseId: string) {
+async function hasActiveEnrollment(userId: string, courseIds: string[]) {
+  if (courseIds.length === 0) {
+    return false;
+  }
   const enrollment = await prisma.enrollment.findFirst({
     where: {
       userId,
-      courseId,
+      courseId: { in: courseIds },
       status: "ACTIVE",
     },
     select: { id: true },
@@ -81,7 +90,24 @@ async function hasActiveEnrollment(userId: string, courseId: string) {
 }
 
 function pathCandidates(relativePath: string) {
-  return [relativePath, `/api/files/${relativePath}`];
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  return Array.from(
+    new Set([
+      normalized,
+      `/${normalized}`,
+      `/api/files/${normalized}`,
+      `api/files/${normalized}`,
+    ]),
+  );
+}
+
+function slidePathCandidates(relativePath: string) {
+  const candidates = pathCandidates(relativePath);
+  const fileName = path.posix.basename(relativePath);
+  if (fileName && fileName !== relativePath) {
+    candidates.push(fileName);
+  }
+  return candidates;
 }
 
 async function canAccessFile(
@@ -98,7 +124,7 @@ async function canAccessFile(
   }
 
   if (dir === "videos") {
-    const material = await prisma.material.findFirst({
+    const materials = await prisma.material.findMany({
       where: {
         videoPathOrUrl: { in: pathCandidates(relativePath) },
       },
@@ -114,20 +140,26 @@ async function canAccessFile(
     });
 
     if (
-      material?.isFreePreview &&
-      material.chapter.course.status === "PUBLISHED"
+      materials.some(
+        (material) =>
+          material.isFreePreview &&
+          material.chapter.course.status === "PUBLISHED",
+      )
     ) {
       return true;
     }
 
-    if (!user || user.status !== "ACTIVE" || !material) {
+    if (!isActiveUser(user) || materials.length === 0) {
       return false;
     }
 
-    return hasActiveEnrollment(user.id, material.chapter.courseId);
+    const courseIds = Array.from(
+      new Set(materials.map((material) => material.chapter.courseId)),
+    );
+    return hasActiveEnrollment(user.id, courseIds);
   }
 
-  if (!user || user.status !== "ACTIVE") {
+  if (!isActiveUser(user)) {
     return false;
   }
 
@@ -157,11 +189,12 @@ async function canAccessFile(
   }
 
   if (dir === "slides") {
-    const material = await prisma.material.findFirst({
+    const candidates = slidePathCandidates(relativePath);
+    const materials = await prisma.material.findMany({
       where: {
         OR: [
-          { slidePdfPath: { in: pathCandidates(relativePath) } },
-          { slideOriginalPath: { in: pathCandidates(relativePath) } },
+          { slidePdfPath: { in: candidates } },
+          { slideOriginalPath: { in: candidates } },
         ],
       },
       select: {
@@ -169,11 +202,14 @@ async function canAccessFile(
       },
     });
 
-    if (!material) {
+    if (materials.length === 0) {
       return false;
     }
 
-    return hasActiveEnrollment(user.id, material.chapter.courseId);
+    const courseIds = Array.from(
+      new Set(materials.map((material) => material.chapter.courseId)),
+    );
+    return hasActiveEnrollment(user.id, courseIds);
   }
 
   return false;

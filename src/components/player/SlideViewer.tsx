@@ -51,6 +51,9 @@ export function SlideViewer({
 
   const originalIsPresentation =
     originalExtension === "ppt" || originalExtension === "pptx";
+  const originalLabel = originalExtension
+    ? originalExtension.toUpperCase()
+    : "PPTX";
   const originalUrl = originalIsPresentation
     ? buildFileUrl(originalPath)
     : null;
@@ -86,10 +89,20 @@ export function SlideViewer({
               <p className="font-serif text-xl font-semibold text-surface">
                 Berkas slide PDF belum tersedia
               </p>
-              <p>
-                Materi slide ini belum memiliki berkas PDF yang dapat
-                ditampilkan.
-              </p>
+              {originalUrl ? (
+                <p>
+                  Pratinjau PDF belum tersedia, tetapi berkas presentasi{" "}
+                  <span className="font-semibold text-surface">
+                    .{originalExtension}
+                  </span>{" "}
+                  dapat diunduh melalui tombol Unduh {originalLabel} di bawah.
+                </p>
+              ) : (
+                <p>
+                  Materi slide ini belum memiliki berkas PDF maupun presentasi
+                  yang dapat ditampilkan.
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -97,7 +110,11 @@ export function SlideViewer({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">
-          PDF
+          {effectivePdfPath
+            ? "PDF"
+            : originalIsPresentation
+              ? `Presentasi ${originalLabel}`
+              : "Slide"}
           {pageCount ? ` · ${pageCount} slide` : ""}
           {sizeLabel ? ` · ${sizeLabel}` : ""}
         </p>
@@ -119,7 +136,8 @@ export function SlideViewer({
               download
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
-              Unduh PPTX
+              <Download aria-hidden="true" className="h-4 w-4" />
+              Unduh {originalLabel}
             </a>
           )}
         </div>
