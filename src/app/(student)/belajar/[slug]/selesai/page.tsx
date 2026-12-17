@@ -545,7 +545,7 @@ export default async function BelajarSelesaiPage({
               Kelas yang cocok setelah menyelesaikan {course.title}.
             </p>
 
-            <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="relative isolate mt-4 grid grid-cols-1 gap-6 md:grid-cols-2">
               {recommendations.map((recommendation) => {
                 const counts = getRecommendationCounts(
                   recommendation.chapters,
@@ -560,7 +560,7 @@ export default async function BelajarSelesaiPage({
                 return (
                   <article
                     key={recommendation.id}
-                    className={`card-3d flex flex-col rounded-2xl p-5 ${
+                    className={`card-3d flex flex-col rounded-2xl p-5 hover:z-10 focus-within:z-10 ${
                       THEME_CLASSES[theme]
                     }`}
                   >

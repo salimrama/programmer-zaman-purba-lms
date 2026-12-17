@@ -86,6 +86,9 @@
 
 @layer components {
   .btn-3d {
+    position: relative;
+    background-clip: padding-box;
+    backface-visibility: hidden;
     @apply translate-x-0 translate-y-0 border-[1.5px] border-[#182218] shadow-[3px_3px_0_#182218] transition-[transform,box-shadow,background-color] duration-150 ease-out;
     @apply hover:-translate-x-[2px] hover:-translate-y-[2px] hover:shadow-[5px_5px_0_#182218];
     @apply active:translate-x-[3px] active:translate-y-[3px] active:shadow-none;
@@ -99,7 +102,10 @@
   }
 
   .card-3d {
-    @apply translate-x-0 translate-y-0 border-2 border-[#182218] shadow-[4px_4px_0_#182218] transition-[transform,box-shadow] duration-[180ms] ease-out will-change-transform;
+    position: relative;
+    background-clip: padding-box;
+    backface-visibility: hidden;
+    @apply translate-x-0 translate-y-0 border-2 border-[#182218] shadow-[4px_4px_0_#182218] transition-[transform,box-shadow] duration-[180ms] ease-out;
     @apply hover:-translate-x-[3px] hover:-translate-y-[3px] hover:shadow-[7px_7px_0_#182218];
     transition-property: transform, translate, box-shadow;
   }
