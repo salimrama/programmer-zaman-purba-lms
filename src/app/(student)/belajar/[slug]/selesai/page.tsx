@@ -15,6 +15,7 @@ import {
   requireStudentSession,
 } from "@/components/student/server-session";
 import { CourseOutline } from "@/components/player/CourseOutline";
+import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
 import { buttonVariants } from "@/components/ui/Button";
 import type { CourseCardTheme, OutlineChapter } from "@/components/player/types";
 import { prisma } from "@/lib/db";
@@ -372,16 +373,19 @@ export default async function BelajarSelesaiPage({
 
               {certificate && certificateUrl ? (
                 <div className="mt-5">
-                  <div className="overflow-hidden rounded-xl border border-ink bg-cream">
-                    <iframe
-                      src={certificateUrl}
-                      title={`Pratinjau sertifikat ${user.name}`}
-                      width="100%"
-                      height={420}
-                      loading="lazy"
-                      className="h-[320px] w-full border-0 sm:h-[420px]"
-                    />
-                  </div>
+                  <CertificateTemplate
+                    studentName={user.name}
+                    courseName={course.title}
+                    issueDate={formatDateId(certificate.issuedAt)}
+                    certificateCode={certificate.certificateCode}
+                    signerName={
+                      process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
+                    }
+                    signerTitle={
+                      process.env.CERT_SIGNER_TITLE?.trim() ||
+                      "Founder, Programmer Zaman Purba"
+                    }
+                  />
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                     <span>

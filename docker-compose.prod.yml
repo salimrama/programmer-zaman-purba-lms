@@ -15,6 +15,7 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./storage:/app/storage
+    shm_size: 256mb
     depends_on:
       db:
         condition: service_healthy

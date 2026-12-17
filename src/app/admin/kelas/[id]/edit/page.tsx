@@ -4,9 +4,10 @@ import { notFound } from "next/navigation";
 import { AdminPageHeader } from "@/components/admin";
 import { CourseForm } from "@/components/admin/CourseForm";
 import { ChapterManager } from "@/components/admin/ChapterManager";
+import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
 import { buttonVariants } from "@/components/ui";
 import { prisma } from "@/lib/db";
-import { cn } from "@/lib/utils";
+import { cn, formatDateId } from "@/lib/utils";
 
 export const instant = false;
 
@@ -83,6 +84,42 @@ export default async function AdminEditCoursePage({
             slug: course.slug,
           }}
         />
+
+        <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
+                Pratinjau sertifikat
+              </h2>
+              <p className="mt-1 text-sm text-muted">
+                Contoh tampilan sertifikat kelulusan untuk kelas ini.
+              </p>
+            </div>
+            <Link
+              href={`/admin/kelas/${course.id}/sertifikat`}
+              className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+            >
+              {course.hasCertificateTemplate
+                ? "Edit sertifikat"
+                : "Buat sertifikat"}
+            </Link>
+          </div>
+          <div className="mt-4 max-w-4xl">
+            <CertificateTemplate
+              studentName="Nama Siswa"
+              courseName={course.title}
+              issueDate={formatDateId(new Date())}
+              certificateCode={`${(course.certPrefix || "PZP-KLS").toUpperCase()}-0001`}
+              signerName={
+                process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
+              }
+              signerTitle={
+                process.env.CERT_SIGNER_TITLE?.trim() ||
+                "Founder, Programmer Zaman Purba"
+              }
+            />
+          </div>
+        </section>
 
         <ChapterManager
           courseId={course.id}

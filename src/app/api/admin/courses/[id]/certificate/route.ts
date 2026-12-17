@@ -6,6 +6,7 @@ import {
   parseJsonBody,
 } from "@/app/admin/_lib/api";
 import { requireAdminApi } from "@/app/admin/_lib/auth";
+import { parseCertCoordConfig } from "@/app/admin/_lib/format";
 import { certificateConfigSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
@@ -45,22 +46,28 @@ export async function PUT(
     return result;
   }
 
-  const savedConfig = {
-    name: cleanField(config.name),
-    course: cleanField(config.course),
-    date: cleanField(config.date),
-    code: cleanField(config.code),
-  };
-
   try {
     await prisma.$transaction(async (tx) => {
       const course = await tx.course.findUnique({
         where: { id },
-        select: { id: true, title: true, code: true },
+        select: {
+          id: true,
+          title: true,
+          code: true,
+          certCoordConfig: true,
+        },
       });
       if (!course) {
         throw new AdminActionError("Kelas tidak ditemukan", 404);
       }
+
+      const existingConfig = parseCertCoordConfig(course.certCoordConfig);
+      const savedConfig = {
+        name: config.name ? cleanField(config.name) : existingConfig.name,
+        course: config.course ? cleanField(config.course) : existingConfig.course,
+        date: config.date ? cleanField(config.date) : existingConfig.date,
+        code: config.code ? cleanField(config.code) : existingConfig.code,
+      };
 
       await tx.course.update({
         where: { id },

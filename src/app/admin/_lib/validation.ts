@@ -75,10 +75,10 @@ export const certificateConfigSchema = z.object({
     .max(30, "Awalan kode sertifikat maksimal 30 karakter")
     .regex(/^[A-Za-z0-9-]+$/, "Awalan kode hanya boleh berisi huruf, angka, dan tanda hubung")
     .transform((value) => value.toUpperCase()),
-  name: certFieldSchema,
-  course: certFieldSchema,
-  date: certFieldSchema,
-  code: certFieldSchema,
+  name: certFieldSchema.optional(),
+  course: certFieldSchema.optional(),
+  date: certFieldSchema.optional(),
+  code: certFieldSchema.optional(),
 });
 
 export type CertificateConfigInput = z.infer<typeof certificateConfigSchema>;

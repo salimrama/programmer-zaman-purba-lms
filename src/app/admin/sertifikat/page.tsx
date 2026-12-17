@@ -8,8 +8,9 @@ import {
   KpiCard,
 } from "@/components/admin";
 import { Button, Input, buttonVariants } from "@/components/ui";
+import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
 import { prisma } from "@/lib/db";
-import { cn } from "@/lib/utils";
+import { cn, formatDateId } from "@/lib/utils";
 import {
   formatShortDateId,
   storageFileUrl,
@@ -81,6 +82,8 @@ export default async function AdminCertificatesPage({
     );
   });
 
+  const latestCertificate = allCertificates[0] ?? null;
+
   return (
     <div className="animate-page-enter">
       <AdminPageHeader
@@ -126,6 +129,40 @@ export default async function AdminCertificatesPage({
           </a>
         </div>
       </form>
+
+      <section className="mt-5 rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
+              Pratinjau template sertifikat
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {latestCertificate
+                ? `Contoh data sertifikat terbaru: ${latestCertificate.user.name}.`
+                : "Contoh tampilan sertifikat kelulusan yang diterbitkan untuk siswa."}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 max-w-4xl">
+          <CertificateTemplate
+            studentName={latestCertificate?.user.name ?? "Nama Siswa"}
+            courseName={latestCertificate?.course.title ?? "Nama Kelas"}
+            issueDate={
+              latestCertificate
+                ? formatDateId(latestCertificate.issuedAt)
+                : formatDateId(new Date())
+            }
+            certificateCode={latestCertificate?.certificateCode ?? "PZP-KLS-0001"}
+            signerName={
+              process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
+            }
+            signerTitle={
+              process.env.CERT_SIGNER_TITLE?.trim() ||
+              "Founder, Programmer Zaman Purba"
+            }
+          />
+        </div>
+      </section>
 
       <div className="mt-5">
         {allCertificates.length === 0 ? (

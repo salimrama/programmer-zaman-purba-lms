@@ -15,6 +15,7 @@ services:
       SEED_DEMO: "true"
     volumes:
       - ./storage:/app/storage
+    shm_size: 256mb
     depends_on:
       db:
         condition: service_healthy
