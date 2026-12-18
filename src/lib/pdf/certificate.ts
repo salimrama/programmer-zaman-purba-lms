@@ -2,18 +2,11 @@ import { renderCertificatePdfBuffer } from "@/lib/pdf/render-certificate-pdf";
 import { writeStorageFile } from "@/lib/storage";
 import { formatDateId } from "@/lib/utils";
 
-/**
- * Aset template PDF lama dipertahankan untuk arsip, tetapi generator
- * sertifikat aktif kini merender template HTML/SVG melalui Chromium.
- */
-export const CERTIFICATE_TEMPLATE_PATH = "templates/certificate-base.pdf";
-
 export interface GenerateCertificatePdfInput {
   studentName: string;
   courseTitle: string;
   certificateCode: string;
   issuedAt: Date;
-  coordConfig: unknown;
 }
 
 export async function generateCertificatePdf(

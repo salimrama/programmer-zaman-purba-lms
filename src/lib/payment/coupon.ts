@@ -40,6 +40,28 @@ export function parseCouponTargetIds(value: unknown): string[] {
   );
 }
 
+export async function countCouponQuotaUsage(input: {
+  couponId: string;
+  now?: Date;
+  client?: DbClient;
+}): Promise<number> {
+  const now = input.now ?? new Date();
+  const client = input.client ?? prisma;
+
+  return client.order.count({
+    where: {
+      couponId: input.couponId,
+      OR: [
+        { status: "PENDING_VERIFICATION" },
+        {
+          status: "PENDING_PAYMENT",
+          expiresAt: { gt: now },
+        },
+      ],
+    },
+  });
+}
+
 export async function validateCouponForProduct(
   input: CouponValidationInput,
 ): Promise<CouponValidationResult> {
@@ -80,7 +102,12 @@ export async function validateCouponForProduct(
     };
   }
 
-  if (coupon.usedCount >= coupon.maxUsage) {
+  const quotaUsage = await countCouponQuotaUsage({
+    couponId: coupon.id,
+    now,
+    client,
+  });
+  if (coupon.usedCount + quotaUsage >= coupon.maxUsage) {
     return { valid: false, error: "Kuota kupon sudah habis." };
   }
 

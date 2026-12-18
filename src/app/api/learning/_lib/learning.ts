@@ -310,7 +310,6 @@ export async function issueCertificateIfMissing(
             slug: true,
             title: true,
             certPrefix: true,
-            certCoordConfig: true,
             hasCertificateTemplate: true,
           },
         }),
@@ -347,7 +346,6 @@ export async function issueCertificateIfMissing(
         courseTitle: course.title,
         certificateCode,
         issuedAt,
-        coordConfig: course.certCoordConfig,
       });
       savedPdfPath = saved.pdfPath;
 

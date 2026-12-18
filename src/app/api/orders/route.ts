@@ -216,27 +216,6 @@ export async function POST(request: Request) {
           throw new OrderError(couponResult.error, 400);
         }
 
-        const couponState = await tx.coupon.findUnique({
-          where: { id: couponResult.coupon.id },
-          select: { id: true, usedCount: true, maxUsage: true },
-        });
-        if (couponState) {
-          const pendingCouponOrders = await tx.order.count({
-            where: {
-              couponId: couponState.id,
-              status: {
-                in: ["PENDING_PAYMENT", "PENDING_VERIFICATION", "REJECTED"],
-              },
-            },
-          });
-          if (
-            couponState.usedCount + pendingCouponOrders >=
-            couponState.maxUsage
-          ) {
-            throw new OrderError("Kuota kupon sudah habis.", 400);
-          }
-        }
-
         couponId = couponResult.coupon.id;
         couponDiscount = couponResult.discount;
       }
