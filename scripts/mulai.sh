@@ -11,6 +11,7 @@ STATE_DIR="${TMPDIR:-/tmp}/programmer-zaman-purba-lms"
 PID_FILE="$STATE_DIR/cloudflared.pid"
 URL_FILE="$STATE_DIR/tunnel-url.txt"
 LOG_FILE="$STATE_DIR/cloudflared.log"
+LOCK_FILE="$STATE_DIR/mulai.lock"
 LOCAL_URL="${LOCAL_URL:-http://localhost:3000}"
 
 export PATH="$HOME/.local/bin:$PATH"
@@ -37,6 +38,16 @@ EOF
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
     echo "Perintah wajib tidak ditemukan: $1" >&2
+    exit 1
+  fi
+}
+
+acquire_lock() {
+  require_command flock
+  mkdir -p "$STATE_DIR"
+  exec 9>"$LOCK_FILE"
+  if ! flock -w 300 9; then
+    echo "Proses lain masih menjalankan skrip ini (menunggu maksimal 300 detik). Coba lagi nanti." >&2
     exit 1
   fi
 }
@@ -69,11 +80,24 @@ is_cloudflared_pid() {
   [[ "$comm" == "cloudflared" ]]
 }
 
+is_our_cloudflared() {
+  local pid="$1"
+  is_cloudflared_pid "$pid" || return 1
+  if [[ -r "/proc/$pid/cmdline" ]]; then
+    local cmdline
+    cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+    if [[ "$cmdline" != *"--url $LOCAL_URL"* && "$cmdline" != *"--url=$LOCAL_URL"* ]]; then
+      return 1
+    fi
+  fi
+  return 0
+}
+
 tunnel_is_running() {
   if [[ -f "$PID_FILE" ]]; then
     local pid
     pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    if is_cloudflared_pid "$pid" && kill -0 "$pid" 2>/dev/null; then
+    if is_our_cloudflared "$pid" && kill -0 "$pid" 2>/dev/null; then
       return 0
     fi
   fi
@@ -84,7 +108,7 @@ stop_tunnel() {
   local pid
   if [[ -f "$PID_FILE" ]]; then
     pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    if is_cloudflared_pid "$pid" && kill -0 "$pid" 2>/dev/null; then
+    if is_our_cloudflared "$pid" && kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
       for _ in $(seq 1 10); do
         kill -0 "$pid" 2>/dev/null || break
@@ -101,8 +125,9 @@ stop_tunnel() {
   # Bersihkan proses cloudflared yang mungkin tidak tercatat di PID file.
   while read -r pid; do
     [[ -n "$pid" ]] || continue
+    is_our_cloudflared "$pid" || continue
     kill "$pid" 2>/dev/null || true
-  done < <(pgrep -f "cloudflared tunnel --url $LOCAL_URL" 2>/dev/null || true)
+  done < <(pgrep -x cloudflared 2>/dev/null || true)
 }
 
 wait_local_ready() {
@@ -121,14 +146,20 @@ wait_local_ready() {
 wait_public_ready() {
   local url="$1"
   local code=""
-  for _ in $(seq 1 45); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url/" || true)"
+  local success_streak=0
+  for _ in $(seq 1 60); do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 "$url/" || true)"
     if [[ "$code" == "200" ]]; then
-      return 0
+      success_streak=$((success_streak + 1))
+      if [[ "$success_streak" -ge 2 ]]; then
+        return 0
+      fi
+    else
+      success_streak=0
     fi
     sleep 2
   done
-  echo "Peringatan: URL publik belum merespons 200 (kode terakhir: ${code:-000}), tunnel tetap berjalan." >&2
+  echo "Peringatan: URL publik belum stabil 200 (kode terakhir: ${code:-000}), tunnel tetap berjalan." >&2
   return 1
 }
 
@@ -150,7 +181,7 @@ start_tunnel() {
   for attempt in 1 2 3; do
     : > "$LOG_FILE"
 
-    nohup setsid cloudflared tunnel --url "$LOCAL_URL" --no-autoupdate > "$LOG_FILE" 2>&1 &
+    nohup setsid cloudflared tunnel --url "$LOCAL_URL" --protocol http2 --edge-ip-version 4 --no-autoupdate 9>&- > "$LOG_FILE" 2>&1 &
     pid=$!
     echo "$pid" > "$PID_FILE"
 
@@ -230,14 +261,24 @@ do_up() {
   wait_local_ready
 
   echo "Memverifikasi URL publik..."
-  wait_public_ready "$TUNNEL_URL" || true
+  local public_ok="true"
+  if ! wait_public_ready "$TUNNEL_URL"; then
+    public_ok="false"
+  fi
 
   local public_code
   public_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$TUNNEL_URL/" || true)"
+  if [[ "$public_code" != "200" ]]; then
+    public_ok="false"
+  fi
 
   echo
   echo "============================================"
-  echo "Aplikasi berjalan dan terhubung ke Cloudflare"
+  if [[ "$public_ok" == "true" ]]; then
+    echo "Aplikasi berjalan dan terhubung ke Cloudflare"
+  else
+    echo "Aplikasi berjalan, tetapi URL publik belum terverifikasi stabil"
+  fi
   echo "  Lokal      : $LOCAL_URL"
   echo "  Publik     : $TUNNEL_URL"
   echo "  HTTP publik: ${public_code:-000}"
@@ -247,6 +288,11 @@ do_up() {
   echo "Status : ./scripts/mulai.sh status"
   echo "Stop   : ./scripts/mulai.sh stop"
   echo "Matikan semua: ./scripts/mulai.sh down"
+
+  if [[ "$public_ok" != "true" ]]; then
+    echo "Periksa log tunnel untuk detail: $LOG_FILE" >&2
+    exit 1
+  fi
 }
 
 do_status() {
@@ -321,6 +367,10 @@ main() {
         ;;
     esac
   done
+
+  if [[ "$command" != "status" ]]; then
+    acquire_lock
+  fi
 
   case "$command" in
     up)
