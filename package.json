@@ -7,6 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "mulai": "bash scripts/mulai.sh",
+    "mulai:build": "bash scripts/mulai.sh --build",
+    "mulai:status": "bash scripts/mulai.sh status",
+    "mulai:stop": "bash scripts/mulai.sh stop",
+    "mulai:down": "bash scripts/mulai.sh down",
     "test:fuzzy": "tsx tests/fuzzy-search.test.ts",
     "test:e2e": "playwright test"
   },
