@@ -1,28 +1,3 @@
-# Programmer Zaman Purba LMS
-
-## Menjalankan Semua Layanan + Tunnel Cloudflare
-
-Pastikan `docker`, `docker compose` v2, `curl`, `cloudflared`, dan file `.env` sudah tersedia. Lalu jalankan:
-
-```bash
-./scripts/mulai.sh
-```
-
-Perintah tersebut akan menyalakan `app`, `db`, dan `mailpit` lewat Docker Compose, menjalankan Cloudflare Quick Tunnel ke `http://localhost:3000`, memperbarui `BETTER_AUTH_URL` di `.env` dengan URL publik terbaru, membuat ulang container `app`, lalu menampilkan URL publik yang siap dibuka.
-
-```bash
-./scripts/mulai.sh --build   # bangun ulang image aplikasi sebelum dijalankan
-./scripts/mulai.sh status    # cek container, tunnel, dan URL publik
-./scripts/mulai.sh stop      # hentikan tunnel Cloudflare saja
-./scripts/mulai.sh down      # hentikan tunnel dan semua container
-```
-
-Bisa juga lewat npm: `npm run mulai`, `npm run mulai:build`, `npm run mulai:status`, `npm run mulai:stop`, `npm run mulai:down`.
-
-Catatan: Quick Tunnel membuat URL `https://*.trycloudflare.com` baru setiap kali dijalankan, jadi selalu buka URL terbaru yang dicetak skrip.
-
----
-
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

@@ -90,3 +90,21 @@ Saat bekerja di **Tahap 1 (Paralel)**, setiap sub-agent **DILARANG KERAS** mengu
 - **Integritas Transaksi:** Operasi kritis (nomor urut `INV-...`, `PZP-...`, kuota kupon, persetujuan/penolakan pembayaran, serta proses *refund* yang mencabut akses kelas) wajib dibungkus dalam `prisma.$transaction(...)`.
 - **Audit Log:** Setiap aksi perubahan data oleh Admin atau Admin Utama wajib mencatat entri baru ke tabel `AuditLog`.
 - **Bahasa:** Seluruh teks UI, validasi form, toast, email, dan data *seeding* wajib menggunakan **Bahasa Indonesia** yang lugas sesuai gaya desain.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
