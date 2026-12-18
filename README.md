@@ -1,3 +1,25 @@
+## Menjalankan Lokal dengan Docker Compose
+
+Prasyarat: Docker Engine dan Docker Compose v2.
+
+```bash
+cp .env.example .env
+# Sesuaikan kredensial di .env. Pastikan DATABASE_URL mengarah ke host db
+# dan BETTER_AUTH_URL=http://localhost:3000.
+docker compose up -d --build
+```
+
+Pada fresh clone, volume `./docker-data` masih kosong sehingga skema belum tersedia. Inisialisasi skema dan data awal sebelum membuka aplikasi:
+
+```bash
+docker compose exec app npx prisma db push
+docker compose exec app npx tsx prisma/seed.ts
+```
+
+Akses aplikasi di `http://localhost:3000` dan UI Mailpit di `http://localhost:8025`. Jika skema belum diinisialisasi, halaman utama akan mengembalikan HTTP 500 karena tabel database belum ada.
+
+---
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started
