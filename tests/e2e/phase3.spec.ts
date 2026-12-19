@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -877,7 +876,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
       studentPage.getByText("Pembahasan e2e soal 1.").first(),
     ).toBeVisible();
 
-    // 9. Sertifikat PDF otomatis.
+    // 9. Sertifikat PNG otomatis dengan fallback desain default 1123 x 794.
     await studentPage.goto(`/belajar/${courseSlug}/selesai`);
     await expect(
       studentPage.getByRole("heading", { name: "Selamat, kelas selesai!" }),
@@ -885,37 +884,80 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     const certificateRow = queryJson<{
       certificateCode: string;
       pdfPath: string;
+      imagePath: string | null;
+      mimeType: string | null;
     }>(
-      `SELECT "certificateCode", "pdfPath" FROM certificate WHERE "userId" = ${sqlLiteral(studentId)} AND "courseId" = ${sqlLiteral(courseId)}`,
+      `SELECT "certificateCode", "pdfPath", "imagePath", "mimeType" FROM certificate WHERE "userId" = ${sqlLiteral(studentId)} AND "courseId" = ${sqlLiteral(courseId)}`,
     )[0];
     expect(certificateRow?.certificateCode).toBeTruthy();
-    certificatePath = certificateRow?.pdfPath ?? null;
+    expect(certificateRow?.imagePath).toMatch(/^certificates\/.+\.png$/);
+    expect(certificateRow?.mimeType).toBe("image/png");
+    expect(certificateRow?.pdfPath).toBe(certificateRow?.imagePath);
+    certificatePath = certificateRow?.imagePath ?? null;
     expect(certificatePath).toBeTruthy();
     const certificateFile = hostStoragePath(certificatePath ?? "");
     expect(fs.existsSync(certificateFile)).toBeTruthy();
-    expect(fs.statSync(certificateFile).size).toBeGreaterThan(1000);
-    const pdfInfo = execFileSync("pdfinfo", [certificateFile], {
-      encoding: "utf8",
-    });
-    expect(pdfInfo).toContain("Pages:");
-    const pdfText = execFileSync("pdftotext", [certificateFile, "-"], {
-      encoding: "utf8",
-    });
-    expect(pdfText).toContain(studentName);
-    expect(pdfText).toContain(courseTitle);
-    expect(pdfText).toContain(certificateRow?.certificateCode ?? "");
-    expect(pdfText).toMatch(/2026/);
+    const certificateFileBuffer = fs.readFileSync(certificateFile);
+    expect(certificateFileBuffer.length).toBeGreaterThan(1000);
+    expect(
+      certificateFileBuffer.subarray(0, 8).toString("hex"),
+    ).toBe("89504e470d0a1a0a");
+    expect(certificateFileBuffer.readUInt32BE(16)).toBe(1123);
+    expect(certificateFileBuffer.readUInt32BE(20)).toBe(794);
+    await expect(
+      studentPage.getByRole("img", {
+        name: new RegExp(`Sertifikat kelulusan ${studentName}`),
+      }),
+    ).toBeVisible();
     const certificateDownloadUrl = await studentPage
       .getByRole("link", { name: "Unduh sertifikat" })
       .getAttribute("href");
     expect(certificateDownloadUrl).toContain("/api/files/certificates/");
+    expect(certificateDownloadUrl).toContain(".png");
     const certificateDownload = await studentPage.request.get(
       `${BASE_URL}${certificateDownloadUrl}`,
     );
     expect(certificateDownload.status()).toBe(200);
-    expect(certificateDownload.headers()["content-type"]).toContain(
-      "application/pdf",
+    expect(certificateDownload.headers()["content-type"]).toContain("image/png");
+    expect(certificateDownload.headers()["cache-control"]).toContain(
+      "private, no-store, max-age=0, must-revalidate",
     );
+    expect(certificateDownload.headers()["x-content-type-options"]).toBe(
+      "nosniff",
+    );
+    const certificateDownloadBytes = await certificateDownload.body();
+    expect(certificateDownloadBytes.subarray(0, 8).toString("hex")).toBe(
+      "89504e470d0a1a0a",
+    );
+    expect(certificateDownloadBytes.readUInt32BE(16)).toBe(1123);
+    expect(certificateDownloadBytes.readUInt32BE(20)).toBe(794);
+
+    // 9b. Admin dapat membuka daftar sertifikat dan meregenerasi PNG.
+    await adminPage.goto("/admin/sertifikat");
+    await expect(
+      adminPage.getByRole("heading", { name: "Sertifikat", exact: true }),
+    ).toBeVisible();
+    await expect(
+      adminPage.getByRole("link", { name: "Template Sertifikat" }),
+    ).toBeVisible();
+    const regenerateRow = adminPage
+      .locator("tr")
+      .filter({ hasText: certificateRow?.certificateCode ?? "" });
+    await expect(regenerateRow).toBeVisible();
+    await regenerateRow.getByRole("button", { name: "Regenerate" }).click();
+    const regenerateDialog = adminPage.getByRole("dialog");
+    await expect(regenerateDialog).toBeVisible();
+    const regenerateResponseWait = adminPage.waitForResponse(
+      (response) =>
+        response.url().includes("/api/admin/certificates/regenerate") &&
+        response.request().method() === "POST",
+    );
+    await regenerateDialog
+      .getByRole("button", { name: "Regenerate", exact: true })
+      .click();
+    const regenerateResponse = await regenerateResponseWait;
+    expect(regenerateResponse.status()).toBe(200);
+    expect(fs.existsSync(certificateFile)).toBeTruthy();
 
     // 10. Forum Q&A dan notifikasi.
     const pendingBefore = Number(
