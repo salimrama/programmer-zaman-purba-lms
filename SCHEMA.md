@@ -1,9 +1,9 @@
 # SCHEMA.md — Database Prisma 7 & State Machine
 
 ## 1. Catatan Teknis Prisma 7
-- Pertahankan file `prisma7.config.ts` yang sudah ada di root proyek; jangan mengubahnya kembali ke format Prisma 5/6.
-- Gunakan driver PostgreSQL resmi (`pg` + `@prisma/adapter-pg`) pada `src/lib/db.ts` sesuai konfigurasi Prisma 7.
-- Seluruh operasi pembuatan nomor urut (`INV-...`, `KLS-...`, `PKT-...`, `PZP-...`) dan perubahan status transaksi wajib dijalankan di dalam `prisma.$transaction(...)`.
+- Pertahankan file `prisma7.config.ts` yang sudah ada di root proyek; jangan mengubahnya kembali ke format Prisma 5/6. Konfigurasi menunjuk skema `prisma/schema.prisma`; Prisma Client di-generate ke `src/generated/prisma` (dijalankan otomatis oleh `npm run build` lewat `prisma generate`).
+- Gunakan driver PostgreSQL resmi (`@prisma/adapter-pg` + `pg`) pada `src/lib/db.ts` sesuai konfigurasi Prisma 7.
+- Seluruh operasi pembuatan nomor urut (`INV-...`, `KLS-...`, `PKT-...`, `KPN-...`, `SIS-...`, `ADM-...`, `PZP-...`) dan perubahan status transaksi wajib dijalankan di dalam `prisma.$transaction(...)`.
 - Indeks performa tambahan untuk halaman berbeban tinggi: `Course @@index([status, createdAt])` (katalog terbit terbaru) dan `Order @@index([status, verifiedAt])` (laporan pendapatan dan filter transaksi terverifikasi).
 
 ---
@@ -123,6 +123,9 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `city` (`String?`)
   - `role` (`Role @default(STUDENT)`)
   - `status` (`UserStatus @default(ACTIVE)`)
+  - `banned` (`Boolean @default(false)`) — Flag blokir dari plugin admin Better Auth; user dengan `banned = true` ditolak saat membuat sesi.
+  - `banReason` (`String?`)
+  - `banExpires` (`DateTime?`)
   - `twoFactorEnabled` (`Boolean @default(false)`)
   - `onboardingData` (`Json?`) — Jawaban 4 langkah onboarding (fokus, pengalaman, minat teknologi maks 3, target waktu)
   - `prefWeeklySummary` (`Boolean @default(true)`)
@@ -133,8 +136,36 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `lastActiveAt` (`DateTime?`)
   - `createdAt` (`DateTime @default(now())`)
   - `updatedAt` (`DateTime @updatedAt`)
+  - Relasi: `sessions`, `accounts`, `twoFactors`, `orders`, `verifiedOrders`, `processedRefunds`, `enrollments`, `quizAttempts`, `quizSessions`, `certificates`, `forumThreads`, `forumReplies`, `forumLikes`, `notifications`, `supportMessages`, `auditLogs`.
 
-### 3.2 Katalog Kelas, Bab, Materi & Kuis
+### 3.2 Tabel Inti Better Auth & Sequence
+Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/lib/auth.ts`, `src/lib/sequence.ts`):
+- **`Session`** (`@@map("session")`):
+  - `id` (`String @id @default(cuid())`)
+  - `expiresAt` (`DateTime`)
+  - `token` (`String @unique`)
+  - `createdAt` (`DateTime @default(now())`), `updatedAt` (`DateTime @updatedAt`)
+  - `ipAddress` (`String?`), `userAgent` (`String?`)
+  - `userId` (`String`) -> relasi `User` (`onDelete: Cascade`), `impersonatedBy` (`String?`)
+  - `@@index([userId])`
+- **`Account`** (`@@map("account")`):
+  - `id` (`String @id @default(cuid())`), `accountId` (`String`), `providerId` (`String`), `userId` (`String`) -> relasi `User` (`onDelete: Cascade`)
+  - `accessToken`, `refreshToken`, `idToken`, `scope`, `password` (`String?`)
+  - `accessTokenExpiresAt`, `refreshTokenExpiresAt` (`DateTime?`)
+  - `createdAt` (`DateTime @default(now())`), `updatedAt` (`DateTime @updatedAt`)
+  - `@@unique([providerId, accountId])`, `@@index([userId])`
+- **`Verification`** (`@@map("verification")`):
+  - `id` (`String @id @default(cuid())`), `identifier` (`String`), `value` (`String`), `expiresAt` (`DateTime`), `createdAt` (`DateTime @default(now())`), `updatedAt` (`DateTime @updatedAt`)
+  - `@@index([identifier])`
+- **`TwoFactor`** (`@@map("twoFactor")`):
+  - `id` (`String @id @default(cuid())`), `secret` (`String`), `backupCodes` (`String`), `userId` (`String`) -> relasi `User` (`onDelete: Cascade`)
+  - `verified` (`Boolean @default(true)`), `failedVerificationCount` (`Int @default(0)`), `lockedUntil` (`DateTime?`)
+  - `@@index([userId])`
+- **`Sequence`** (`@@map("sequence")`):
+  - `key` (`String @id`) — kunci seperti `INV:2612`, `KLS:2612`, `PZP:PZP-GO-2026`
+  - `value` (`Int`) — nilai counter terakhir yang dinaikkan di dalam transaksi untuk kode `INV-...`, `KLS-...`, `PKT-...`, `KPN-...`, `SIS-...`, `ADM-...`, dan `PZP-...`
+
+### 3.3 Katalog Kelas, Bab, Materi & Kuis
 - **`Course`**:
   - `id` (`String @id @default(cuid())`)
   - `code` (`String @unique`) — Format: `KLS-YYMM-XXXX`
@@ -153,6 +184,8 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `certificateTemplateId` (`String?`) — Relasi opsional ke `CertificateTemplate` (`onDelete: SetNull`)
   - `createdAt` (`DateTime @default(now())`)
   - `updatedAt` (`DateTime @updatedAt`)
+  - Relasi: `certificateTemplate` (`CertificateTemplate?`), `chapters`, `orders`, `packageCourses`, `enrollments`, `certificates`, `forumThreads`
+  - Indeks: `@@index([status, category])`, `@@index([status, createdAt])`, `@@index([certificateTemplateId])`
 - **`Chapter`**:
   - `id` (`String @id @default(cuid())`)
   - `courseId` (`String`) -> relasi `Course` (`onDelete: Cascade`)
@@ -184,7 +217,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `explanation` (`String? @db.Text`) — Pembahasan yang muncul setelah siswa menjawab
   - `order` (`Int`)
 
-### 3.3 Paket Bundling
+### 3.4 Paket Bundling
 - **`BundlePackage`**:
   - `id` (`String @id @default(cuid())`)
   - `code` (`String @unique`) — Format: `PKT-YYMM-XXXX`
@@ -207,7 +240,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `order` (`Int`)
   - `@@id([packageId, courseId])`
 
-### 3.4 Rekening, Kupon, Pesanan & Refund
+### 3.5 Rekening, Kupon, Pesanan & Refund
 - **`BankAccount`**:
   - `id` (`String @id @default(cuid())`)
   - `bankName` (`String`) — Contoh: `BCA`, `BRI`, `BNI`, `Mandiri`
@@ -269,7 +302,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `processedById` (`String?`)
   - `createdAt` (`DateTime @default(now())`)
 
-### 3.5 Progres Belajar, Kuis & Sertifikat
+### 3.6 Progres Belajar, Kuis & Sertifikat
 - **`Enrollment`**:
   - `id` (`String @id @default(cuid())`)
   - `userId` (`String`) -> relasi `User`
@@ -305,6 +338,8 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `questionOrder` (`Json`) — Urutan soal dan opsi teracak agar konsisten saat halaman dimuat ulang
   - `submittedAt` (`DateTime?`)
   - `status` (`QuizSessionStatus @default(IN_PROGRESS)`) — `IN_PROGRESS` | `SUBMITTED` | `EXPIRED`
+  - Relasi: `user` (`User`, `onDelete: Cascade`), `material` (`Material`, `onDelete: Cascade`)
+  - Indeks: `@@index([userId, materialId, status])`, `@@index([status, expiresAt])`
 - **`Certificate`**:
   - `id` (`String @id @default(cuid())`)
   - `certificateCode` (`String @unique`) — Format: `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`)
@@ -325,7 +360,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `createdAt` (`DateTime @default(now())`), `updatedAt` (`DateTime @updatedAt`)
   - `courses` (`Course[]`) — Relasi one-to-many: satu template dapat dipakai lintas kelas, dan setiap kelas hanya memiliki satu `Course.certificateTemplateId` nullable. Saat relasi berubah, `hasCertificateTemplate` disinkronkan dengan `Boolean(certificateTemplateId)` dalam transaksi yang sama.
 
-### 3.6 Forum Tanya-Jawab, Notifikasi, Kontak Admin, Audit Log & Email
+### 3.7 Forum Tanya-Jawab, Notifikasi, Kontak Admin, Audit Log & Email
 - **`ForumThread`**:
   - `id` (`String @id @default(cuid())`)
   - `courseId` (`String`) -> relasi `Course` (`onDelete: Cascade`)
@@ -354,15 +389,16 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `link` (`String?`)
   - `isRead` (`Boolean @default(false)`)
   - `createdAt` (`DateTime @default(now())`)
-- **`SupportMessage`**:
+- **`SupportMessage`** (`@@map("support_message")`):
   - `id` (`String @id @default(cuid())`)
-  - `userId` (`String?`) -> relasi `User`
+  - `userId` (`String?`) -> relasi `User` (`onDelete: SetNull`); `null` berarti pengirim tamu (badge `Tamu`), terisi berarti siswa terautentikasi (badge `Siswa`)
   - `senderName` (`String`)
   - `senderEmail` (`String`)
   - `category` (`String`) — `Pembayaran` | `Akses kelas` | `Login` | `Refund` | `Teknis` | `Lainnya`
   - `message` (`String @db.Text`)
-  - `isResolved` (`Boolean @default(false)`)
+  - `isResolved` (`Boolean @default(false)`) — Status penanganan admin di inbox `/admin/pesan` (`false` = Belum selesai, `true` = Sudah selesai)
   - `createdAt` (`DateTime @default(now())`)
+  - `@@index([isResolved, createdAt])`
 - **`AuditLog`**:
   - `id` (`String @id @default(cuid())`)
   - `actorId` (`String`) -> relasi `User`
@@ -370,13 +406,14 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `target` (`String`) — Contoh: `INV-2601-0001`, `Kelas Golang`
   - `detail` (`String`)
   - `createdAt` (`DateTime @default(now())`)
-- **`EmailLog`**:
+- **`EmailLog`** (`@@map("email_log")`):
   - `id` (`String @id @default(cuid())`)
-  - `template` (`String`) — `order_created` | `access_granted` | `certificate_issued` | `password_reset`
+  - `template` (`String`) — Template transaksional `order_created` | `access_granted` | `certificate_issued` | `password_reset`, serta email operasional admin/refund (`admin_invitation`, `admin_account_updated`, `refund_processed`, `admin_notification`)
   - `recipient` (`String`)
   - `status` (`EmailStatus @default(PENDING)`)
   - `errorMessage` (`String?`)
   - `createdAt` (`DateTime @default(now())`)
+  - `@@index([status, createdAt])`
 
 ---
 
@@ -403,9 +440,16 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
 
 ### 4.3 Sequential Learning, Kuis & Sertifikat
 1. **Penguncian Berurutan:** Urutan seluruh materi dalam satu `Course` diratakan berdasarkan `(Chapter.order ASC, Material.order ASC)`. Materi pada indeks `i` hanya dapat diakses jika `i === 0` atau materi pada indeks `i - 1` sudah memiliki `MaterialProgress.isCompleted = true`.
-2. **Evaluasi Kuis:**
-   - Setiap kali siswa membuka atau mengulang materi bertipe `QUIZ`, server mengacak urutan `QuizQuestion` dan urutan 4 opsi jawabannya (dengan memetakan indeks jawaban benar secara aman di server).
-   - Kuis lulus jika `scorePercent >= 85`. Setiap pengiriman jawaban selalu menyimpan `QuizAttempt` dan menandai `MaterialProgress.isCompleted = true` (membuka materi berikutnya) meskipun skor di bawah 85%; review jawaban dan pembahasan hanya diberikan untuk percobaan lulus.
+2. **Evaluasi Kuis Berbasis Sesi (`QuizSession`):**
+   - Saat siswa menekan `Mulai kuis` (`POST /api/learning/quiz/[materialId]/start`), server membuat `QuizSession` dengan `status = IN_PROGRESS`, `startedAt = now`, `expiresAt = startedAt + (jumlahSoal × 5 menit)`, serta `questionOrder` berisi urutan soal dan opsi jawaban yang diacak. Jika masih ada sesi aktif yang belum melewati masa tenggang, sesi yang sama dikembalikan sehingga urutan tetap konsisten saat halaman dimuat ulang. Membuat sesi baru otomatis mengubah sesi lama menjadi `EXPIRED`.
+   - Jawaban diterima selama sesi aktif, dengan masa tenggang kirim 10 detik setelah `expiresAt`; setelah melewati masa tenggang jawaban diabaikan dan sesi kedaluwarsa dicatat `EXPIRED`. Timer habis memicu pengiriman otomatis dari UI dan attempt tersimpan.
+   - Kuis lulus jika `scorePercent >= 85`. Setiap pengiriman (termasuk kedaluwarsa) menyimpan `QuizAttempt`, menandai `MaterialProgress.isCompleted = true` (membuka materi berikutnya) meskipun skor di bawah 85%, dan review jawaban + pembahasan hanya dikembalikan untuk percobaan lulus. `GET /api/learning/quiz/[materialId]` tidak pernah mengirim `correctIndex` atau `explanation`.
 3. **Penerbitan Sertifikat:**
    - Sertifikat hanya boleh diterbitkan atau diklaim jika seluruh materi selesai (`progressPercent == 100`) dan skor terbaik (`MAX(QuizAttempt.scorePercent)`) setiap materi `QUIZ` pada kelas tersebut minimal 85%. Kelas tanpa kuis tidak memerlukan syarat skor kuis. Validasi ini ditegakkan di server pada alur penerbitan/klaim sertifikat.
    - Setelah syarat terpenuhi, sistem menghasilkan nomor urut `{certPrefix}-XXXX`, merender gambar PNG menggunakan Playwright/Chromium pada viewport `bgWidth × bgHeight` dari `CertificateTemplate` kelas (background `storage/templates/...` + overlays teks `layoutConfig`), atau fallback desain default `1123 × 794` bila kelas belum punya template kustom, menyimpannya ke `storage/certificates/{safeCode}.png`, lalu membuat record `Certificate` dengan `imagePath`, `mimeType = image/png`, dan `pdfPath` mengarah ke PNG yang sama. File PDF lama tetap dipertahankan dan dapat diunduh.
+   - Perubahan template/penugasan kelas tidak menimpa sertifikat yang sudah terbit; hanya aksi admin `Regenerate` (per sertifikat atau massal) yang merender ulang record menjadi PNG dengan template terbaru kelas.
+
+### 4.4 Inbox Pesan Kontak (`SupportMessage`)
+1. **Pembuatan:** `POST /api/public/contact` memvalidasi kategori `CONTACT_CATEGORIES`, panjang pesan, dan rate limit per IP; menyimpan `SupportMessage` dengan `userId = null` untuk tamu atau ID siswa jika sesi aktif. `isResolved` awalnya `false`.
+2. **Tindak Lanjut Admin:** Admin dapat melihat daftar dengan filter pencarian/kategori/status (`GET /api/admin/support-messages`), lalu mengubah `isResolved` melalui `PATCH /api/admin/support-messages/[id]` (`true` = Selesai, `false` = Buka kembali). Setiap perubahan dan penghapusan menulis `AuditLog`.
+3. **Penghapusan:** Hanya `SUPER_ADMIN` yang dapat memanggil `DELETE /api/admin/support-messages/[id]`, dengan konfirmasi di UI.

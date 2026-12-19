@@ -39,14 +39,18 @@ Antarmuka mengusung gaya **Editorial Neo-Brutalist**: perpaduan latar krem hanga
 ---
 
 ## 3. Tipografi
-Konfigurasikan dua keluarga font melalui `next/font/google`:
-1. **`font-serif` (`Playfair Display` atau `Newsreader`):**
+Konfigurasikan dua keluarga font utama melalui `next/font/google` di `src/app/layout.tsx`:
+1. **`font-serif` (`Playfair Display`):**
+   - Variabel `--font-playfair`, bobot `500` dan `600`, dipetakan ke token Tailwind `--font-serif`.
    - Digunakan untuk logo teks `Programmer Zaman Purba`, seluruh judul halaman (`H1`), judul kartu kelas/paket, angka besar (`404`, `500`, `01`, `02`), harga utama (`Rp600.000`), dan nilai angka kartu KPI admin.
    - Bobot `500`–`600`, `tracking-tight` (`-0.02em`).
-2. **`font-sans` (`Plus Jakarta Sans` atau `Inter`):**
+2. **`font-sans` (`Plus Jakarta Sans`):**
+   - Variabel `--font-jakarta`, bobot `400`, `500`, `600`, `700`, dipetakan ke token Tailwind `--font-sans`.
    - Digunakan untuk teks paragraf, label formulir, header & isi tabel, badge status, tombol, dan menu navigasi.
 3. **Eyebrow Label (Kategori / Breadcrumb di atas H1):**
    - `text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5C635A]` (contoh: `KATALOG`, `PAKET BELAJAR`, `AKUN SAYA`, `OVERVIEW / PESANAN`).
+4. **Font Offline Sertifikat:**
+   - Enam keluarga font tersedia lokal di `assets/fonts/` untuk render PNG dan editor template sertifikat: `Playfair Display`, `Plus Jakarta Sans`, `Tinos`, `Lora`, `Great Vibes`, dan `JetBrains Mono` (didaftarkan di `src/lib/certificate-fonts.ts` dengan bobot masing-masing). Font tidak dimuat dari jaringan eksternal saat render.
 
 ---
 
@@ -102,6 +106,7 @@ Konfigurasikan dua keluarga font melalui `next/font/google`:
   - `/masuk`: Kartu form putih di kiri (`AKUN / Masuk`), kartu informasi limau (`#B8E356`) di kanan bertuliskan angka besar `01` dan judul serif `Lanjut belajar dengan arah yang jelas.`.
   - `/daftar`: Kartu informasi ungu (`#9E8FB2`) di kiri bertuliskan angka besar `02` dan judul serif `Mulai dari nol, sampai bisa.`, kartu form putih di kanan (`AKUN / Daftar`).
   - `/admin/masuk`: Kartu form putih di kiri (`PANEL ADMIN / Masuk admin`), kartu informasi limau (`#B8E356`) di kanan dengan ikon gembok dan judul serif `Kelola pesanan, kelas, dan siswa dari satu tempat.`.
+- **Animated Auth (`framer-motion`):** `/masuk` dan `/daftar` memakai `AnimatedAuthCard` (satu kartu berbingkai `rounded-2xl border-2 border-[#182218] shadow-[6px_6px_0_#182218]`) dengan panel informasi limau/ungu yang meluncur antar-sisi memakai spring saat beralih mode Masuk/Daftar, form berganti dengan `AnimatePresence`, dan teks panel memakai stagger reveal. Di layar kecil tersedia segmented switch `Masuk`/`Daftar` di atas kartu. `/admin/masuk` memakai `AnimatedAuthEntrance` (fade/scale halus saat mount). Semua animasi menghormati `prefers-reduced-motion` melalui `useReducedMotion`/`MotionConfig reducedMotion="user"`.
 
 ### 5.4 Ilustrasi Tumpukan Kartu (*Stacked Cards*)
 - Digunakan pada header halaman **Semua kelas** (`Kategori populer: AI Agent`) dan **Paket kelas** (`PAKET 01: Fullstack`).
@@ -128,11 +133,12 @@ Konfigurasikan dua keluarga font melalui `next/font/google`:
 - **State Aktif & Fokus:** item aktif memakai latar `#182218` dengan teks limau atau latar krem berborder ink; navigasi keyboard tidak memindahkan fokus keluar dari input. Baris info hasil fuzzy memakai pita tipis `border-[1.5px] border-ink bg-sand` dengan chip kategori limau dan tautan `Reset filter`.
 
 ### 5.8 Panel Admin Shell (`/admin/*`)
-- **Sidebar Kiri Tetap (`w-60 bg-[#182218] text-[#FAF9F5] shrink-0 flex flex-col justify-between p-4`):**
+- **Sidebar Kiri Tetap (`w-60 bg-[#182218] text-[#FAF9F5] shrink-0 flex flex-col justify-between p-4`, `lg:sticky lg:top-0 lg:h-screen`):**
+  - Pada layar di bawah `lg`, tersedia bar atas olive dengan tombol `Menu` (target sentuh minimal 44px) yang membuka drawer sidebar `w-72` dengan overlay gelap, fokus terperangkap, dan dapat ditutup dengan `Escape`/tombol tutup.
   - Header logo: Kotak hijau limau `w-8 h-8 rounded-lg bg-[#B8E356]` + `Programmer Zaman Purba` & subjudul `Panel admin`.
   - Kelompok menu dengan label kategori `10px uppercase tracking-wider text-[#8C968A]`:
     - `OVERVIEW`: `Dashboard`, `Pesanan`, `Kelas`, `Paket`
-    - `MANAGEMENT`: `Siswa`, `Admin`, `Kupon`, `Sertifikat`, `Audit log`, `Forum` (dengan pill counter limau jika ada pertanyaan menunggu)
+    - `MANAGEMENT`: `Siswa`, `Admin` (khusus `SUPER_ADMIN`), `Kupon`, `Sertifikat`, `Audit log`, `Forum` (dengan pill counter limau jika ada pertanyaan menunggu), `Pesan` (dengan pill counter limau jika ada pesan kontak belum selesai)
     - `REPORTS`: `Pendapatan`, `Rekening`
     - `ACCOUNT`: Kartu ringkasan profil admin (`rounded-xl border border-[#2F3E2F] p-2.5` berisi avatar inisial, username, dan role `Admin utama` / `Admin`), menu `Pengaturan akun`, tombol penuh `Lihat situs` (`bg-[#B8E356] text-[#182218]`), dan tombol penuh `keluar` (`bg-[#F26444] text-white`).
 - **Tabel Data Admin:**
@@ -140,3 +146,9 @@ Konfigurasikan dua keluarga font melalui `next/font/google`:
   - Baris data berselang-seling `#FAF9F5` dan `#F4F2EC` dengan teks rata tengah/kiri rapi dan tombol aksi brutalist kecil di kolom terakhir.
 - **Toast Notifikasi (Pojok Kanan Bawah):**
   - Kartu mengambang `rounded-xl border border-[#D8D4C9] bg-[#FAF9F5] shadow-md p-3.5 flex items-start gap-3` dengan ikon centang (`✓`) atau peringatan (`⚠`), judul tebal, dan deskripsi 1 baris.
+
+### 5.9 Sub-tab Sertifikat, Editor Template & Inbox Pesan Admin
+- **Sub-tab Admin (`/admin/sertifikat`):** Navigasi pill horizontal `Sertifikat Terbit` dan `Template Sertifikat`; tab aktif memakai `border-ink bg-olive text-surface`, tab nonaktif `border-subtle bg-surface text-ink hover:border-ink`. Halaman diawali 3 kartu KPI (kartu pertama limau) dan tabel/grid kartu memakai pola panel admin yang sama.
+- **Kartu Template Sertifikat:** Grid kartu `card-3d rounded-2xl bg-surface p-4` dengan thumbnail `rounded-xl border border-subtle bg-sand` (`object-contain`), nama serif, dimensi `W × H px`, chip kelas pemakai berborder subtle, dan tombol aksi `admin`/`secondary`/`danger`.
+- **Editor Template Visual (`react-konva`):** Dua panel utama; panel kontrol di kiri memakai input/select/pill group standar, kanvas pratinjau di kanan menampilkan background dengan overlay teks yang bisa digeser/diubah lebarnya (`Konva.Transformer` dengan anchor kiri-tengah/kanan-tengah) serta garis bantu tengah saat snap. Tombol `Simpan template` dan `Unduh pratinjau PNG` ditempatkan aksi utama.
+- **Inbox Pesan (`/admin/pesan`):** Header admin, 3 kartu KPI (`Total pesan`, `Belum selesai`, `Sudah selesai`), form filter `rounded-2xl border border-subtle bg-surface p-4`, tabel `AdminTable` dengan badge status `Selesai`/`Belum selesai`, dan modal detail `max-w-2xl` berisi ringkasan metadata di kotak `bg-cream`, tombol `Salin email`/`Balas via email`, aksi `Tandai selesai`/`Buka kembali`, serta `Hapus pesan` (khusus `SUPER_ADMIN`, dengan modal konfirmasi).

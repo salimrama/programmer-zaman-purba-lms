@@ -38,15 +38,18 @@ SMTP_PORT="587"
 SMTP_USER="smtp-user"
 SMTP_PASS="smtp-password"
 SMTP_FROM="no-reply@domain-anda.id"
+CERT_SIGNER_NAME="Nama Penanda Tangan"
+CERT_SIGNER_TITLE="Founder, Programmer Zaman Purba"
+CHROMIUM_EXECUTABLE_PATH="/usr/bin/chromium"
 ```
 
-Generate secret acak:
+`docker-compose.prod.yml` tidak menjalankan service `mailpit`; `SMTP_HOST` produksi wajib mengarah ke server SMTP eksternal (jangan memakai nilai pengembangan `mailpit`). Generate secret acak:
 
 ```bash
 openssl rand -base64 48
 ```
 
-Pastikan folder `storage/` berisi subfolder `articles`, `avatars`, `certificates`, `proofs`, `slides`, `templates`, `videos`, dan template `storage/templates/certificate-base.pdf`.
+Pastikan folder `storage/` berisi subfolder `articles`, `avatars`, `certificates`, `proofs`, `slides`, `templates`, `videos` dan dapat ditulis user container `uid=1000(node)` (contoh: `sudo chown -R 1000:1000 storage`). Gambar background template sertifikat diunggah admin ke `storage/templates/`, sedangkan font offline untuk render PNG sertifikat berada di `assets/fonts/` dan disalin ke image Docker. Image `runner` sudah memasang Chromium/Playwright (`CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium`) serta LibreOffice headless untuk konversi `.ppt`/`.pptx`; tidak perlu memasang keduanya di host. File lama `storage/templates/certificate-base.pdf` tidak lagi menjadi dependency aktif penerbitan sertifikat PNG.
 
 ## 3. Build dan Jalankan Produksi
 
@@ -55,7 +58,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml ps
 ```
 
-Inisialisasi database dan akun awal:
+Inisialisasi database dan akun awal (jalankan juga `prisma db push` setelah update skema, setelah backup):
 
 ```bash
 docker compose -f docker-compose.prod.yml exec app npx prisma db push
@@ -210,11 +213,11 @@ Lakukan rotasi minimal setiap 90 hari atau segera setelah ada indikasi kebocoran
 - [ ] Port `5432` dan `1025`/`8025` tidak terbuka ke publik.
 - [ ] `docker compose -f docker-compose.prod.yml ps` menunjukkan `app` dan `db` sehat.
 - [ ] `prisma db push` dan `prisma seed` sudah dijalankan; password admin awal sudah diganti.
-- [ ] `storage/templates/certificate-base.pdf` tersedia dan permission folder storage dapat ditulis container.
+- [ ] `storage/` dan seluruh subfoldernya dapat ditulis `uid=1000(node)` serta `assets/fonts/` tersedia di image (font lokal sertifikat PNG).
 - [ ] SMTP produksi teruji (email order_created, access_granted, certificate_issued masuk).
 - [ ] Backup manual pertama berhasil dan file arsip tersimpan di lokasi aman.
 - [ ] Cron backup harian dan monitoring log sudah aktif.
-- [ ] Smoke test halaman publik, login admin, proteksi rute siswa/admin, upload bukti, dan unduh sertifikat lulus.
+- [ ] Smoke test halaman publik, login admin, proteksi rute siswa/admin, upload bukti, konversi slide PPTX/PDF, render/unduh sertifikat PNG, dan unduh file privat lulus.
 - [ ] Log aplikasi bersih dari error berulang dan secret tidak tercetak di log.
 - [ ] 2FA aktif untuk akun admin utama dan daftar admin sudah diperiksa.
 - [ ] Prosedur restore sudah pernah diuji di staging.

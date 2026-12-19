@@ -11,7 +11,7 @@
 2. **Siswa (`STUDENT`):**
    - Registrasi & Login (mendukung 2FA TOTP), Onboarding 4 langkah, Checkout kelas/paket, unggah bukti transfer, mengajukan *refund*, belajar materi berurutan, mengerjakan kuis acak, berdiskusi di forum materi, mengunduh sertifikat PNG, serta mengelola profil & notifikasi.
 3. **Admin (`ADMIN`):**
-   - Mengelola seluruh operasional panel admin: verifikasi pembayaran pesanan, memproses pengajuan *refund*, mengelola kelas/bab/materi/kuis/sertifikat, paket *bundling*, kupon diskon, data siswa, forum tanya-jawab, serta laporan pendapatan & rekening.
+   - Mengelola seluruh operasional panel admin: verifikasi pembayaran pesanan, memproses pengajuan *refund*, mengelola kelas/bab/materi/kuis/sertifikat, paket *bundling*, kupon diskon, data siswa, forum tanya-jawab, inbox pesan kontak (`/admin/pesan`), serta laporan pendapatan & rekening.
 4. **Admin Utama (`SUPER_ADMIN`):**
    - Memiliki seluruh hak akses `ADMIN` ditambah manajemen akun Admin (menambah admin baru, mengubah peran `Admin`/`Admin utama`, menonaktifkan, atau menghapus akun admin).
    - Akun `SUPER_ADMIN` pertama otomatis dibuat saat inisialisasi database (*seeding*) menggunakan variabel `ADMIN_DEFAULT_*` di `.env`.
@@ -33,15 +33,15 @@
     4. **Target Waktu Belajar:** Pilih ritme mingguan (`Santai 1–3 jam`, `Rutin 4–7 jam`, `Intensif 8+ jam`).
   - Hasil onboarding disimpan di `User.onboardingData` untuk menampilkan rekomendasi kelas di Beranda dan halaman kelulusan.
 - **Halaman Sistem & Error:**
-  - `/not-found` (`404 Halaman tidak ditemukan` dengan tombol `Kembali ke beranda` dan `Jelajahi kelas`).
-  - `/error` (`500 Ada gangguan sistem` dengan tombol `Coba lagi` dan `Hubungi admin`).
+  - Halaman 404 (`not-found.tsx` dengan `404 Halaman tidak ditemukan` dan tombol `Kembali ke beranda` dan `Jelajahi kelas`).
+  - Halaman error (`error.tsx` dengan `500 Ada gangguan sistem` dan tombol `Coba lagi` dan `Hubungi admin`).
   - `/sesi-berakhir` (`Sesi kamu berakhir` dengan tombol `Masuk` dan `Kembali ke beranda`).
-  - Halaman fallback offline (`Koneksi terputus`).
+  - Halaman fallback offline (`/offline`, `Koneksi terputus`).
 
 ### 3.2 Katalog Kelas & Paket Bundling
 - **Beranda (`/`):** Menampilkan *hero section* editorial, sorotan kategori populer, paket unggulan, daftar kelas pilihan/rekomendasi, serta ajakan mendaftar.
 - **Semua Kelas (`/kelas`):**
-  - Pencarian *fuzzy* toleran salah ketik dan singkatan/alias teknologi (contoh: `databs` → `Database SQL`, `dtbs`/`db`/`sql` → kategori `Database`, `js` → `JavaScript`, `golng` → `Golang`, `pyton` → `Python`) dengan urutan prioritas judul, kategori, deskripsi, kode kelas, lalu judul bab/materi. Kata kunci multi-kata dicocokkan per kata dan pencarian tetap dibatasi pada data `PUBLISHED`.
+  - Pencarian *fuzzy* toleran salah ketik dan singkatan/alias teknologi (contoh: `databs` → `Database SQL`, `dtbs`/`db`/`sql` → kategori `Database`, `js` → `JavaScript`, `golng` → `Golang`, `pyton` → `Python`) dengan urutan prioritas judul, kategori, kode kelas, deskripsi, lalu judul bab/materi. Kata kunci multi-kata dicocokkan per kata dan pencarian tetap dibatasi pada data `PUBLISHED`.
   - Filter kategori berbentuk *pill* (`Semua`, `AI Agent`, `Arsitektur`, `Database`, `DevOps`, `Framework`, `Fundamental`, `Mobile`, `Pemrograman`, `Quality Assurance`, `Tools`). Perubahan kata kunci maupun filter selalu mengembalikan ke halaman pertama.
   - Kotak `Cari kelas...` menampilkan *dropdown* saran langsung (*debounce* ±220ms, pembatalan permintaan lama) berisi chip kategori terkait (`Database →`), maksimal 6 kelas (judul, kategori, harga, dan alasan kecocokan bila bukan kecocokan judul), maksimal 3 paket terkait, serta tautan `Lihat semua hasil untuk "{kata kunci}" →`. Mendukung navigasi keyboard (`ArrowDown`, `ArrowUp`, `Enter`, `Escape`), tombol hapus `X`, dan menutup saat klik di luar.
   - Jika hasil teratas cocok karena salah ketik/alias, tampil baris info `Menampilkan hasil yang mirip dengan "{kata kunci}"` beserta chip kategori terkait dan tombol `Reset filter`. Paket yang memuat kelas terkait ditampilkan di bagian `Paket yang juga memuat materi terkait` di bawah grid kelas meskipun hasil kelas kosong.
@@ -103,12 +103,14 @@
   1. **Video:** Pemutar `@vidstack/react` yang mendukung streaming video lokal `.mp4` melalui `/api/files/videos/...` (dengan dukungan *HTTP Range Request `206 Partial Content`*) maupun embed YouTube, disertai tombol `Tandai selesai`.
   2. **Artikel:** Merender konten *rich-text* JSON Tiptap dengan gambar sampul, tag kategori, blok kode sintaks, dan tombol `Tandai selesai`.
   3. **Slide:** Penampil dokumen PDF interaktif menggunakan `react-pdf` dengan navigasi halaman (`4 / 24`), tombol `Unduh PDF`, dan tombol `Unduh PPTX` (jika admin mengunggah `.ppt`/`.pptx`, backend otomatis mengonversinya menjadi `.pdf` via LibreOffice headless).
-  4. **Kuis:**
-     - Menampilkan soal pilihan ganda satu per satu lengkap dengan progress bar soal.
-     - **Passing Grade:** Kuis dinyatakan lulus apabila **skor jawaban benar $\ge 85\%$**.
-     - Setiap jawaban yang dikirim siswa selalu menyimpan percobaan, skor, status lulus, dan jawaban, lalu menandai materi kuis selesai (`MaterialProgress.isCompleted = true`) serta membuka materi berikutnya meskipun skor di bawah 85% (*Navigasi Kuis Bebas Lanjut*).
+  4. **Kuis (berbasis sesi server dengan timer):**
+     - Menampilkan halaman pembuka kuis dengan tombol `Mulai kuis`; setelah dimulai, soal pilihan ganda tampil satu per satu lengkap dengan progress bar soal dan timer `Sisa waktu`.
+     - **Batas Waktu:** Setiap soal memiliki waktu **5 menit** (total durasi = jumlah soal × 5 menit). Timer dihitung otoritatif di server melalui `QuizSession` (`startedAt`, `expiresAt`, `status`), tetap berjalan meskipun halaman dimuat ulang. Saat waktu habis, jawaban dikirim otomatis. Tersedia toleransi pengiriman 10 detik setelah `expiresAt`; setelah melewati toleransi tersebut jawaban dianggap tidak dijawab.
+     - **Passing Grade:** Kuis dinyatakan lulus apabila **skor jawaban benar >= 85%**.
+     - Setiap jawaban yang dikirim siswa selalu menyimpan percobaan (`QuizAttempt`), skor, status lulus, dan jawaban (termasuk sesi yang kedaluwarsa dengan status `EXPIRED`), lalu menandai materi kuis selesai (`MaterialProgress.isCompleted = true`) serta membuka materi berikutnya meskipun skor di bawah 85% (*Navigasi Kuis Bebas Lanjut*).
      - Jika lulus (`>= 85%`), sistem menampilkan mode tinjauan (*review*) berisi status benar/salah tiap soal beserta **Pembahasan** dari admin.
-     - Jika belum mencapai 85%, siswa tetap dapat lanjut ke materi berikutnya, melihat ajakan **`Ulangi kuis`**, dan tidak menerima kunci jawaban maupun pembahasan. Setiap kali kuis diulang, **urutan soal dan urutan opsi jawaban (A/B/C/D) wajib diacak ulang** oleh server.
+     - Jika belum mencapai 85%, siswa tetap dapat lanjut ke materi berikutnya, melihat ajakan **`Ulangi kuis`**, dan tidak menerima kunci jawaban maupun pembahasan.
+     - Urutan soal dan urutan opsi jawaban (A/B/C/D) diacak oleh server saat sesi baru dibuat melalui `POST /api/learning/quiz/[materialId]/start` dan disimpan pada `QuizSession.questionOrder` agar konsisten selama sesi aktif. Memuat ulang halaman memakai sesi aktif yang sama; memulai percobaan baru (setelah submit/kedaluwarsa) mengacak ulang urutan soal dan opsi. `GET /api/learning/quiz/[materialId]` tidak mengembalikan `correctIndex` maupun `explanation`.
 - **Diskusi Materi & Soal:**
   - Tersedia di bawah setiap materi. Siswa dapat mengirim pertanyaan baru dan menekan tombol `Suka` pada pertanyaan lain. Balasan dari admin ditampilkan dalam kotak berbingkai tegas dengan badge hitam `Admin`.
 
@@ -119,21 +121,22 @@
   1. Menghasilkan kode unik `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`).
   2. Merender gambar PNG menggunakan Playwright/Chromium dengan viewport tepat sebesar `bgWidth × bgHeight` dari template kustom kelas (background di `storage/templates/` dan 4 field teks pada `layoutConfig`), atau memakai fallback desain default Programmer Zaman Purba `1123 × 794` bila kelas belum memiliki `CertificateTemplate` kustom, lalu menyimpannya ke `storage/certificates/{safeCode}.png`.
   3. Membuat record `Certificate` (`imagePath`, `mimeType = image/png`, dan `pdfPath` diisi path PNG yang sama), mengirim notifikasi dalam aplikasi, dan mengantrekan email `certificate_issued`. Record lama dengan `pdfPath` PDF tetap dapat diunduh.
+- Perubahan template atau penugasan template kelas hanya berlaku untuk sertifikat lulusan baru; sertifikat yang sudah terbit tidak otomatis ditimpa. Rendering ulang hanya terjadi jika admin menjalankan aksi `Regenerate` (per sertifikat atau massal) yang mengubah record menjadi PNG dengan template terbaru kelas.
 - Halaman kelulusan menampilkan banner limau `Selamat, kelas selesai!`. Bila syarat kuis belum terpenuhi, halaman menampilkan status **`Sertifikat belum bisa diklaim`** beserta skor terbaik saat ini, target minimal 85%, daftar kuis yang belum memenuhi target, dan tombol cepat `Ulangi kuis`. Bila sudah memenuhi, halaman menampilkan pratinjau gambar PNG langsung (atau fallback pratinjau/link PDF untuk record lama) dengan tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan jumlah materi/bab/kuis, serta 2 kartu rekomendasi kelas berikutnya.
 
 ### 5.4 Notifikasi & Profil Siswa
 - **Notifikasi (`/notifikasi`):** Menampilkan daftar pemberitahuan transaksi, aktivasi kelas, balasan admin di forum, dan terbitnya sertifikat beserta tombol tandai sudah dibaca.
-- **Profil (`/profil`):** Kartu ringkasan akun + `Ubah foto` (maks 2 MB), modal `Ubah data pribadi` (nama, WhatsApp, kota), modal `Ubah kata sandi` (dengan indikator kekuatan password), aktivasi `Verifikasi dua langkah` (QR code TOTP + kode verifikasi), serta *switch* `Preferensi email`.
+- **Profil (`/profil`):** Kartu ringkasan akun + `Ubah foto` (maks 2 MB), modal `Ubah data pribadi` (nama, WhatsApp, kota), modal `Ubah kata sandi` (dengan indikator kekuatan password), aktivasi `Verifikasi dua langkah` (QR code TOTP + kode verifikasi), serta dua *switch* `Preferensi email` (`Ringkasan kelas mingguan` dan `Promo dan penawaran`).
 
 ---
 
 ## 6. Spesifikasi Panel Admin (`/admin/*`)
-Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware yang mewajibkan peran `ADMIN` atau `SUPER_ADMIN` dengan status `ACTIVE`. Setiap aksi perubahan data wajib menulis entri ke `AuditLog`.
+Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware sesi (`src/middleware.ts`) dan pemeriksaan server `requireAdminPage`/`requireAdminApi` yang mewajibkan peran `ADMIN` atau `SUPER_ADMIN` dengan status `ACTIVE` (aksi khusus manajemen admin memakai `requireSuperAdminPage`/`requireSuperAdminApi`). Setiap aksi perubahan data wajib menulis entri ke `AuditLog`.
 
 1. **Dashboard (`/admin`):**
-   - Menampilkan KPI utama (Total pendapatan, Pesanan menunggu verifikasi, Siswa aktif, Pertanyaan forum menunggu jawaban) serta daftar pesanan terbaru yang perlu segera diverifikasi.
+   - Menampilkan 4 KPI utama (`Total siswa`, `Pesanan baru` 7 hari, `Pendapatan 30 hari`, `Antrean email`), widget `Antrean email` (angka `Menunggu`, `Terkirim`, `Gagal` dan tabel 6 log email terbaru), tabel `Pesanan terbaru` (5 pesanan), daftar `Aktivitas terbaru` (5 `AuditLog`), dan kartu hijau limau `Ringkasan` (`Kelas aktif`, `Siswa baru (7 hari)`, `Sertifikat diterbitkan`).
 2. **Pesanan & Verifikasi (`/admin/pesanan` & `/admin/pesanan/[invoice]`):**
-   - Sub-tab navigasi: `Semua pesanan`, `Verifikasi pembayaran`, dan `Refund` (disertai counter jumlah permintaan menunggu).
+   - Sub-tab navigasi: `Semua pesanan`, `Verifikasi pembayaran`, dan `Refund` (disertai counter jumlah permintaan menunggu). Tab refund memiliki KPI `Perlu diproses`, `Diproses`, `Selesai`, dan `Ditolak`.
    - KPI cards (`Menunggu verifikasi`, `Disetujui`, `Ditolak`, `Kedaluwarsa`), pencarian invoice/email, filter status, dan filter rentang tanggal.
    - Halaman detail pesanan: melihat bukti transfer ukuran penuh, menekan **`Setujui pembayaran`** (mengaktifkan `Enrollment` kelas/paket, menambah `usedCount` kupon, mengirim email `access_granted`) atau **`Tolak pembayaran`** (mengisi alasan penolakan).
 3. **Manajemen Refund (`/admin/pesanan?tab=refund` & detail refund):**
@@ -143,8 +146,9 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware ya
      - Progres `> 20%` $\rightarrow$ Rekomendasi **`0%`**
    - Admin dapat menerima angka rekomendasi atau memasukkan persentase/nominal akhir sesuai kebijakan, lalu memproses status (`Diproses` $\rightarrow$ `Selesai` atau `Ditolak`). Saat status menjadi `Selesai` (`REFUNDED`), sistem otomatis mencabut akses belajar siswa (`EnrollmentStatus.REVOKED`).
 4. **Manajemen Kelas & Materi (`/admin/kelas`, `/tambah`, `/[id]/edit`):**
-   - Form metadata kelas (`ID kelas` terkunci otomatis `KLS-YYMM-XXXX`, nama kelas, kategori, harga, status `Draft`/`Terbit`, deskripsi singkat).
-   - **Sertifikat Kelas:** Relasi 1 template : N kelas dan 1 kelas : maks 1 template melalui `Course.certificateTemplateId` nullable; `hasCertificateTemplate` selalu disinkronkan dalam transaksi yang sama. Status `Terbit` hanya bisa dipilih jika `certificateTemplateId !== null`. Bagian Sertifikat kelas memakai dropdown `Template sertifikat` (1 pilihan), tombol `Edit desain` dan `+ Buat baru` ke editor visual dengan `?courseId=...`, serta keterangan bahwa perubahan template hanya berlaku untuk lulusan baru.
+   - Form metadata kelas (`ID kelas` terkunci otomatis `KLS-YYMM-XXXX`, nama kelas, kategori, level, harga normal, tema kartu, status `Draft`/`Terbit`, deskripsi singkat).
+   - **Metode Diskon Kelas:** Pilihan `Tanpa diskon`, `Potongan nominal (Rp)`, `Potongan persen (%)`, atau `Harga langsung (Rp)` dengan pratinjau harga akhir dan badge `Gratis (Rp0)` bila harga akhir 0. Validasi server menyimpan `price` (>= 0) dan `discountPrice` opsional (0 sampai lebih kecil dari harga normal).
+   - **Sertifikat Kelas:** Relasi 1 template : N kelas dan 1 kelas : maks 1 template melalui `Course.certificateTemplateId` nullable; `hasCertificateTemplate` selalu disinkronkan dalam transaksi yang sama. Status `Terbit` hanya bisa dipilih jika `certificateTemplateId !== null`. Bagian Sertifikat kelas memakai dropdown `Template sertifikat` (1 pilihan), tombol `Edit desain` dan `+ Buat baru` ke editor visual dengan `?courseId=...`, pratinjau thumbnail template terpilih di bawah form, serta keterangan bahwa perubahan template hanya berlaku untuk lulusan baru.
    - **BAB & Materi:** Tambah/hapus/urutkan BAB (dengan tombol `Sembunyikan`/`Tampilkan` isi bab), tambah/edit 4 tipe materi (`Video` lokal/YouTube + toggle `Free preview`, `Artikel` editor Tiptap + gambar sampul, `Kuis` bank soal + 4 pilihan + kunci + pembahasan, `Slide` unggah PDF/PPTX + konversi otomatis ke PDF).
 5. **Manajemen Paket (`/admin/paket`, `/tambah`, `/[id]/edit`):**
    - Kelola paket *bundling* (`PKT-YYMM-XXXX`), pilih kelas-kelas di dalam paket, aktifkan penanda `Paling lengkap`, dan pilih 3 metode harga (`Potongan nominal`, `Diskon persen`, atau `Harga tetap`).
@@ -168,6 +172,10 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware ya
 13. **Profil & Pengaturan Akun Admin (`/admin/profil`, `/admin/pengaturan`):**
     - Halaman profil admin dengan modal `Ubah profil` (memerlukan konfirmasi kata sandi saat ini untuk menyimpan perubahan) dan modal `Ganti password`.
     - Halaman pengaturan akun untuk mengubah kata sandi dan mengatur *checkbox* notifikasi email admin (`Email pesanan baru`, `Email pembayaran masuk`, `Ringkasan harian`).
+14. **Inbox Pesan Kontak Admin (`/admin/pesan`):**
+    - Menampilkan 3 KPI (`Total pesan`, `Belum selesai`, `Sudah selesai`), filter pencarian (nama/email/isi pesan), filter kategori (`Pembayaran`, `Akses kelas`, `Login`, `Refund`, `Teknis`, `Lainnya`), dan filter status (`Belum selesai`/`Sudah selesai`) dengan paginasi server-side (default 10, maksimal 50 per halaman).
+    - Tabel pesan menampilkan waktu, pengirim dengan badge `Siswa`/`Tamu`, kategori, cuplikan isi, status, dan tombol `Lihat detail` yang membuka modal detail: salin email, tautan `Balas via email`, tautan profil siswa (jika akun terdaftar), isi pesan penuh, tombol `Tandai selesai`/`Buka kembali`, dan tombol `Hapus pesan` yang hanya tersedia untuk `SUPER_ADMIN` dengan konfirmasi. Perubahan status dan penghapusan tercatat di `AuditLog`.
+    - Menu `Pesan` di sidebar admin menampilkan counter limau untuk pesan yang belum selesai; item menu `Admin` hanya tampil untuk `SUPER_ADMIN`.
 
 ---
 
@@ -176,4 +184,5 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware ya
   - Setiap 5 menit: mengecek pesanan `PENDING_PAYMENT` yang telah melewati `expiresAt` (24 jam) dan mengubah statusnya menjadi `EXPIRED`.
   - Setiap hari pukul 02.00 WIB: menghapus data `AuditLog` yang berusia lebih dari 90 hari.
 - **Email Transaksional (`nodemailer` -> Mailpit di Docker / SMTP di produksi):**
-  - Mencatat setiap pengiriman di `EmailLog` untuk template: `order_created`, `access_granted`, `certificate_issued`, `password_reset`, serta notifikasi operasional admin.
+  - Mencatat setiap pengiriman di `EmailLog`. `src/lib/mailer.ts` mendukung template transaksional `order_created`, `access_granted`, `certificate_issued`, dan `password_reset` (template reset tersedia di mailer, alur forgot-password belum terhubung ke endpoint/Better Auth saat ini), serta email operasional admin/refund seperti `admin_invitation`, `admin_account_updated`, `refund_processed`, dan `admin_notification`.
+  - Status pengiriman dicatat sebagai `PENDING`, `SENT`, atau `FAILED` dengan pesan galat bila gagal.
