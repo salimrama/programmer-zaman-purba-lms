@@ -1,18 +1,27 @@
-import type { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db";
 import { requireApiSession } from "../../_lib/auth";
 import { ApiError, apiErrorResponse, readJsonBody } from "../../_lib/errors";
+import { assertMaterialAccessible } from "../../_lib/learning";
 import {
-  assertMaterialAccessible,
-  completeMaterial,
-  shuffleArray,
-} from "../../_lib/learning";
-import type { QuizReviewItem, QuizSubmitResult } from "@/components/player/types";
-import { isQuizScorePassing } from "@/lib/learning-rules";
+  buildQuizSessionPayload,
+  expireQuizSession,
+  findActiveQuizSession,
+  isSessionPastGrace,
+  loadQuizQuestions,
+  submitQuizSessionAttempt,
+} from "../../_lib/quiz-session";
+import {
+  getQuizDurationSeconds,
+  QUIZ_SECONDS_PER_QUESTION,
+} from "@/lib/quiz-config";
+import type {
+  QuizSessionPayload,
+  QuizSubmitResult,
+} from "@/components/player/types";
 
 const submitSchema = z.object({
+  sessionId: z.string().min(1, "Sesi kuis tidak valid").optional(),
   answers: z
     .array(
       z.object({
@@ -22,28 +31,6 @@ const submitSchema = z.object({
     )
     .max(200, "Jumlah jawaban terlalu banyak"),
 });
-
-function parseOptions(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter((item): item is string => typeof item === "string");
-}
-
-async function loadQuizQuestions(materialId: string) {
-  return prisma.quizQuestion.findMany({
-    where: { materialId },
-    orderBy: { order: "asc" },
-    select: {
-      id: true,
-      questionText: true,
-      options: true,
-      correctIndex: true,
-      explanation: true,
-      order: true,
-    },
-  });
-}
 
 export async function GET(
   _request: Request,
@@ -62,22 +49,43 @@ export async function GET(
     }
 
     const questions = await loadQuizQuestions(materialId);
-    const shuffledQuestions = shuffleArray(questions);
+    const now = new Date();
+    const activeSession = await findActiveQuizSession(user.id, materialId);
 
-    const payloadQuestions = shuffledQuestions.map((question) => {
-      const options = parseOptions(question.options);
-      return {
-        id: question.id,
-        questionText: question.questionText,
-        options: shuffleArray(options),
-      };
-    });
+    let sessionPayload: QuizSessionPayload | null = null;
+    let expiredResult: QuizSubmitResult | null = null;
+
+    if (activeSession) {
+      if (isSessionPastGrace(activeSession.expiresAt, now)) {
+        expiredResult = await expireQuizSession(activeSession, questions);
+      } else {
+        sessionPayload = buildQuizSessionPayload(
+          activeSession,
+          questions,
+          now,
+        );
+      }
+    }
+
+    const activeDurationSeconds = activeSession
+      ? Math.round(
+          (activeSession.expiresAt.getTime() -
+            activeSession.startedAt.getTime()) /
+            1000,
+        )
+      : getQuizDurationSeconds(questions.length);
+    const totalQuestions = sessionPayload
+      ? sessionPayload.questions.length
+      : questions.length;
 
     return NextResponse.json({
       materialId,
       title: access.material.title,
-      totalQuestions: payloadQuestions.length,
-      questions: payloadQuestions,
+      totalQuestions,
+      durationSeconds: activeDurationSeconds,
+      secondsPerQuestion: QUIZ_SECONDS_PER_QUESTION,
+      session: sessionPayload,
+      result: expiredResult,
     });
   } catch (error) {
     return apiErrorResponse(error);
@@ -100,8 +108,7 @@ export async function POST(
     if (!parsed.success) {
       return NextResponse.json(
         {
-          error:
-            parsed.error.issues[0]?.message ?? "Jawaban tidak valid",
+          error: parsed.error.issues[0]?.message ?? "Jawaban tidak valid",
         },
         { status: 400 },
       );
@@ -117,109 +124,42 @@ export async function POST(
       throw new ApiError("Kuis ini belum memiliki soal", 400);
     }
 
-    const questionById = new Map(questions.map((question) => [question.id, question]));
+    const session = await findActiveQuizSession(user.id, materialId);
+    if (!session) {
+      throw new ApiError(
+        "Sesi kuis tidak aktif atau sudah berakhir. Mulai ulang kuis untuk mencoba lagi.",
+        409,
+      );
+    }
+    if (parsed.data.sessionId && parsed.data.sessionId !== session.id) {
+      throw new ApiError(
+        "Sesi kuis sudah tidak berlaku. Muat ulang halaman lalu coba lagi.",
+        409,
+      );
+    }
+
+    const now = new Date();
+    const pastGrace = isSessionPastGrace(session.expiresAt, now);
     const answerMap = new Map<string, string>();
-    const orderedQuestionIds: string[] = [];
 
-    for (const answer of parsed.data.answers) {
-      if (!questionById.has(answer.questionId)) {
-        continue;
-      }
-      if (!answerMap.has(answer.questionId)) {
+    if (!pastGrace) {
+      const questionIds = new Set(questions.map((question) => question.id));
+      for (const answer of parsed.data.answers) {
+        if (!questionIds.has(answer.questionId) || answerMap.has(answer.questionId)) {
+          continue;
+        }
         answerMap.set(answer.questionId, answer.selectedOption);
-        orderedQuestionIds.push(answer.questionId);
-      }
-    }
-    for (const question of questions) {
-      if (!orderedQuestionIds.includes(question.id)) {
-        orderedQuestionIds.push(question.id);
       }
     }
 
-    let correctCount = 0;
-    const review: QuizReviewItem[] = [];
-    const storedAnswers: Array<{
-      questionId: string;
-      questionText: string;
-      selectedOption: string | null;
-      correctOption: string;
-      isCorrect: boolean;
-    }> = [];
-
-    for (const questionId of orderedQuestionIds) {
-      const question = questionById.get(questionId);
-      if (!question) {
-        continue;
-      }
-      const options = parseOptions(question.options);
-      const correctOption =
-        question.correctIndex >= 0 && question.correctIndex < options.length
-          ? options[question.correctIndex]
-          : "";
-      const rawSelected = answerMap.get(question.id);
-      const selectedOption =
-        typeof rawSelected === "string" && rawSelected.length > 0
-          ? rawSelected
-          : null;
-      const isCorrect =
-        selectedOption !== null &&
-        correctOption.length > 0 &&
-        selectedOption === correctOption;
-
-      if (isCorrect) {
-        correctCount += 1;
-      }
-
-      const reviewItem: QuizReviewItem = {
-        questionId: question.id,
-        questionText: question.questionText,
-        selectedOption,
-        correctOption,
-        isCorrect,
-        explanation: question.explanation,
-      };
-      review.push(reviewItem);
-      storedAnswers.push({
-        questionId: question.id,
-        questionText: question.questionText,
-        selectedOption,
-        correctOption,
-        isCorrect,
-      });
-    }
-
-    const totalQuestions = questions.length;
-    const scorePercent = Math.round((correctCount / totalQuestions) * 100);
-    const passed = isQuizScorePassing(scorePercent);
-
-    const attempt = await prisma.quizAttempt.create({
-      data: {
-        userId: user.id,
-        materialId,
-        scorePercent,
-        passed,
-        answers: storedAnswers as unknown as Prisma.InputJsonValue,
-      },
-      select: { id: true },
+    const isTimedOut = pastGrace || now.getTime() > session.expiresAt.getTime();
+    const result = await submitQuizSessionAttempt({
+      session,
+      questions,
+      answerMap: pastGrace ? new Map<string, string>() : answerMap,
+      now,
+      isTimedOut,
     });
-
-    const completion = await completeMaterial(user.id, materialId, {
-      allowQuiz: true,
-    });
-
-    const result: QuizSubmitResult = {
-      attemptId: attempt.id,
-      scorePercent,
-      passed,
-      correctCount,
-      totalQuestions,
-      review: passed ? review : [],
-      progressPercent: completion.progressPercent,
-      completedMaterials: completion.completedMaterials,
-      totalMaterials: completion.totalMaterials,
-      certificate: completion.certificate,
-      certificateWarning: completion.certificateWarning,
-    };
 
     return NextResponse.json(result);
   } catch (error) {

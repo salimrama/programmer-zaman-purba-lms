@@ -100,6 +100,12 @@ enum EmailStatus {
   FAILED
 }
 
+enum QuizSessionStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+}
+
 ---
 
 ## 3. Entitas & Relasi Database
@@ -289,6 +295,15 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `passed` (`Boolean`) — `true` jika `scorePercent >= 85`
   - `answers` (`Json`)
   - `createdAt` (`DateTime @default(now())`)
+- **`QuizSession`** (Sesi pengerjaan kuis aktif, otoritatif di server):
+  - `id` (`String @id @default(cuid())`)
+  - `userId` (`String`) -> relasi `User` (`onDelete: Cascade`)
+  - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
+  - `startedAt` (`DateTime @default(now())`)
+  - `expiresAt` (`DateTime`) — `startedAt + (jumlahSoal * 5 menit)`
+  - `questionOrder` (`Json`) — Urutan soal dan opsi teracak agar konsisten saat halaman dimuat ulang
+  - `submittedAt` (`DateTime?`)
+  - `status` (`QuizSessionStatus @default(IN_PROGRESS)`) — `IN_PROGRESS` | `SUBMITTED` | `EXPIRED`
 - **`Certificate`**:
   - `id` (`String @id @default(cuid())`)
   - `certificateCode` (`String @unique`) — Format: `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`)

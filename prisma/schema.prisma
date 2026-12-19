@@ -96,6 +96,12 @@ enum EmailStatus {
   FAILED
 }
 
+enum QuizSessionStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+}
+
 model User {
   id                       String         @id @default(cuid())
   code                     String         @unique
@@ -129,6 +135,7 @@ model User {
   processedRefunds RefundRequest[] @relation("RefundProcessor")
   enrollments     Enrollment[]
   quizAttempts    QuizAttempt[]
+  quizSessions    QuizSession[]
   certificates    Certificate[]
   forumThreads    ForumThread[]
   forumReplies    ForumReply[]
@@ -278,6 +285,7 @@ model Material {
   quizQuestions      QuizQuestion[]
   materialProgresses MaterialProgress[]
   quizAttempts       QuizAttempt[]
+  quizSessions       QuizSession[]
   forumThreads       ForumThread[]
 
   @@index([chapterId, order])
@@ -485,6 +493,24 @@ model QuizAttempt {
   @@index([userId, materialId])
   @@index([materialId])
   @@map("quiz_attempt")
+}
+
+model QuizSession {
+  id            String            @id @default(cuid())
+  userId        String
+  materialId    String
+  startedAt     DateTime          @default(now())
+  expiresAt     DateTime
+  questionOrder Json
+  submittedAt   DateTime?
+  status        QuizSessionStatus @default(IN_PROGRESS)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([userId, materialId, status])
+  @@index([status, expiresAt])
+  @@map("quiz_session")
 }
 
 model Certificate {

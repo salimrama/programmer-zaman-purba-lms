@@ -13,6 +13,7 @@ import {
   buttonVariants,
 } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { getQuizDurationMinutes } from "@/lib/quiz-config";
 import { MATERIAL_TYPE_LABELS } from "@/app/admin/_lib/constants";
 
 export interface ChapterMaterialItem {
@@ -377,7 +378,9 @@ export function ChapterManager({ courseId, chapters }: ChapterManagerProps) {
                               {MATERIAL_TYPE_LABELS[material.type] ??
                                 material.type}
                               {material.type === "QUIZ"
-                                ? ` · ${material.quizCount} soal`
+                                ? material.quizCount > 0
+                                  ? ` · ${material.quizCount} soal · ${getQuizDurationMinutes(material.quizCount)} menit`
+                                  : ""
                                 : material.type === "SLIDE" &&
                                     material.slidePageCount !== null
                                   ? ` · ${material.slidePageCount} halaman`

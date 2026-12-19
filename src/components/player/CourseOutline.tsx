@@ -13,6 +13,7 @@ import {
   formatClock,
   formatDurationText,
 } from "@/components/student/utils";
+import { getQuizDurationMinutes } from "@/lib/quiz-config";
 import type { OutlineChapter, OutlineMaterial } from "./types";
 
 export interface CourseOutlineProps {
@@ -41,7 +42,7 @@ function getMaterialMeta(material: OutlineMaterial) {
     }
     case "QUIZ":
       return material.quizQuestionCount > 0
-        ? `Kuis · ${material.quizQuestionCount} soal`
+        ? `Kuis · ${material.quizQuestionCount} soal · ${getQuizDurationMinutes(material.quizQuestionCount)} menit`
         : "Kuis";
     case "SLIDE":
       return material.slidePageCount
