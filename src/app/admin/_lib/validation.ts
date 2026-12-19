@@ -50,7 +50,13 @@ export const courseSchema = z.object({
   level: z.enum(COURSE_LEVELS, { message: "Pilih level kelas" }),
   price: z.coerce.number().int("Harga harus bilangan bulat").min(0, "Harga tidak boleh negatif"),
   discountPrice: z
-    .union([z.coerce.number().int("Harga diskon harus bilangan bulat"), z.null()])
+    .union([
+      z.null(),
+      z.coerce
+        .number()
+        .int("Harga diskon harus bilangan bulat")
+        .min(0, "Harga diskon tidak boleh negatif"),
+    ])
     .optional(),
   status: z.enum(PUBLISH_STATUSES, { message: "Pilih status kelas" }),
   description: z.string().trim().min(10, "Deskripsi minimal 10 karakter").max(5000, "Deskripsi terlalu panjang"),

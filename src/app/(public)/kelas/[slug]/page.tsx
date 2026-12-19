@@ -176,9 +176,7 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
   );
 
   const hasDiscount =
-    course.discountPrice !== null &&
-    course.discountPrice > 0 &&
-    course.discountPrice < course.price;
+    course.discountPrice !== null && course.discountPrice < course.price;
   const finalPrice = hasDiscount
     ? (course.discountPrice as number)
     : course.price;
