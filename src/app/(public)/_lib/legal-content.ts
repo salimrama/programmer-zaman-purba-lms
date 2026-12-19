@@ -1,3 +1,8 @@
+import {
+  CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
+  QUIZ_PASSING_GRADE_PERCENT,
+} from "@/lib/learning-rules";
+
 export interface LegalSection {
   id: string;
   title: string;
@@ -11,7 +16,7 @@ export interface LegalDocument {
   sections: LegalSection[];
 }
 
-export const LEGAL_UPDATED_AT = "17 Desember 2026";
+export const LEGAL_UPDATED_AT = "19 Desember 2026";
 
 export const SYARAT_DOCUMENT: LegalDocument = {
   title: "Syarat & Ketentuan",
@@ -41,7 +46,7 @@ export const SYARAT_DOCUMENT: LegalDocument = {
       paragraphs: [
         "Kelas dan paket dibeli dengan sekali bayar melalui transfer bank ke rekening resmi yang tertera di halaman checkout. Pesanan yang belum dibayar akan kedaluwarsa otomatis setelah 24 jam.",
         "Akses kelas diberikan setelah admin memverifikasi bukti transfer, paling lambat 1x24 jam pada hari kerja. Untuk paket bundling, seluruh kelas di dalam paket aktif bersamaan dan berlaku selamanya.",
-        "Materi disusun berurutan. Materi berikutnya terbuka setelah materi sebelumnya ditandai selesai, dan kuis dinyatakan lulus bila skor minimal 80 persen.",
+        `Materi disusun berurutan. Materi berikutnya terbuka setelah materi sebelumnya ditandai selesai. Kuis dinyatakan lulus bila skor minimal ${QUIZ_PASSING_GRADE_PERCENT} persen, dan siswa tetap dapat melanjutkan materi meskipun skor kuis belum mencapai batas tersebut. Sertifikat kelulusan dapat diklaim setelah seluruh materi selesai dan skor terbaik setiap kuis minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT} persen.`,
       ],
     },
     {

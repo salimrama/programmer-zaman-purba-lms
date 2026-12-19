@@ -4,6 +4,10 @@ import { sendTemplateEmail } from "@/lib/mailer";
 import { generateCertificateCode } from "@/lib/sequence";
 import { saveCertificatePdf } from "@/lib/pdf/certificate";
 import { deleteStorageFile } from "@/lib/storage";
+import {
+  CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
+  isQuizScorePassing,
+} from "@/lib/learning-rules";
 import { ApiError, isUniqueConstraintError } from "./errors";
 
 export interface MaterialAccessContext {
@@ -42,6 +46,128 @@ export interface CompleteMaterialResult {
     pdfPath: string;
   } | null;
   certificateWarning: string | null;
+}
+
+export interface QuizScoreRequirement {
+  materialId: string;
+  title: string;
+  bestScore: number | null;
+  requiredScore: number;
+  passed: boolean;
+}
+
+export interface CertificateEligibility {
+  materialsCompleted: boolean;
+  totalMaterials: number;
+  completedMaterials: number;
+  progressPercent: number;
+  quizzes: QuizScoreRequirement[];
+  incompleteQuizzes: QuizScoreRequirement[];
+  eligible: boolean;
+}
+
+export async function getCertificateEligibility(
+  db: Prisma.TransactionClient,
+  input: {
+    userId: string;
+    courseId: string;
+    enrollmentId: string;
+  },
+): Promise<CertificateEligibility> {
+  const [totalMaterials, completedMaterials, quizMaterials, attempts] =
+    await Promise.all([
+      db.material.count({
+        where: {
+          chapter: {
+            courseId: input.courseId,
+          },
+        },
+      }),
+      db.materialProgress.count({
+        where: {
+          enrollmentId: input.enrollmentId,
+          isCompleted: true,
+          material: {
+            chapter: {
+              courseId: input.courseId,
+            },
+          },
+        },
+      }),
+      db.material.findMany({
+        where: {
+          type: "QUIZ",
+          chapter: {
+            courseId: input.courseId,
+          },
+        },
+        select: {
+          id: true,
+          title: true,
+          order: true,
+          chapter: {
+            select: {
+              order: true,
+            },
+          },
+        },
+      }),
+      db.quizAttempt.findMany({
+        where: {
+          userId: input.userId,
+          material: {
+            chapter: {
+              courseId: input.courseId,
+            },
+          },
+        },
+        select: {
+          materialId: true,
+          scorePercent: true,
+        },
+      }),
+    ]);
+
+  const bestScoreByMaterial = new Map<string, number>();
+  for (const attempt of attempts) {
+    const previousBest = bestScoreByMaterial.get(attempt.materialId);
+    if (previousBest === undefined || attempt.scorePercent > previousBest) {
+      bestScoreByMaterial.set(attempt.materialId, attempt.scorePercent);
+    }
+  }
+
+  const sortedQuizMaterials = [...quizMaterials].sort(
+    (a, b) => a.chapter.order - b.chapter.order || a.order - b.order,
+  );
+  const quizzes: QuizScoreRequirement[] = sortedQuizMaterials.map(
+    (material) => {
+      const bestScore = bestScoreByMaterial.get(material.id) ?? null;
+      return {
+        materialId: material.id,
+        title: material.title,
+        bestScore,
+        requiredScore: CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
+        passed: bestScore !== null && isQuizScorePassing(bestScore),
+      };
+    },
+  );
+  const incompleteQuizzes = quizzes.filter((quiz) => !quiz.passed);
+  const materialsCompleted =
+    totalMaterials > 0 && completedMaterials === totalMaterials;
+  const progressPercent =
+    totalMaterials > 0
+      ? Math.min(100, Math.round((completedMaterials / totalMaterials) * 100))
+      : 0;
+
+  return {
+    materialsCompleted,
+    totalMaterials,
+    completedMaterials,
+    progressPercent,
+    quizzes,
+    incompleteQuizzes,
+    eligible: materialsCompleted && incompleteQuizzes.length === 0,
+  };
 }
 
 export function shuffleArray<T>(items: readonly T[]): T[] {
@@ -327,8 +453,31 @@ export async function issueCertificateIfMissing(
         throw new ApiError("Data kelulusan tidak ditemukan", 404);
       }
 
-      if (enrollment.progressPercent < 100) {
-        throw new ApiError("Kelas belum selesai 100%", 400);
+      const eligibility = await getCertificateEligibility(tx, {
+        userId,
+        courseId,
+        enrollmentId: enrollment.id,
+      });
+
+      if (!eligibility.materialsCompleted) {
+        throw new ApiError(
+          "Kelas belum selesai 100%. Selesaikan seluruh materi sebelum mengklaim sertifikat.",
+          400,
+        );
+      }
+
+      if (eligibility.incompleteQuizzes.length > 0) {
+        const details = eligibility.incompleteQuizzes
+          .map((quiz) =>
+            quiz.bestScore === null
+              ? `${quiz.title} (belum dikerjakan)`
+              : `${quiz.title} (${quiz.bestScore}%)`,
+          )
+          .join(", ");
+        throw new ApiError(
+          `Skor kuis belum memenuhi syarat sertifikat. Nilai terbaik setiap kuis minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%. Kuis yang belum memenuhi target: ${details}.`,
+          403,
+        );
       }
 
       if (!course.hasCertificateTemplate) {
@@ -438,7 +587,7 @@ export async function completeMaterial(
 
   if (context.material.type === "QUIZ" && !options.allowQuiz) {
     throw new ApiError(
-      "Materi kuis hanya dapat diselesaikan melalui kelulusan kuis",
+      "Materi kuis hanya dapat diselesaikan melalui pengiriman jawaban kuis",
       400,
     );
   }

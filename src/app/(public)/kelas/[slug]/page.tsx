@@ -7,6 +7,7 @@ import { Badge, buttonVariants } from "@/components/ui";
 import { checkProductAccess, type ProductAccessResult } from "@/lib/payment/access";
 import { prisma } from "@/lib/db";
 import { formatRupiah } from "@/lib/utils";
+import { CERTIFICATE_MIN_QUIZ_SCORE_PERCENT } from "@/lib/learning-rules";
 import { PublicLoading } from "../../_components/PublicLoading";
 import {
   type CurriculumChapterData,
@@ -194,7 +195,7 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
   heroBullets.push("Akses selamanya setelah pembelian");
   heroBullets.push(
     course.hasCertificateTemplate
-      ? "Sertifikat kelulusan PDF setelah semua materi selesai"
+      ? `Sertifikat kelulusan PDF setelah semua materi selesai dan skor kuis minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%`
       : "Materi dapat diakses kapan saja setelah pembelian",
   );
 
@@ -389,9 +390,10 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
             </h2>
             {course.hasCertificateTemplate ? (
               <p className="mt-2 text-sm leading-relaxed text-muted">
-                Selesaikan seluruh materi dan kuis untuk mendapatkan sertifikat
-                kelulusan PDF dengan kode unik. Sertifikat dapat diunduh dari
-                halaman kelulusan kelas.
+                Selesaikan seluruh materi dan capai skor terbaik minimal{" "}
+                {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}% pada setiap kuis untuk
+                mendapatkan sertifikat kelulusan PDF dengan kode unik.
+                Sertifikat dapat diunduh dari halaman kelulusan kelas.
               </p>
             ) : (
               <p className="mt-2 text-sm leading-relaxed text-muted">

@@ -16,6 +16,10 @@ import {
 } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
+  CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
+  QUIZ_PASSING_GRADE_PERCENT,
+} from "@/lib/learning-rules";
+import {
   MATERIAL_TYPE_OPTIONS,
   VIDEO_SOURCE_OPTIONS,
 } from "@/app/admin/_lib/constants";
@@ -501,7 +505,9 @@ export function MaterialForm({
               </h2>
               <p className="mt-1 text-sm text-muted">
                 Setiap soal memiliki 4 pilihan dan satu jawaban benar. Nilai
-                lulus kuis 80%.
+                lulus kuis {QUIZ_PASSING_GRADE_PERCENT}%, dan skor terbaik
+                setiap kuis minimal {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%
+                diperlukan untuk klaim sertifikat.
               </p>
             </div>
             <Button

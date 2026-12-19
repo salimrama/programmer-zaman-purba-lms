@@ -95,7 +95,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
   - **VideoPlayer:** Pemutar `@vidstack/react` untuk video lokal `.mp4` (`/api/files/videos/...`) & YouTube + tombol `Tandai selesai`.
   - **ArticleViewer:** Renderer JSON Tiptap + gambar artikel + tag + tombol `Tandai selesai`.
   - **SlideViewer:** Penampil PDF interaktif `react-pdf` dengan navigasi halaman (`4 / 24`) + tombol `Unduh PDF` & `Unduh PPTX`.
-  - **QuizPlayer (`src/app/api/learning/quiz/[materialId]/route.ts`):** Acak urutan soal dan urutan 4 opsi jawaban tiap kali kuis dimuat/diulang; hitung skor di server; lulus jika `scorePercent >= 80` (otomatis `isCompleted = true` + tampilkan review jawaban & **Pembahasan**); jika gagal tampilkan skor & tombol ulangi kuis acak.
+  - **QuizPlayer (`src/app/api/learning/quiz/[materialId]/route.ts`):** Acak urutan soal dan urutan 4 opsi jawaban tiap kali kuis dimuat/diulang; hitung skor di server; lulus jika `scorePercent >= 85` (tampilkan review jawaban & **Pembahasan**). Setiap pengiriman jawaban tetap menandai `isCompleted = true` dan membuka materi berikutnya meskipun skor `< 85%`; siswa dapat mengulang kuis acak untuk memperbaiki nilai.
 - [ ] **Diskusi Materi & Soal (`src/components/player/MaterialDiscussion.tsx` & `src/app/api/forum/*`):**
   - Form kirim pertanyaan baru per materi, tombol `Suka` (*toggle like*), tampilan balasan berbingkai tegas dengan badge hitam `Admin`.
 - [ ] **Generator Sertifikat PDF & Halaman Kelulusan (`src/lib/pdf/certificate.ts` & `src/app/(student)/belajar/[slug]/selesai/page.tsx`):**
@@ -141,7 +141,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
 - [ ] Verifikasi alur *end-to-end* menggunakan aset uji di `docs/test-assets/`:
   1. Login `SUPER_ADMIN`, tambah rekening/kelas/materi (video, artikel, kuis, slide PPTX terkonversi PDF), dan kalibrasi sertifikat.
   2. Daftar akun siswa baru, selesaikan onboarding 4 langkah, checkout dengan kupon, unggah bukti transfer.
-  3. Setujui pembayaran di panel admin, uji penguncian materi berurutan, gagal & lulus kuis $\ge 80\%$ dengan soal teracak, terbitkan & unduh sertifikat PDF, serta uji alur pengajuan *refund* dan pencabutan akses.
+  3. Setujui pembayaran di panel admin, uji penguncian materi berurutan, gagal kuis `< 85%` tetap bisa lanjut materi, klaim sertifikat ditolak hingga skor terbaik setiap kuis $\ge 85\%$, lalu ulangi kuis, terbitkan & unduh sertifikat PDF, serta uji alur pengajuan *refund* dan pencabutan akses.
 ---
 
 ## TAHAP 3: QA Visual, Pengujian E2E, Hardening Keamanan & Kesiapan Produksi

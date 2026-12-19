@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { QUIZ_PASSING_GRADE_PERCENT } from "@/lib/learning-rules";
 import { cn } from "@/lib/utils";
 import type {
   QuizQuestionPayload,
@@ -162,6 +163,7 @@ export function QuizPlayer({
       }
 
       setResult(payload);
+      router.refresh();
 
       if (payload.passed) {
         toast.success("Kuis lulus", {
@@ -172,10 +174,9 @@ export function QuizPlayer({
             description: payload.certificateWarning,
           });
         }
-        router.refresh();
       } else {
-        toast.error("Kuis belum lulus", {
-          description: `Skor kamu ${payload.scorePercent}%. Skor minimal 80%.`,
+        toast.warning("Skor kuis belum mencapai target", {
+          description: `Skormu ${payload.scorePercent}%. Kamu tetap bisa lanjut ke materi berikutnya, tetapi untuk klaim sertifikat kelulusan dibutuhkan skor minimal ${QUIZ_PASSING_GRADE_PERCENT}%.`,
         });
       }
     } catch (error) {
@@ -270,13 +271,20 @@ export function QuizPlayer({
               </div>
               <p className="mt-2 text-sm text-ink/80">
                 {result.correctCount} dari {result.totalQuestions} jawaban
-                benar. Skor minimal kelulusan 80%.
+                benar. Skor minimal kelulusan {QUIZ_PASSING_GRADE_PERCENT}%.
               </p>
               {!passed && (
-                <p className="mt-1 text-sm text-ink/80">
-                  Saat mengulang, urutan soal dan pilihan jawaban akan diacak
-                  ulang.
-                </p>
+                <>
+                  <p className="mt-1 text-sm text-ink/80">
+                    Skormu {result.scorePercent}%. Kamu tetap bisa lanjut ke
+                    materi berikutnya, tetapi untuk klaim sertifikat kelulusan
+                    dibutuhkan skor minimal {QUIZ_PASSING_GRADE_PERCENT}%.
+                  </p>
+                  <p className="mt-1 text-sm text-ink/80">
+                    Saat mengulang, urutan soal dan pilihan jawaban akan diacak
+                    ulang.
+                  </p>
+                </>
               )}
             </div>
 
@@ -285,7 +293,7 @@ export function QuizPlayer({
                 <RefreshCw aria-hidden="true" className="h-4 w-4" />
                 Ulangi kuis
               </Button>
-              {passed && courseCompleted && (
+              {courseCompleted && (
                 <Link
                   href={`/belajar/${courseSlug}/selesai`}
                   className={buttonVariants({ variant: "dark", size: "md" })}
@@ -297,7 +305,7 @@ export function QuizPlayer({
             </div>
           </div>
 
-          {result.certificateWarning && (
+          {passed && result.certificateWarning && (
             <p className="mt-4 rounded-xl border border-[#a6261e] bg-[#f7dcd8] px-4 py-3 text-sm text-[#a6261e]">
               {result.certificateWarning}
             </p>
@@ -381,8 +389,8 @@ export function QuizPlayer({
         </div>
         ) : (
           <p className="rounded-xl border border-subtle bg-cream px-4 py-3 text-sm text-muted">
-            Review jawaban dan pembahasan akan tersedia setelah kamu lulus kuis
-            dengan skor minimal 80%.
+            Review jawaban dan pembahasan akan tersedia setelah kamu mencapai
+            skor minimal {QUIZ_PASSING_GRADE_PERCENT}%.
           </p>
         )}
       </div>
@@ -401,7 +409,7 @@ export function QuizPlayer({
       {alreadyCompleted && (
         <p className="rounded-xl border border-subtle bg-surface px-4 py-3 text-xs text-muted">
           Materi kuis ini sudah selesai. Kamu tetap bisa mengulang untuk
-          berlatih, dan soal akan diacak ulang setiap kali dimuat.
+          memperbaiki nilai, dan soal akan diacak ulang setiap kali dimuat.
         </p>
       )}
       <div>

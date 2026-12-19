@@ -21,7 +21,11 @@ import type { CourseCardTheme, OutlineChapter } from "@/components/player/types"
 import { prisma } from "@/lib/db";
 import { formatDateId } from "@/lib/utils";
 import { buildFileUrl } from "@/components/student/utils";
-import { issueCertificateIfMissing } from "@/app/api/learning/_lib/learning";
+import { CERTIFICATE_MIN_QUIZ_SCORE_PERCENT } from "@/lib/learning-rules";
+import {
+  getCertificateEligibility,
+  issueCertificateIfMissing,
+} from "@/app/api/learning/_lib/learning";
 
 export const metadata: Metadata = {
   title: "Kelulusan",
@@ -165,6 +169,11 @@ export default async function BelajarSelesaiPage({
   const quizCount = flatMaterials.filter(
     (material) => material.type === "QUIZ",
   ).length;
+  const eligibility = await getCertificateEligibility(prisma, {
+    userId: user.id,
+    courseId: course.id,
+    enrollmentId: enrollment.id,
+  });
 
   let certificate = await prisma.certificate.findUnique({
     where: {
@@ -182,7 +191,7 @@ export default async function BelajarSelesaiPage({
   });
 
   let certificateError: string | null = null;
-  if (!certificate) {
+  if (!certificate && eligibility.eligible) {
     try {
       const issued = await issueCertificateIfMissing(
         user.id,
@@ -367,7 +376,11 @@ export default async function BelajarSelesaiPage({
                   Sertifikat kelulusan
                 </h2>
                 <p className="mt-1 text-sm text-muted">
-                  Sertifikat sudah tersedia. Unduh atau lihat versi lengkapnya.
+                  {certificate
+                    ? "Sertifikat sudah tersedia. Unduh atau lihat versi lengkapnya."
+                    : eligibility.eligible
+                      ? "Sertifikat sedang disiapkan. Muat ulang halaman ini bila belum muncul."
+                      : `Materi sudah selesai 100%, tetapi skor kuis minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}% masih diperlukan untuk mengklaim sertifikat.`}
                 </p>
               </div>
 
@@ -422,6 +435,59 @@ export default async function BelajarSelesaiPage({
                       Lihat sertifikat
                     </a>
                   </div>
+                </div>
+              ) : !eligibility.eligible ? (
+                <div className="mt-5 space-y-4 rounded-xl border-[1.5px] border-ink bg-cream p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-serif text-xl font-semibold tracking-tight text-ink">
+                        Sertifikat belum bisa diklaim
+                      </p>
+                      <p className="mt-1 text-sm text-muted">
+                        {eligibility.materialsCompleted
+                          ? `Skor terbaik setiap kuis harus mencapai minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}% sebelum sertifikat kelulusan dapat diklaim.`
+                          : "Selesaikan seluruh materi terlebih dahulu sebelum mengklaim sertifikat kelulusan."}
+                      </p>
+                    </div>
+                    <span className="inline-flex min-h-9 items-center rounded-full border border-ink bg-sand px-3 text-xs font-semibold text-ink">
+                      Target {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%
+                    </span>
+                  </div>
+
+                  {eligibility.incompleteQuizzes.length > 0 && (
+                    <ul className="space-y-3">
+                      {eligibility.incompleteQuizzes.map((quiz) => (
+                        <li
+                          key={quiz.materialId}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink bg-surface px-4 py-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-ink">
+                              {quiz.title}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted">
+                              Skor terbaik:{" "}
+                              <strong className="font-semibold text-ink">
+                                {quiz.bestScore === null
+                                  ? "Belum dikerjakan"
+                                  : `${quiz.bestScore}%`}
+                              </strong>{" "}
+                              · Target minimal {quiz.requiredScore}%
+                            </p>
+                          </div>
+                          <Link
+                            href={`/belajar/${course.slug}?materi=${quiz.materialId}`}
+                            className={buttonVariants({
+                              variant: "primary",
+                              size: "sm",
+                            })}
+                          >
+                            Ulangi kuis
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ) : (
                 <div className="mt-5 rounded-xl border border-[#a6261e] bg-[#f7dcd8] p-4 text-sm text-[#a6261e]">

@@ -286,7 +286,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `userId` (`String`) -> relasi `User`
   - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
   - `scorePercent` (`Int`)
-  - `passed` (`Boolean`) — `true` jika `scorePercent >= 80`
+  - `passed` (`Boolean`) — `true` jika `scorePercent >= 85`
   - `answers` (`Json`)
   - `createdAt` (`DateTime @default(now())`)
 - **`Certificate`**:
@@ -378,6 +378,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
 1. **Penguncian Berurutan:** Urutan seluruh materi dalam satu `Course` diratakan berdasarkan `(Chapter.order ASC, Material.order ASC)`. Materi pada indeks `i` hanya dapat diakses jika `i === 0` atau materi pada indeks `i - 1` sudah memiliki `MaterialProgress.isCompleted = true`.
 2. **Evaluasi Kuis:**
    - Setiap kali siswa membuka atau mengulang materi bertipe `QUIZ`, server mengacak urutan `QuizQuestion` dan urutan 4 opsi jawabannya (dengan memetakan indeks jawaban benar secara aman di server).
-   - Kuis lulus jika `scorePercent >= 80`. Kelulusan otomatis menandai `MaterialProgress.isCompleted = true`.
+   - Kuis lulus jika `scorePercent >= 85`. Setiap pengiriman jawaban selalu menyimpan `QuizAttempt` dan menandai `MaterialProgress.isCompleted = true` (membuka materi berikutnya) meskipun skor di bawah 85%; review jawaban dan pembahasan hanya diberikan untuk percobaan lulus.
 3. **Penerbitan Sertifikat:**
-   - Saat materi terakhir pada sebuah kelas ditandai selesai (`progressPercent == 100`), sistem otomatis menghasilkan nomor urut `{certPrefix}-XXXX`, mencetak file PDF menggunakan `pdf-lib` di atas `storage/templates/certificate-base.pdf`, menyimpannya ke `storage/certificates/`, dan membuat record `Certificate`.
+   - Sertifikat hanya boleh diterbitkan atau diklaim jika seluruh materi selesai (`progressPercent == 100`) dan skor terbaik (`MAX(QuizAttempt.scorePercent)`) setiap materi `QUIZ` pada kelas tersebut minimal 85%. Kelas tanpa kuis tidak memerlukan syarat skor kuis. Validasi ini ditegakkan di server pada alur penerbitan/klaim sertifikat.
+   - Setelah syarat terpenuhi, sistem menghasilkan nomor urut `{certPrefix}-XXXX`, mencetak file PDF menggunakan `pdf-lib` di atas `storage/templates/certificate-base.pdf`, menyimpannya ke `storage/certificates/`, dan membuat record `Certificate`.

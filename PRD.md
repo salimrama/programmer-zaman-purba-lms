@@ -105,18 +105,21 @@
   3. **Slide:** Penampil dokumen PDF interaktif menggunakan `react-pdf` dengan navigasi halaman (`4 / 24`), tombol `Unduh PDF`, dan tombol `Unduh PPTX` (jika admin mengunggah `.ppt`/`.pptx`, backend otomatis mengonversinya menjadi `.pdf` via LibreOffice headless).
   4. **Kuis:**
      - Menampilkan soal pilihan ganda satu per satu lengkap dengan progress bar soal.
-     - **Passing Grade:** Kuis dinyatakan lulus apabila **skor jawaban benar $\ge 80\%$**.
-     - Jika lulus (`>= 80%`), sistem otomatis menandai materi selesai (`isCompleted = true`) dan menampilkan mode tinjauan (*review*) berisi status benar/salah tiap soal beserta **Pembahasan** dari admin.
-     - Jika gagal (`< 80%`) atau siswa menekan tombol mengulang kuis, **urutan soal dan urutan opsi jawaban (A/B/C/D) wajib diacak ulang** oleh server.
+     - **Passing Grade:** Kuis dinyatakan lulus apabila **skor jawaban benar $\ge 85\%$**.
+     - Setiap jawaban yang dikirim siswa selalu menyimpan percobaan, skor, status lulus, dan jawaban, lalu menandai materi kuis selesai (`MaterialProgress.isCompleted = true`) serta membuka materi berikutnya meskipun skor di bawah 85% (*Navigasi Kuis Bebas Lanjut*).
+     - Jika lulus (`>= 85%`), sistem menampilkan mode tinjauan (*review*) berisi status benar/salah tiap soal beserta **Pembahasan** dari admin.
+     - Jika belum mencapai 85%, siswa tetap dapat lanjut ke materi berikutnya, melihat ajakan **`Ulangi kuis`**, dan tidak menerima kunci jawaban maupun pembahasan. Setiap kali kuis diulang, **urutan soal dan urutan opsi jawaban (A/B/C/D) wajib diacak ulang** oleh server.
 - **Diskusi Materi & Soal:**
   - Tersedia di bawah setiap materi. Siswa dapat mengirim pertanyaan baru dan menekan tombol `Suka` pada pertanyaan lain. Balasan dari admin ditampilkan dalam kotak berbingkai tegas dengan badge hitam `Admin`.
 
 ### 5.3 Kelulusan & Sertifikat PDF (`/belajar/[slug]/selesai`)
-- Ketika materi terakhir diselesaikan (`progressPercent === 100`), sistem dalam 1 transaksi database:
+- **Syarat Klaim Sertifikat:** Seluruh materi selesai (`progressPercent === 100`) **dan** skor terbaik (*best attempt*) setiap kuis minimal **85%**. Kelas tanpa kuis tetap dapat menerbitkan sertifikat setelah seluruh materi selesai.
+- Validasi syarat 85% ditegakkan di server (bukan hanya UI). Endpoint klaim `POST /api/learning/certificate` dan proses penerbitan menolak permintaan dengan status `400` bila materi belum 100% atau `403` bila skor kuis belum memenuhi 85%, disertai pesan Bahasa Indonesia yang jelas.
+- Jika seluruh syarat terpenuhi, sistem dalam 1 transaksi database:
   1. Menghasilkan kode unik `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`).
   2. Menggunakan `pdf-lib` untuk menempelkan **Nama Siswa**, **Nama Kelas**, **Tanggal Terbit**, dan **Kode Sertifikat** ke atas template `storage/templates/certificate-base.pdf` sesuai konfigurasi koordinat kelas, lalu menyimpannya ke `storage/certificates/`.
   3. Membuat record `Certificate`, mengirim notifikasi dalam aplikasi, dan mengantrekan email `certificate_issued`.
-- Halaman kelulusan menampilkan banner limau `Selamat, kelas selesai!`, kartu pratinjau sertifikat dengan tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan jumlah materi/bab/kuis, serta 2 kartu rekomendasi kelas berikutnya.
+- Halaman kelulusan menampilkan banner limau `Selamat, kelas selesai!`. Bila syarat kuis belum terpenuhi, halaman menampilkan status **`Sertifikat belum bisa diklaim`** beserta skor terbaik saat ini, target minimal 85%, daftar kuis yang belum memenuhi target, dan tombol cepat `Ulangi kuis`. Bila sudah memenuhi, tampil kartu pratinjau sertifikat dengan tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan jumlah materi/bab/kuis, serta 2 kartu rekomendasi kelas berikutnya.
 
 ### 5.4 Notifikasi & Profil Siswa
 - **Notifikasi (`/notifikasi`):** Menampilkan daftar pemberitahuan transaksi, aktivasi kelas, balasan admin di forum, dan terbitnya sertifikat beserta tombol tandai sudah dibaca.

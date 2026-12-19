@@ -10,6 +10,7 @@ import {
   shuffleArray,
 } from "../../_lib/learning";
 import type { QuizReviewItem, QuizSubmitResult } from "@/components/player/types";
+import { isQuizScorePassing } from "@/lib/learning-rules";
 
 const submitSchema = z.object({
   answers: z
@@ -189,7 +190,7 @@ export async function POST(
 
     const totalQuestions = questions.length;
     const scorePercent = Math.round((correctCount / totalQuestions) * 100);
-    const passed = scorePercent >= 80;
+    const passed = isQuizScorePassing(scorePercent);
 
     const attempt = await prisma.quizAttempt.create({
       data: {
@@ -202,66 +203,22 @@ export async function POST(
       select: { id: true },
     });
 
-    if (passed) {
-      const completion = await completeMaterial(user.id, materialId, {
-        allowQuiz: true,
-      });
-
-      const result: QuizSubmitResult = {
-        attemptId: attempt.id,
-        scorePercent,
-        passed: true,
-        correctCount,
-        totalQuestions,
-        review,
-        progressPercent: completion.progressPercent,
-        completedMaterials: completion.completedMaterials,
-        totalMaterials: completion.totalMaterials,
-        certificate: completion.certificate,
-        certificateWarning: completion.certificateWarning,
-      };
-      return NextResponse.json(result);
-    }
-
-    const [totalMaterials, completedMaterials] = await Promise.all([
-      prisma.material.count({
-        where: {
-          chapter: {
-            courseId: access.material.courseId,
-          },
-        },
-      }),
-      prisma.materialProgress.count({
-        where: {
-          enrollmentId: access.enrollment.id,
-          isCompleted: true,
-          material: {
-            chapter: {
-              courseId: access.material.courseId,
-            },
-          },
-        },
-      }),
-    ]);
+    const completion = await completeMaterial(user.id, materialId, {
+      allowQuiz: true,
+    });
 
     const result: QuizSubmitResult = {
       attemptId: attempt.id,
       scorePercent,
-      passed: false,
+      passed,
       correctCount,
       totalQuestions,
-      review: [],
-      progressPercent:
-        totalMaterials > 0
-          ? Math.min(
-              100,
-              Math.round((completedMaterials / totalMaterials) * 100),
-            )
-          : 0,
-      completedMaterials,
-      totalMaterials,
-      certificate: null,
-      certificateWarning: null,
+      review: passed ? review : [],
+      progressPercent: completion.progressPercent,
+      completedMaterials: completion.completedMaterials,
+      totalMaterials: completion.totalMaterials,
+      certificate: completion.certificate,
+      certificateWarning: completion.certificateWarning,
     };
 
     return NextResponse.json(result);

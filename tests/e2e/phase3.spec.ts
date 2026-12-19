@@ -303,6 +303,22 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
       )
     ).id;
 
+    const closingVideoId = (
+      await readJsonResponse<{ id: string }>(
+        await adminApi.post(materialsUrl, {
+          multipart: {
+            title: "Video Penutup E2E",
+            type: "VIDEO",
+            order: "5",
+            isFreePreview: "false",
+            videoSource: "YOUTUBE",
+            videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          },
+        }),
+        "buat materi video penutup",
+      )
+    ).id;
+
     const validFrom = new Date(Date.now() - 60_000).toISOString();
     const validUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     await readJsonResponse(
@@ -623,8 +639,11 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
 
     // 7. Cegah pembelian ganda.
     await studentPage.goto(`/checkout?course=${courseSlug}`);
+    await studentPage.waitForURL(
+      (url) => url.pathname === `/belajar/${courseSlug}`,
+    );
     await expect(
-      studentPage.getByRole("heading", { name: "Kamu sudah memiliki akses" }),
+      studentPage.getByRole("heading", { name: courseTitle }).first(),
     ).toBeVisible();
     const activeBankId = psql(
       `SELECT id FROM bank_account WHERE "isActive" = true ORDER BY "createdAt" ASC LIMIT 1`,
@@ -737,24 +756,97 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     expect(failedQuizResponse.status()).toBe(200);
     const failedQuizPayload = (await failedQuizResponse.json()) as {
       passed: boolean;
+      scorePercent: number;
       review: unknown[];
+      progressPercent: number;
     };
     expect(failedQuizPayload.passed).toBe(false);
+    expect(failedQuizPayload.scorePercent).toBe(0);
     expect(failedQuizPayload.review).toEqual([]);
+    expect(failedQuizPayload.progressPercent).toBe(80);
     await expect(
       studentPage.getByText("Belum lulus", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      studentPage
+        .getByRole("main")
+        .getByText(/Kamu tetap bisa lanjut ke materi berikutnya/),
+    ).toBeVisible();
+    await expect(
+      studentPage.getByRole("button", { name: "Ulangi kuis" }),
     ).toBeVisible();
     await expect(
       studentPage.getByText("PEMBAHASAN", { exact: true }),
     ).toHaveCount(0);
 
-    const reloadQuizWait = studentPage.waitForResponse(
-      (response) =>
-        response.url().includes(`/api/learning/quiz/${quizId}`) &&
-        response.request().method() === "GET",
+    expect(
+      psql(
+        `SELECT "isCompleted" FROM material_progress WHERE "materialId" = ${sqlLiteral(quizId)} AND "enrollmentId" IN (SELECT id FROM enrollment WHERE "userId" = ${sqlLiteral(studentId)} AND "courseId" = ${sqlLiteral(courseId)})`,
+      ),
+    ).toBe("t");
+
+    const nextAfterQuiz = studentPage.getByRole("link", {
+      name: "Selanjutnya",
+    });
+    await expect(nextAfterQuiz).toBeVisible();
+    await nextAfterQuiz.click();
+    await studentPage.waitForURL(
+      (url) =>
+        url.pathname === `/belajar/${courseSlug}` &&
+        url.searchParams.get("materi") === closingVideoId,
     );
-    await studentPage.getByRole("button", { name: "Ulangi kuis" }).click();
-    await reloadQuizWait;
+    await expect(
+      studentPage.getByRole("heading", { name: "Video Penutup E2E" }),
+    ).toBeVisible();
+
+    progressWait = studentPage.waitForResponse(
+      (response) =>
+        response.url().includes("/api/learning/progress") &&
+        response.request().method() === "POST",
+    );
+    await studentPage.getByRole("button", { name: "Tandai selesai" }).click();
+    expect((await progressWait).status()).toBe(200);
+
+    await studentPage.goto(`/belajar/${courseSlug}/selesai`);
+    await expect(
+      studentPage.getByRole("heading", { name: "Selamat, kelas selesai!" }),
+    ).toBeVisible();
+    await expect(
+      studentPage.getByText("Sertifikat belum bisa diklaim"),
+    ).toBeVisible();
+    await expect(
+      studentPage.getByText(/Target minimal 85%/).first(),
+    ).toBeVisible();
+    await expect(
+      studentPage.getByRole("link", { name: "Ulangi kuis" }).first(),
+    ).toBeVisible();
+    expect(
+      Number(
+        psql(
+          `SELECT COUNT(*) FROM certificate WHERE "userId" = ${sqlLiteral(studentId)} AND "courseId" = ${sqlLiteral(courseId)}`,
+        ),
+      ),
+    ).toBe(0);
+
+    const rejectedClaim = await studentPage.request.post(
+      `${BASE_URL}/api/learning/certificate`,
+      { data: { courseId } },
+    );
+    expect(rejectedClaim.status()).toBe(403);
+    const rejectedClaimPayload = (await rejectedClaim.json()) as {
+      error?: string;
+    };
+    expect(rejectedClaimPayload.error ?? "").toContain("85%");
+
+    const retryQuizLink = studentPage
+      .getByRole("link", { name: "Ulangi kuis" })
+      .first();
+    await retryQuizLink.click();
+    await studentPage.waitForURL(
+      (url) =>
+        url.pathname === `/belajar/${courseSlug}` &&
+        url.searchParams.get("materi") === quizId,
+    );
     await expect(studentPage.getByText("SOAL 1 DARI 2")).toBeVisible();
     await answerQuizQuestion(studentPage, 0, true);
     await studentPage.getByRole("button", { name: "Selanjutnya" }).first().click();

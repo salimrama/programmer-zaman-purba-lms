@@ -178,7 +178,7 @@ export function MaterialNavigation({
               disabled
               title={
                 isQuiz
-                  ? "Lulus kuis ini untuk membuka materi berikutnya"
+                  ? "Kirim jawaban kuis ini untuk membuka materi berikutnya"
                   : "Selesaikan materi ini untuk membuka materi berikutnya"
               }
               className={buttonVariants({ variant: "dark", size: "md" })}
