@@ -30,12 +30,12 @@ export async function PATCH(
 
   if (
     discountPrice !== null &&
-    (discountPrice <= 0 || discountPrice >= data.price)
+    (discountPrice < 0 || discountPrice >= data.price)
   ) {
     return NextResponse.json(
       {
         error:
-          "Harga diskon harus lebih dari 0 dan lebih kecil dari harga normal",
+          "Harga akhir diskon harus antara 0 dan lebih kecil dari harga normal",
       },
       { status: 400 },
     );

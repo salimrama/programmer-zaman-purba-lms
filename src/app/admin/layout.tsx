@@ -11,9 +11,14 @@ export default async function AdminLayout({
   children: ReactNode;
 }) {
   const admin = await requireAdminPage();
-  const pendingForumCount = await prisma.forumThread.count({
-    where: { isAnsweredByAdmin: false },
-  });
+  const [pendingForumCount, pendingMessageCount] = await Promise.all([
+    prisma.forumThread.count({
+      where: { isAnsweredByAdmin: false },
+    }),
+    prisma.supportMessage.count({
+      where: { isResolved: false },
+    }),
+  ]);
 
   return (
     <div className="min-h-screen bg-cream lg:flex">
@@ -24,6 +29,7 @@ export default async function AdminLayout({
           role: admin.role,
         }}
         pendingForumCount={pendingForumCount}
+        pendingMessageCount={pendingMessageCount}
       />
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         <div className="mx-auto w-full max-w-6xl">{children}</div>

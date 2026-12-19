@@ -24,6 +24,7 @@ import type {
   OutlineChapter,
 } from "@/components/player/types";
 import { prisma } from "@/lib/db";
+import { getQuizDurationMinutes } from "@/lib/quiz-config";
 import { cn } from "@/lib/utils";
 import {
   formatDurationText,
@@ -82,7 +83,9 @@ function buildMaterialMeta(material: FlatMaterial, totalMaterials: number) {
   } else if (material.type === "QUIZ") {
     parts.push("Kuis");
     if (material.quizQuestionCount > 0) {
-      parts.push(`${material.quizQuestionCount} soal`);
+      parts.push(
+        `${material.quizQuestionCount} soal · ${getQuizDurationMinutes(material.quizQuestionCount)} menit`,
+      );
     }
   }
   return parts.join(" · ");
@@ -532,7 +535,7 @@ export default async function BelajarPage({
                       </h2>
                       <p className="mt-1 text-xs text-muted">
                         {activeMaterial.quizQuestionCount > 0
-                          ? `${activeMaterial.quizQuestionCount} soal`
+                          ? `${activeMaterial.quizQuestionCount} soal · Batas waktu ${getQuizDurationMinutes(activeMaterial.quizQuestionCount)} menit`
                           : "Belum ada soal"}{" "}
                         · Pilih satu jawaban yang paling tepat.
                       </p>

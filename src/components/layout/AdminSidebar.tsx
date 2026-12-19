@@ -8,6 +8,7 @@ import {
   BookOpen,
   ExternalLink,
   History,
+  Inbox,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -33,6 +34,7 @@ export interface AdminSidebarProps {
     role: string;
   };
   pendingForumCount?: number;
+  pendingMessageCount?: number;
 }
 
 interface MenuItem {
@@ -40,7 +42,7 @@ interface MenuItem {
   label: string;
   icon: LucideIcon;
   superAdminOnly?: boolean;
-  counter?: "forum";
+  counter?: "forum" | "messages";
 }
 
 interface MenuGroup {
@@ -77,6 +79,12 @@ const MENU_GROUPS: MenuGroup[] = [
         icon: MessageSquare,
         counter: "forum",
       },
+      {
+        href: "/admin/pesan",
+        label: "Pesan",
+        icon: Inbox,
+        counter: "messages",
+      },
     ],
   },
   {
@@ -91,6 +99,7 @@ const MENU_GROUPS: MenuGroup[] = [
 export function AdminSidebar({
   admin,
   pendingForumCount = 0,
+  pendingMessageCount = 0,
 }: AdminSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -292,6 +301,12 @@ export function AdminSidebar({
                     {items.map((item) => {
                       const Icon = item.icon;
                       const active = isActive(item.href);
+                      const counterValue =
+                        item.counter === "forum"
+                          ? pendingForumCount
+                          : item.counter === "messages"
+                            ? pendingMessageCount
+                            : 0;
                       return (
                         <li key={item.href}>
                           <Link
@@ -310,13 +325,12 @@ export function AdminSidebar({
                               className="h-4 w-4 shrink-0"
                             />
                             <span className="truncate">{item.label}</span>
-                            {item.counter === "forum" &&
-                              pendingForumCount > 0 && (
-                                <span className="ml-auto rounded-full bg-lime px-2 py-0.5 text-[10px] font-bold text-ink">
-                                  {pendingForumCount}
-                                </span>
-                              )}
-                            {active && item.counter !== "forum" && (
+                            {item.counter && counterValue > 0 && (
+                              <span className="ml-auto rounded-full bg-lime px-2 py-0.5 text-[10px] font-bold text-ink">
+                                {counterValue}
+                              </span>
+                            )}
+                            {active && !(item.counter && counterValue > 0) && (
                               <span className="ml-auto rounded-full bg-lime px-2 py-0.5 text-[10px] font-semibold text-ink">
                                 Aktif
                               </span>

@@ -15,9 +15,7 @@ export interface CourseCardData {
 
 export function CourseCard({ course }: { course: CourseCardData }) {
   const hasDiscount =
-    course.discountPrice !== null &&
-    course.discountPrice > 0 &&
-    course.discountPrice < course.price;
+    course.discountPrice !== null && course.discountPrice < course.price;
   const finalPrice = hasDiscount
     ? (course.discountPrice as number)
     : course.price;

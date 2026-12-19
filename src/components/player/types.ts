@@ -68,6 +68,25 @@ export interface QuizQuestionPayload {
   options: string[];
 }
 
+export interface QuizSessionPayload {
+  id: string;
+  startedAt: string;
+  expiresAt: string;
+  serverNow: string;
+  remainingSeconds: number;
+  questions: QuizQuestionPayload[];
+}
+
+export interface QuizStateResponse {
+  materialId: string;
+  title: string;
+  totalQuestions: number;
+  durationSeconds: number;
+  secondsPerQuestion: number;
+  session: QuizSessionPayload | null;
+  result?: QuizSubmitResult | null;
+}
+
 export interface QuizReviewItem {
   questionId: string;
   questionText: string;
@@ -83,6 +102,7 @@ export interface QuizSubmitResult {
   passed: boolean;
   correctCount: number;
   totalQuestions: number;
+  isTimedOut: boolean;
   review: QuizReviewItem[];
   progressPercent: number;
   completedMaterials: number;

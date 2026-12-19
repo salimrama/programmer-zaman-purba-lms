@@ -56,9 +56,7 @@ export interface CatalogSearchBoxProps {
 
 function finalCoursePrice(course: SearchSuggestionCourse) {
   const hasDiscount =
-    course.discountPrice !== null &&
-    course.discountPrice > 0 &&
-    course.discountPrice < course.price;
+    course.discountPrice !== null && course.discountPrice < course.price;
   return hasDiscount ? (course.discountPrice as number) : course.price;
 }
 
