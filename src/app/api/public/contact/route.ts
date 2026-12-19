@@ -85,6 +85,7 @@ export async function POST(request: Request) {
         senderEmail: parsed.data.senderEmail,
         category: parsed.data.category,
         message: parsed.data.message,
+        isResolved: false,
       },
     });
   } catch {

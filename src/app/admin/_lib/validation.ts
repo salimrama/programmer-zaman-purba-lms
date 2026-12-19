@@ -246,3 +246,7 @@ export const adminSettingsSchema = z.object({
 export const reorderMaterialsSchema = z.object({
   orderedIds: z.array(z.string().min(1)).min(1),
 });
+
+export const supportMessageUpdateSchema = z.object({
+  isResolved: z.boolean({ message: "Status pesan tidak valid" }),
+});
