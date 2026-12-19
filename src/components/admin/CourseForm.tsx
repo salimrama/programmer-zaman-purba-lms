@@ -30,6 +30,13 @@ export interface CourseFormInitial {
   hasCertificateTemplate: boolean;
   certPrefix: string;
   slug: string;
+  certificateTemplate?: {
+    id: string;
+    name: string;
+    bgImagePath: string;
+    bgWidth: number;
+    bgHeight: number;
+  } | null;
 }
 
 export interface CourseFormProps {
@@ -71,6 +78,19 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
   const [saving, setSaving] = useState(false);
 
   const hasCertificate = initial?.hasCertificateTemplate ?? false;
+  const certificateTemplate = initial?.certificateTemplate ?? null;
+  const certificateEditorHref = initial
+    ? certificateTemplate
+      ? `/admin/sertifikat/template/${certificateTemplate.id}?courseId=${encodeURIComponent(initial.id)}`
+      : `/admin/sertifikat/template/baru?courseId=${encodeURIComponent(initial.id)}`
+    : null;
+  const certificateThumbnailUrl = certificateTemplate
+    ? `/api/files/${certificateTemplate.bgImagePath
+        .split("/")
+        .filter(Boolean)
+        .map((segment) => encodeURIComponent(segment))
+        .join("/")}`
+    : null;
 
   function clearFieldError(field: keyof typeof fieldErrors) {
     setFieldErrors((current) =>
@@ -286,22 +306,36 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
               Sertifikat kelas
             </p>
             <div className="flex flex-col gap-3 rounded-xl border border-subtle bg-cream p-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium text-ink">
-                  Sertifikat Kelulusan
-                </span>
-                <Badge variant={hasCertificate ? "success" : "warning"}>
-                  {hasCertificate ? "Dibuat" : "Belum dibuat"}
-                </Badge>
-                <span className="text-xs text-muted">
-                  {hasCertificate
-                    ? `Awalan ${initial?.certPrefix}`
-                    : "Dibagikan otomatis setelah seluruh materi selesai."}
-                </span>
+              <div className="flex min-w-0 items-center gap-3">
+                {certificateThumbnailUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={certificateThumbnailUrl}
+                    alt={`Thumbnail template ${certificateTemplate?.name}`}
+                    className="h-11 w-16 shrink-0 rounded-lg border border-subtle bg-surface object-cover"
+                  />
+                ) : null}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-ink">
+                      Sertifikat Kelulusan
+                    </span>
+                    <Badge variant={hasCertificate ? "success" : "warning"}>
+                      {hasCertificate ? "Dibuat" : "Belum dibuat"}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {certificateTemplate
+                      ? `Template: ${certificateTemplate.name} (${certificateTemplate.bgWidth} × ${certificateTemplate.bgHeight} px) · Awalan ${initial?.certPrefix}`
+                      : hasCertificate
+                        ? `Template default Programmer Zaman Purba · Awalan ${initial?.certPrefix}`
+                        : "Dibagikan otomatis setelah seluruh materi selesai."}
+                  </p>
+                </div>
               </div>
-              {initial ? (
+              {initial && certificateEditorHref ? (
                 <Link
-                  href={`/admin/kelas/${initial.id}/sertifikat`}
+                  href={certificateEditorHref}
                   className={cn(
                     buttonVariants({ variant: "secondary", size: "sm" }),
                     "whitespace-nowrap",

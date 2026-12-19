@@ -1,7 +1,7 @@
 # PRD.md — Programmer Zaman Purba LMS
 
 ## 1. Ringkasan & Tujuan Produk
-**Programmer Zaman Purba** adalah platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan alur belajar berurutan (*sequential learning*), pembelian kelas satuan maupun paket *bundling*, verifikasi pembayaran transfer bank manual (dengan arsitektur *Payment Adapter* yang siap ditambah *payment gateway* otomatis di masa depan), kuis evaluasi acak, sertifikat kelulusan PDF otomatis, serta panel administrasi terpadu.
+**Programmer Zaman Purba** adalah platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan alur belajar berurutan (*sequential learning*), pembelian kelas satuan maupun paket *bundling*, verifikasi pembayaran transfer bank manual (dengan arsitektur *Payment Adapter* yang siap ditambah *payment gateway* otomatis di masa depan), kuis evaluasi acak, sertifikat kelulusan PNG otomatis dengan editor template visual, serta panel administrasi terpadu.
 
 ---
 
@@ -9,7 +9,7 @@
 1. **Pengunjung Publik (Belum Login):**
    - Mengakses Beranda, Katalog Kelas, Detail Kelas, materi bertanda `Free Preview`, Katalog Paket, Detail Paket, halaman Legal (`Syarat`, `Privasi`, `Kebijakan refund`), dan form `Kontak admin`.
 2. **Siswa (`STUDENT`):**
-   - Registrasi & Login (mendukung 2FA TOTP), Onboarding 4 langkah, Checkout kelas/paket, unggah bukti transfer, mengajukan *refund*, belajar materi berurutan, mengerjakan kuis acak, berdiskusi di forum materi, mengunduh sertifikat PDF, serta mengelola profil & notifikasi.
+   - Registrasi & Login (mendukung 2FA TOTP), Onboarding 4 langkah, Checkout kelas/paket, unggah bukti transfer, mengajukan *refund*, belajar materi berurutan, mengerjakan kuis acak, berdiskusi di forum materi, mengunduh sertifikat PNG, serta mengelola profil & notifikasi.
 3. **Admin (`ADMIN`):**
    - Mengelola seluruh operasional panel admin: verifikasi pembayaran pesanan, memproses pengajuan *refund*, mengelola kelas/bab/materi/kuis/sertifikat, paket *bundling*, kupon diskon, data siswa, forum tanya-jawab, serta laporan pendapatan & rekening.
 4. **Admin Utama (`SUPER_ADMIN`):**
@@ -112,14 +112,14 @@
 - **Diskusi Materi & Soal:**
   - Tersedia di bawah setiap materi. Siswa dapat mengirim pertanyaan baru dan menekan tombol `Suka` pada pertanyaan lain. Balasan dari admin ditampilkan dalam kotak berbingkai tegas dengan badge hitam `Admin`.
 
-### 5.3 Kelulusan & Sertifikat PDF (`/belajar/[slug]/selesai`)
+### 5.3 Kelulusan & Sertifikat PNG (`/belajar/[slug]/selesai`)
 - **Syarat Klaim Sertifikat:** Seluruh materi selesai (`progressPercent === 100`) **dan** skor terbaik (*best attempt*) setiap kuis minimal **85%**. Kelas tanpa kuis tetap dapat menerbitkan sertifikat setelah seluruh materi selesai.
 - Validasi syarat 85% ditegakkan di server (bukan hanya UI). Endpoint klaim `POST /api/learning/certificate` dan proses penerbitan menolak permintaan dengan status `400` bila materi belum 100% atau `403` bila skor kuis belum memenuhi 85%, disertai pesan Bahasa Indonesia yang jelas.
 - Jika seluruh syarat terpenuhi, sistem dalam 1 transaksi database:
   1. Menghasilkan kode unik `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`).
-  2. Menggunakan `pdf-lib` untuk menempelkan **Nama Siswa**, **Nama Kelas**, **Tanggal Terbit**, dan **Kode Sertifikat** ke atas template `storage/templates/certificate-base.pdf` sesuai konfigurasi koordinat kelas, lalu menyimpannya ke `storage/certificates/`.
-  3. Membuat record `Certificate`, mengirim notifikasi dalam aplikasi, dan mengantrekan email `certificate_issued`.
-- Halaman kelulusan menampilkan banner limau `Selamat, kelas selesai!`. Bila syarat kuis belum terpenuhi, halaman menampilkan status **`Sertifikat belum bisa diklaim`** beserta skor terbaik saat ini, target minimal 85%, daftar kuis yang belum memenuhi target, dan tombol cepat `Ulangi kuis`. Bila sudah memenuhi, tampil kartu pratinjau sertifikat dengan tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan jumlah materi/bab/kuis, serta 2 kartu rekomendasi kelas berikutnya.
+  2. Merender gambar PNG menggunakan Playwright/Chromium dengan viewport tepat sebesar `bgWidth × bgHeight` dari template kustom kelas (background di `storage/templates/` dan 4 field teks pada `layoutConfig`), atau memakai fallback desain default Programmer Zaman Purba `1123 × 794` bila kelas belum memiliki `CertificateTemplate` kustom, lalu menyimpannya ke `storage/certificates/{safeCode}.png`.
+  3. Membuat record `Certificate` (`imagePath`, `mimeType = image/png`, dan `pdfPath` diisi path PNG yang sama), mengirim notifikasi dalam aplikasi, dan mengantrekan email `certificate_issued`. Record lama dengan `pdfPath` PDF tetap dapat diunduh.
+- Halaman kelulusan menampilkan banner limau `Selamat, kelas selesai!`. Bila syarat kuis belum terpenuhi, halaman menampilkan status **`Sertifikat belum bisa diklaim`** beserta skor terbaik saat ini, target minimal 85%, daftar kuis yang belum memenuhi target, dan tombol cepat `Ulangi kuis`. Bila sudah memenuhi, halaman menampilkan pratinjau gambar PNG langsung (atau fallback pratinjau/link PDF untuk record lama) dengan tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan jumlah materi/bab/kuis, serta 2 kartu rekomendasi kelas berikutnya.
 
 ### 5.4 Notifikasi & Profil Siswa
 - **Notifikasi (`/notifikasi`):** Menampilkan daftar pemberitahuan transaksi, aktivasi kelas, balasan admin di forum, dan terbitnya sertifikat beserta tombol tandai sudah dibaca.
@@ -144,7 +144,7 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware ya
    - Admin dapat menerima angka rekomendasi atau memasukkan persentase/nominal akhir sesuai kebijakan, lalu memproses status (`Diproses` $\rightarrow$ `Selesai` atau `Ditolak`). Saat status menjadi `Selesai` (`REFUNDED`), sistem otomatis mencabut akses belajar siswa (`EnrollmentStatus.REVOKED`).
 4. **Manajemen Kelas & Materi (`/admin/kelas`, `/tambah`, `/[id]/edit`):**
    - Form metadata kelas (`ID kelas` terkunci otomatis `KLS-YYMM-XXXX`, nama kelas, kategori, harga, status `Draft`/`Terbit`, deskripsi singkat).
-   - **Sertifikat Kelas:** Status `Terbit` baru bisa dipilih setelah admin menekan `Buat sertifikat` / `Edit sertifikat` untuk mengatur awalan kode sertifikat (`certPrefix`) dan mengkalibrasi koordinat teks pada template PDF.
+   - **Sertifikat Kelas:** Status `Terbit` baru bisa dipilih setelah kelas memiliki template sertifikat. Bagian Sertifikat kelas menampilkan nama/thumbnail template terpasang serta tombol `Buat sertifikat` / `Edit sertifikat` yang mengarah ke editor visual `/admin/sertifikat/template/baru?courseId=...` atau `/admin/sertifikat/template/[id]?courseId=...`.
    - **BAB & Materi:** Tambah/hapus/urutkan BAB (dengan tombol `Sembunyikan`/`Tampilkan` isi bab), tambah/edit 4 tipe materi (`Video` lokal/YouTube + toggle `Free preview`, `Artikel` editor Tiptap + gambar sampul, `Kuis` bank soal + 4 pilihan + kunci + pembahasan, `Slide` unggah PDF/PPTX + konversi otomatis ke PDF).
 5. **Manajemen Paket (`/admin/paket`, `/tambah`, `/[id]/edit`):**
    - Kelola paket *bundling* (`PKT-YYMM-XXXX`), pilih kelas-kelas di dalam paket, aktifkan penanda `Paling lengkap`, dan pilih 3 metode harga (`Potongan nominal`, `Diskon persen`, atau `Harga tetap`).
@@ -155,7 +155,8 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware ya
 8. **Manajemen Kupon (`/admin/kupon`, `/tambah`, `/[id]/edit`):**
    - ID kupon terkunci (`KPN-YYMM-XXXX`), kode promo, jenis potongan (`Persen` atau `Nominal`), nilai potongan, cakupan (`Semua produk`, `Kelas tertentu`, `Paket tertentu`), minimal belanja, tanggal berlaku dari–sampai, maksimal pemakaian, status `Aktif`/`Nonaktif`, dan zona berbahaya `Hapus kupon`.
 9. **Sertifikat (`/admin/sertifikat`):**
-   - Tabel daftar seluruh sertifikat yang telah terbit (`Kode sertifikat`, `Siswa`, `Kelas`, `Tanggal terbit`), pencarian, dan tombol unduh PDF.
+   - Dua sub-tab: **`Sertifikat Terbit`** (tabel siswa, kelas, nomor, jenis berkas PNG/PDF, tanggal terbit, pratinjau/unduh, serta `Regenerate` per sertifikat dan massal yang tercatat di `AuditLog`) dan **`Template Sertifikat`** (grid kartu thumbnail, nama, dimensi `W × H px`, kelas pemakai, `Edit`, `Hapus` aman yang menolak jika masih dipakai sertifikat terbit, dan tombol utama `+ Tambah sertifikat`).
+   - Editor visual `react-konva` di `/admin/sertifikat/template/baru` dan `/admin/sertifikat/template/[id]`: panel kiri untuk nama template, kelas, `certPrefix`, unggah background PNG/JPG (maks 5 MB, 4096 × 4096 px), 4 elemen teks (`Nama Siswa`, `Nama Kelas`, `Kode Sertifikat`, `Tanggal Terbit`) dengan properti posisi/lebar persentase, ukuran font relatif terhadap `bgWidth`, font offline Playfair Display/Plus Jakarta Sans, ketebalan, warna, perataan; kanvas kanan mendukung drag-and-drop, `Konva.Transformer` untuk lebar, snap guide tengah, dan unduh pratinjau PNG.
 10. **Audit Log (`/admin/audit-log`):**
     - Tabel rekaman aksi admin (`Waktu`, `Admin`, `Aksi`, `Target`, `Detail`), filter berdasarkan admin dan jenis aksi, tombol `Ekspor CSV`, serta catatan retensi otomatis 90 hari.
 11. **Forum Tanya-Jawab (`/admin/forum`):**

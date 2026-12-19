@@ -143,7 +143,8 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `cardTheme` (`CardTheme @default(CORAL)`)
   - `hasCertificateTemplate` (`Boolean @default(false)`)
   - `certPrefix` (`String @default("PZP-KLS")`) — Contoh: `PZP-GO-2026`
-  - `certCoordConfig` (`Json`) — Koordinat PDF `{ name: {x, y, size}, course: {x, y, size}, date: {x, y, size}, code: {x, y, size} }`
+  - `certCoordConfig` (`Json`) — Koordinat PDF lama `{ name: {x, y, size}, course: {x, y, size}, date: {x, y, size}, code: {x, y, size} }`
+  - `certificateTemplateId` (`String?`) — Relasi opsional ke `CertificateTemplate` (`onDelete: SetNull`)
   - `createdAt` (`DateTime @default(now())`)
   - `updatedAt` (`DateTime @updatedAt`)
 - **`Chapter`**:
@@ -294,9 +295,20 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `certificateCode` (`String @unique`) — Format: `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`)
   - `userId` (`String`) -> relasi `User`
   - `courseId` (`String`) -> relasi `Course`
-  - `pdfPath` (`String`) — Path di `storage/certificates/`
+  - `pdfPath` (`String`) — Path berkas di `storage/certificates/` (untuk sertifikat PNG baru berisi path PNG yang sama dengan `imagePath`; record lama tetap path PDF)
+  - `imagePath` (`String?`) — Path PNG di `storage/certificates/` untuk sertifikat baru
+  - `mimeType` (`String?`) — `image/png` untuk sertifikat baru; `null` untuk record lama
   - `issuedAt` (`DateTime @default(now())`)
   - `@@unique([userId, courseId])`
+- **`CertificateTemplate`** (tabel baru, additive):
+  - `id` (`String @id @default(cuid())`)
+  - `name` (`String`)
+  - `bgImagePath` (`String`) — Relatif di `storage/templates/...`
+  - `bgWidth` (`Int`), `bgHeight` (`Int`) — Dimensi asli gambar background (maks 4096 × 4096 px)
+  - `layoutConfig` (`Json`) — `{ version: 1, fields: { name, course, code, date } }` berisi `visible`, `xPercent`, `yPercent` (0–100), `maxWidthPercent`, `fontSizePx` relatif terhadap `bgWidth`, `fontFamily` (`Playfair Display` | `Plus Jakarta Sans`), `fontWeight`, `color`, `align` (`left` | `center` | `right`)
+  - `isDefault` (`Boolean @default(false)`)
+  - `createdAt` (`DateTime @default(now())`), `updatedAt` (`DateTime @updatedAt`)
+  - `courses` (`Course[]`) — Satu template dapat dipakai lintas kelas
 
 ### 3.6 Forum Tanya-Jawab, Notifikasi, Kontak Admin, Audit Log & Email
 - **`ForumThread`**:
@@ -381,4 +393,4 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
    - Kuis lulus jika `scorePercent >= 85`. Setiap pengiriman jawaban selalu menyimpan `QuizAttempt` dan menandai `MaterialProgress.isCompleted = true` (membuka materi berikutnya) meskipun skor di bawah 85%; review jawaban dan pembahasan hanya diberikan untuk percobaan lulus.
 3. **Penerbitan Sertifikat:**
    - Sertifikat hanya boleh diterbitkan atau diklaim jika seluruh materi selesai (`progressPercent == 100`) dan skor terbaik (`MAX(QuizAttempt.scorePercent)`) setiap materi `QUIZ` pada kelas tersebut minimal 85%. Kelas tanpa kuis tidak memerlukan syarat skor kuis. Validasi ini ditegakkan di server pada alur penerbitan/klaim sertifikat.
-   - Setelah syarat terpenuhi, sistem menghasilkan nomor urut `{certPrefix}-XXXX`, mencetak file PDF menggunakan `pdf-lib` di atas `storage/templates/certificate-base.pdf`, menyimpannya ke `storage/certificates/`, dan membuat record `Certificate`.
+   - Setelah syarat terpenuhi, sistem menghasilkan nomor urut `{certPrefix}-XXXX`, merender gambar PNG menggunakan Playwright/Chromium pada viewport `bgWidth × bgHeight` dari `CertificateTemplate` kelas (background `storage/templates/...` + overlays teks `layoutConfig`), atau fallback desain default `1123 × 794` bila kelas belum punya template kustom, menyimpannya ke `storage/certificates/{safeCode}.png`, lalu membuat record `Certificate` dengan `imagePath`, `mimeType = image/png`, dan `pdfPath` mengarah ke PNG yang sama. File PDF lama tetap dipertahankan dan dapat diunduh.

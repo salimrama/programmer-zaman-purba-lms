@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  CERTIFICATE_FIELD_KEYS,
+  CERTIFICATE_FONT_FAMILIES,
+  CERTIFICATE_FONT_WEIGHTS,
+  CERTIFICATE_TEXT_ALIGNS,
+} from "@/lib/certificate-template";
 
 export const COURSE_CATEGORIES = [
   "AI Agent",
@@ -82,6 +88,138 @@ export const certificateConfigSchema = z.object({
 });
 
 export type CertificateConfigInput = z.infer<typeof certificateConfigSchema>;
+
+const certificateFieldLayoutSchema = z
+  .object({
+    visible: z.boolean(),
+    xPercent: z.number().finite().min(0, "Posisi X minimal 0%").max(100, "Posisi X maksimal 100%"),
+    yPercent: z.number().finite().min(0, "Posisi Y minimal 0%").max(100, "Posisi Y maksimal 100%"),
+    maxWidthPercent: z
+      .number()
+      .finite()
+      .min(5, "Lebar minimal 5%")
+      .max(100, "Lebar maksimal 100%"),
+    fontSizePx: z
+      .number()
+      .finite()
+      .min(8, "Ukuran font minimal 8 px")
+      .max(400, "Ukuran font maksimal 400 px"),
+    fontFamily: z.enum(
+      CERTIFICATE_FONT_FAMILIES as [string, ...string[]],
+      { message: "Jenis font tidak didukung" },
+    ),
+    fontWeight: z.coerce
+      .number()
+      .int("Ketebalan font harus bilangan bulat")
+      .min(100, "Ketebalan font tidak valid")
+      .max(900, "Ketebalan font tidak valid"),
+    color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/, "Warna teks harus berformat hex #RRGGBB"),
+    align: z.enum(CERTIFICATE_TEXT_ALIGNS as [string, ...string[]], {
+      message: "Perataan teks tidak valid",
+    }),
+  })
+  .superRefine((field, ctx) => {
+    const allowed =
+      CERTIFICATE_FONT_WEIGHTS[
+        field.fontFamily as keyof typeof CERTIFICATE_FONT_WEIGHTS
+      ];
+    if (allowed && !allowed.includes(field.fontWeight)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fontWeight"],
+        message: "Ketebalan font tidak tersedia untuk jenis font ini",
+      });
+    }
+  });
+
+const certificateLayoutSchema = z
+  .object({
+    version: z.literal(1).optional().default(1),
+    fields: z.object({
+      name: certificateFieldLayoutSchema,
+      course: certificateFieldLayoutSchema,
+      code: certificateFieldLayoutSchema,
+      date: certificateFieldLayoutSchema,
+    }),
+  })
+  .transform((value) => ({
+    version: 1 as const,
+    fields: {
+      name: value.fields.name,
+      course: value.fields.course,
+      code: value.fields.code,
+      date: value.fields.date,
+    },
+  }));
+
+const certificateBackgroundSchema = z.object({
+  bgImagePath: z
+    .string()
+    .trim()
+    .min(1, "Unggah gambar background sertifikat terlebih dahulu")
+    .max(400, "Path background terlalu panjang")
+    .refine((value) => value.startsWith("templates/"), "Path background tidak valid"),
+  bgWidth: z.coerce
+    .number()
+    .int("Lebar gambar harus bilangan bulat")
+    .min(1, "Lebar gambar tidak valid")
+    .max(4096, "Lebar gambar maksimal 4096 px"),
+  bgHeight: z.coerce
+    .number()
+    .int("Tinggi gambar harus bilangan bulat")
+    .min(1, "Tinggi gambar tidak valid")
+    .max(4096, "Tinggi gambar maksimal 4096 px"),
+  layoutConfig: certificateLayoutSchema,
+});
+
+export const certificateTemplateSchema = certificateBackgroundSchema.extend({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nama template minimal 2 karakter")
+    .max(120, "Nama template maksimal 120 karakter"),
+  courseId: z.string().trim().optional().default(""),
+  certPrefix: z
+    .string()
+    .trim()
+    .max(30, "Awalan kode sertifikat maksimal 30 karakter")
+    .optional()
+    .default(""),
+  isDefault: z.boolean().optional().default(false),
+});
+
+export type CertificateTemplateInput = z.infer<typeof certificateTemplateSchema>;
+
+export const certificatePreviewSchema = certificateBackgroundSchema.extend({
+  fieldTexts: z
+    .object(
+      Object.fromEntries(
+        CERTIFICATE_FIELD_KEYS.map((key) => [key, z.string().max(500).optional()]),
+      ) as Record<
+        (typeof CERTIFICATE_FIELD_KEYS)[number],
+        z.ZodOptional<z.ZodString>
+      >,
+    )
+    .optional(),
+});
+
+export type CertificatePreviewInput = z.infer<typeof certificatePreviewSchema>;
+
+export const certificateRegenerateSchema = z
+  .object({
+    certificateId: z.string().trim().min(1).optional(),
+    all: z.boolean().optional().default(false),
+  })
+  .refine((value) => value.all || Boolean(value.certificateId), {
+    message: "Pilih sertifikat yang ingin diregenerasi",
+  });
+
+export type CertificateRegenerateInput = z.infer<
+  typeof certificateRegenerateSchema
+>;
 
 export const chapterSchema = z.object({
   title: z.string().trim().min(2, "Judul bab minimal 2 karakter").max(160, "Judul bab terlalu panjang"),

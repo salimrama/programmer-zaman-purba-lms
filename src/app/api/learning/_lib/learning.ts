@@ -2,7 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { sendTemplateEmail } from "@/lib/mailer";
 import { generateCertificateCode } from "@/lib/sequence";
-import { saveCertificatePdf } from "@/lib/pdf/certificate";
+import { saveCertificateImagePng } from "@/lib/pdf/certificate";
 import { deleteStorageFile } from "@/lib/storage";
 import {
   CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
@@ -362,6 +362,8 @@ interface CertificateRecord {
   id: string;
   certificateCode: string;
   pdfPath: string;
+  imagePath: string | null;
+  mimeType: string | null;
   issuedAt: Date;
   userId: string;
   courseId: string;
@@ -392,7 +394,7 @@ export async function issueCertificateIfMissing(
   issued: boolean;
   certificate: CertificateRecord;
 }> {
-  let savedPdfPath: string | null = null;
+  let savedFilePath: string | null = null;
   const run = () =>
     prisma.$transaction(async (tx) => {
       await tx.$queryRaw`
@@ -410,6 +412,8 @@ export async function issueCertificateIfMissing(
           id: true,
           certificateCode: true,
           pdfPath: true,
+          imagePath: true,
+          mimeType: true,
           issuedAt: true,
           userId: true,
           courseId: true,
@@ -437,6 +441,14 @@ export async function issueCertificateIfMissing(
             title: true,
             certPrefix: true,
             hasCertificateTemplate: true,
+            certificateTemplate: {
+              select: {
+                bgImagePath: true,
+                bgWidth: true,
+                bgHeight: true,
+                layoutConfig: true,
+              },
+            },
           },
         }),
         tx.user.findUnique({
@@ -490,13 +502,14 @@ export async function issueCertificateIfMissing(
       const issuedAt = new Date();
       const certPrefix = course.certPrefix.trim() || "PZP-KLS";
       const certificateCode = await generateCertificateCode(certPrefix, { tx });
-      const saved = await saveCertificatePdf({
+      const saved = await saveCertificateImagePng({
         studentName: user.name,
         courseTitle: course.title,
         certificateCode,
         issuedAt,
+        template: course.certificateTemplate ?? null,
       });
-      savedPdfPath = saved.pdfPath;
+      savedFilePath = saved.imagePath;
 
       const certificate = await tx.certificate.create({
         data: {
@@ -504,12 +517,16 @@ export async function issueCertificateIfMissing(
           userId,
           courseId,
           pdfPath: saved.pdfPath,
+          imagePath: saved.imagePath,
+          mimeType: saved.mimeType,
           issuedAt,
         },
         select: {
           id: true,
           certificateCode: true,
           pdfPath: true,
+          imagePath: true,
+          mimeType: true,
           issuedAt: true,
           userId: true,
           courseId: true,
@@ -551,9 +568,12 @@ export async function issueCertificateIfMissing(
     }
     return { issued: result.issued, certificate: result.certificate };
   } catch (error) {
-    if (savedPdfPath) {
-      await deleteStorageFile(savedPdfPath).catch((cleanupError) => {
-        console.error("Gagal membersihkan PDF sertifikat yatim:", cleanupError);
+    if (savedFilePath) {
+      await deleteStorageFile(savedFilePath).catch((cleanupError) => {
+        console.error(
+          "Gagal membersihkan berkas sertifikat yatim:",
+          cleanupError,
+        );
       });
     }
     if (isUniqueConstraintError(error)) {
@@ -565,6 +585,8 @@ export async function issueCertificateIfMissing(
           id: true,
           certificateCode: true,
           pdfPath: true,
+          imagePath: true,
+          mimeType: true,
           issuedAt: true,
           userId: true,
           courseId: true,

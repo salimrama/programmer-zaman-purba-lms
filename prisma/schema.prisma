@@ -228,9 +228,11 @@ model Course {
   hasCertificateTemplate Boolean      @default(false)
   certPrefix            String        @default("PZP-KLS")
   certCoordConfig       Json
+  certificateTemplateId String?
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
 
+  certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
   chapters       Chapter[]
   orders         Order[]
   packageCourses PackageCourse[]
@@ -240,6 +242,7 @@ model Course {
 
   @@index([status, category])
   @@index([status, createdAt])
+  @@index([certificateTemplateId])
   @@map("course")
 }
 
@@ -493,6 +496,8 @@ model Certificate {
   userId          String
   courseId        String
   pdfPath         String
+  imagePath       String?
+  mimeType        String?
   issuedAt        DateTime @default(now())
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -501,6 +506,22 @@ model Certificate {
   @@unique([userId, courseId])
   @@index([courseId])
   @@map("certificate")
+}
+
+model CertificateTemplate {
+  id           String   @id @default(cuid())
+  name         String
+  bgImagePath  String
+  bgWidth      Int
+  bgHeight     Int
+  layoutConfig Json
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  courses Course[]
+
+  @@map("certificate_template")
 }
 
 model ForumThread {

@@ -39,8 +39,8 @@ const UPLOAD_RULES: Record<StorageDir, UploadRule> = {
     extensions: ["pdf", "ppt", "pptx"],
   },
   templates: {
-    maxSizeBytes: 10 * 1024 * 1024,
-    extensions: ["pdf"],
+    maxSizeBytes: 5 * 1024 * 1024,
+    extensions: ["pdf", "png", "jpg", "jpeg"],
   },
   videos: {
     maxSizeBytes: 500 * 1024 * 1024,
@@ -48,7 +48,7 @@ const UPLOAD_RULES: Record<StorageDir, UploadRule> = {
   },
   certificates: {
     maxSizeBytes: 10 * 1024 * 1024,
-    extensions: ["pdf"],
+    extensions: ["pdf", "png"],
   },
 };
 

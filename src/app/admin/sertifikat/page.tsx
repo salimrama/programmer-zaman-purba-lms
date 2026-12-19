@@ -1,5 +1,7 @@
 import { connection } from "next/server";
+import Link from "next/link";
 import {
+  AdminConfirmButton,
   AdminEmpty,
   AdminPageHeader,
   AdminTable,
@@ -7,10 +9,9 @@ import {
   AdminTr,
   KpiCard,
 } from "@/components/admin";
-import { Button, Input, buttonVariants } from "@/components/ui";
-import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
+import { Badge, Button, Input, buttonVariants } from "@/components/ui";
 import { prisma } from "@/lib/db";
-import { cn, formatDateId } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   formatShortDateId,
   storageFileUrl,
@@ -33,18 +34,38 @@ export default async function AdminCertificatesPage({
   await connection();
   const params = await searchParams;
   const q = firstParam(params.q).trim();
+  const tab = firstParam(params.tab) === "template" ? "template" : "terbit";
 
-  const allCertificates = await prisma.certificate.findMany({
-    orderBy: { issuedAt: "desc" },
-    select: {
-      id: true,
-      certificateCode: true,
-      pdfPath: true,
-      issuedAt: true,
-      user: { select: { name: true, email: true } },
-      course: { select: { id: true, title: true, category: true } },
-    },
-  });
+  const [allCertificates, templates] = await Promise.all([
+    prisma.certificate.findMany({
+      orderBy: { issuedAt: "desc" },
+      select: {
+        id: true,
+        certificateCode: true,
+        pdfPath: true,
+        imagePath: true,
+        mimeType: true,
+        issuedAt: true,
+        user: { select: { name: true, email: true } },
+        course: {
+          select: {
+            id: true,
+            title: true,
+            category: true,
+          },
+        },
+      },
+    }),
+    prisma.certificateTemplate.findMany({
+      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+      include: {
+        courses: {
+          orderBy: { title: "asc" },
+          select: { id: true, title: true, code: true },
+        },
+      },
+    }),
+  ]);
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -52,21 +73,13 @@ export default async function AdminCertificatesPage({
   const thisMonth = allCertificates.filter(
     (certificate) => certificate.issuedAt >= monthStart,
   ).length;
-  const courseGroups = new Map<
-    string,
-    { title: string; category: string; count: number }
-  >();
+
+  const certificateCountByCourse = new Map<string, number>();
   for (const certificate of allCertificates) {
-    const existing = courseGroups.get(certificate.course.id);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      courseGroups.set(certificate.course.id, {
-        title: certificate.course.title,
-        category: certificate.course.category,
-        count: 1,
-      });
-    }
+    certificateCountByCourse.set(
+      certificate.course.id,
+      (certificateCountByCourse.get(certificate.course.id) ?? 0) + 1,
+    );
   }
 
   const certificates = allCertificates.filter((certificate) => {
@@ -82,14 +95,12 @@ export default async function AdminCertificatesPage({
     );
   });
 
-  const latestCertificate = allCertificates[0] ?? null;
-
   return (
     <div className="animate-page-enter">
       <AdminPageHeader
         eyebrow="Management / Sertifikat"
         title="Sertifikat"
-        description="Kelola sertifikat kelulusan siswa."
+        description="Kelola sertifikat kelulusan siswa dan template desainnya."
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -100,159 +111,347 @@ export default async function AdminCertificatesPage({
         />
         <KpiCard label="Bulan ini" value={thisMonth.toLocaleString("id-ID")} />
         <KpiCard
-          label="Kelas bersertifikat"
-          value={courseGroups.size.toLocaleString("id-ID")}
+          label="Template sertifikat"
+          value={templates.length.toLocaleString("id-ID")}
         />
       </div>
 
-      <form
-        method="get"
-        action="/admin/sertifikat"
-        className="mt-5 flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4 sm:flex-row sm:items-end"
+      <nav
+        aria-label="Sub-tab sertifikat"
+        className="mb-6 mt-5 flex flex-wrap items-center gap-2"
       >
-        <Input
-          containerClassName="flex-1"
-          label="Cari siswa atau nomor sertifikat"
-          name="q"
-          defaultValue={q}
-          placeholder="Cari nama siswa, email, kelas, atau kode sertifikat..."
-        />
-        <div className="flex items-center gap-2">
-          <Button type="submit" variant="admin">
-            Cari
-          </Button>
-          <a
-            href="/admin/sertifikat"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-medium text-muted hover:text-ink"
-          >
-            Reset
-          </a>
-        </div>
-      </form>
+        <Link
+          href="/admin/sertifikat"
+          aria-current={tab === "terbit" ? "page" : undefined}
+          className={cn(
+            "inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm font-medium transition-colors",
+            tab === "terbit"
+              ? "border-ink bg-olive text-surface focus-visible:outline-[#b8e356]"
+              : "border-subtle bg-surface text-ink hover:border-ink",
+          )}
+        >
+          Sertifikat Terbit
+        </Link>
+        <Link
+          href="/admin/sertifikat?tab=template"
+          aria-current={tab === "template" ? "page" : undefined}
+          className={cn(
+            "inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm font-medium transition-colors",
+            tab === "template"
+              ? "border-ink bg-olive text-surface focus-visible:outline-[#b8e356]"
+              : "border-subtle bg-surface text-ink hover:border-ink",
+          )}
+        >
+          Template Sertifikat
+        </Link>
+      </nav>
 
-      <section className="mt-5 rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
-              Pratinjau template sertifikat
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              {latestCertificate
-                ? `Contoh data sertifikat terbaru: ${latestCertificate.user.name}.`
-                : "Contoh tampilan sertifikat kelulusan yang diterbitkan untuk siswa."}
-            </p>
-          </div>
-        </div>
-        <div className="mt-4 max-w-4xl">
-          <CertificateTemplate
-            studentName={latestCertificate?.user.name ?? "Nama Siswa"}
-            courseName={latestCertificate?.course.title ?? "Nama Kelas"}
-            issueDate={
-              latestCertificate
-                ? formatDateId(latestCertificate.issuedAt)
-                : formatDateId(new Date())
-            }
-            certificateCode={latestCertificate?.certificateCode ?? "PZP-KLS-0001"}
-            signerName={
-              process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
-            }
-            signerTitle={
-              process.env.CERT_SIGNER_TITLE?.trim() ||
-              "Founder, Programmer Zaman Purba"
-            }
-          />
-        </div>
-      </section>
-
-      <div className="mt-5">
-        {allCertificates.length === 0 ? (
-          <AdminEmpty
-            title="Belum ada sertifikat"
-            description="Sertifikat terbit otomatis setelah siswa menyelesaikan seluruh materi kelas."
-          />
-        ) : certificates.length === 0 ? (
-          <AdminEmpty
-            title="Tidak ada sertifikat yang cocok"
-            description="Coba kata kunci lain atau reset pencarian."
-          />
-        ) : (
-          <AdminTable
-            headers={[
-              "Siswa",
-              "Kelas",
-              "Nomor",
-              "Tanggal terbit",
-              "Aksi",
-            ]}
+      {tab === "terbit" ? (
+        <>
+          <form
+            method="get"
+            action="/admin/sertifikat"
+            className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4 sm:flex-row sm:items-end"
           >
-            {certificates.map((certificate) => {
-              const pdfUrl = storageFileUrl(certificate.pdfPath);
-              return (
-                <AdminTr key={certificate.id}>
-                  <AdminTd>
-                    <p className="font-medium">{certificate.user.name}</p>
-                    <p className="text-xs text-muted">
-                      {certificate.user.email}
+            <Input
+              containerClassName="flex-1"
+              label="Cari siswa atau nomor sertifikat"
+              name="q"
+              defaultValue={q}
+              placeholder="Cari nama siswa, email, kelas, atau kode sertifikat..."
+            />
+            <div className="flex items-center gap-2">
+              <Button type="submit" variant="admin">
+                Cari
+              </Button>
+              <Link
+                href="/admin/sertifikat"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-medium text-muted hover:text-ink"
+              >
+                Reset
+              </Link>
+            </div>
+          </form>
+
+          <div className="mt-5">
+            {allCertificates.length === 0 ? (
+              <AdminEmpty
+                title="Belum ada sertifikat"
+                description="Sertifikat terbit otomatis setelah siswa memenuhi syarat kelulusan kelas."
+              />
+            ) : certificates.length === 0 ? (
+              <AdminEmpty
+                title="Tidak ada sertifikat yang cocok"
+                description="Coba kata kunci lain atau reset pencarian."
+              />
+            ) : (
+              <>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
+                      Daftar sertifikat terbit
+                    </h2>
+                    <p className="mt-0.5 text-sm text-muted">
+                      {certificates.length.toLocaleString("id-ID")} dari{" "}
+                      {totalCertificates.toLocaleString("id-ID")} sertifikat
                     </p>
-                  </AdminTd>
-                  <AdminTd>{certificate.course.title}</AdminTd>
-                  <AdminTd className="font-medium">
-                    {certificate.certificateCode}
-                  </AdminTd>
-                  <AdminTd className="whitespace-nowrap text-muted">
-                    {formatShortDateId(certificate.issuedAt)}
-                  </AdminTd>
-                  <AdminTd>
-                    {pdfUrl ? (
-                      <a
-                        href={pdfUrl}
-                        download
+                  </div>
+                  <AdminConfirmButton
+                    label="Regenerate semua"
+                    confirmTitle="Regenerasi semua sertifikat?"
+                    confirmDescription="Semua sertifikat akan dirender ulang menjadi PNG memakai template kelas masing-masing."
+                    confirmLabel="Regenerate semua"
+                    endpoint="/api/admin/certificates/regenerate"
+                    method="POST"
+                    body={{ all: true }}
+                    successMessage="Regenerasi massal selesai"
+                    variant="admin"
+                    confirmVariant="admin"
+                    size="sm"
+                  />
+                </div>
+
+                <AdminTable
+                  headers={[
+                    "Siswa",
+                    "Kelas",
+                    "Nomor",
+                    "Berkas",
+                    "Tanggal terbit",
+                    "Aksi",
+                  ]}
+                  minWidthClass="min-w-[980px]"
+                >
+                  {certificates.map((certificate) => {
+                    const filePath =
+                      certificate.imagePath ?? certificate.pdfPath;
+                    const fileUrl = storageFileUrl(filePath);
+                    const isPng =
+                      certificate.mimeType === "image/png" ||
+                      filePath.toLowerCase().endsWith(".png");
+                    const fileLabel = isPng ? "PNG" : "PDF";
+                    const downloadName = `Sertifikat-${certificate.certificateCode}.${isPng ? "png" : "pdf"}`;
+                    return (
+                      <AdminTr key={certificate.id}>
+                        <AdminTd>
+                          <p className="font-medium">{certificate.user.name}</p>
+                          <p className="text-xs text-muted">
+                            {certificate.user.email}
+                          </p>
+                        </AdminTd>
+                        <AdminTd>{certificate.course.title}</AdminTd>
+                        <AdminTd className="font-medium">
+                          {certificate.certificateCode}
+                        </AdminTd>
+                        <AdminTd>
+                          <Badge variant={isPng ? "success" : "warning"}>
+                            {fileLabel}
+                          </Badge>
+                        </AdminTd>
+                        <AdminTd className="whitespace-nowrap text-muted">
+                          {formatShortDateId(certificate.issuedAt)}
+                        </AdminTd>
+                        <AdminTd>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {fileUrl ? (
+                              <>
+                                <a
+                                  href={fileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={cn(
+                                    buttonVariants({
+                                      variant: "secondary",
+                                      size: "sm",
+                                    }),
+                                    "whitespace-nowrap",
+                                  )}
+                                >
+                                  Lihat
+                                </a>
+                                <a
+                                  href={fileUrl}
+                                  download={downloadName}
+                                  className={cn(
+                                    buttonVariants({
+                                      variant: "secondary",
+                                      size: "sm",
+                                    }),
+                                    "whitespace-nowrap",
+                                  )}
+                                >
+                                  Unduh {fileLabel}
+                                </a>
+                              </>
+                            ) : (
+                              <span className="text-xs text-muted">
+                                Berkas tidak tersedia
+                              </span>
+                            )}
+                            <AdminConfirmButton
+                              label="Regenerate"
+                              confirmTitle="Regenerasi sertifikat ini?"
+                              confirmDescription={`Sertifikat ${certificate.certificateCode} akan dirender ulang menjadi PNG memakai template terbaru kelas.`}
+                              confirmLabel="Regenerate"
+                              endpoint="/api/admin/certificates/regenerate"
+                              method="POST"
+                              body={{ certificateId: certificate.id }}
+                              successMessage="Sertifikat berhasil diregenerasi"
+                              variant="secondary"
+                              confirmVariant="admin"
+                              size="sm"
+                            />
+                          </div>
+                        </AdminTd>
+                      </AdminTr>
+                    );
+                  })}
+                </AdminTable>
+              </>
+            )}
+          </div>
+        </>
+      ) : (
+        <section>
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
+                Template sertifikat
+              </h2>
+              <p className="mt-0.5 text-sm text-muted">
+                Desain background dan tata letak teks yang dapat dipakai lintas
+                kelas.
+              </p>
+            </div>
+            <Link
+              href="/admin/sertifikat/template/baru"
+              className={cn(
+                buttonVariants({ variant: "coral", size: "md" }),
+                "whitespace-nowrap",
+              )}
+            >
+              + Tambah sertifikat
+            </Link>
+          </div>
+
+          {templates.length === 0 ? (
+            <AdminEmpty
+              title="Belum ada template sertifikat"
+              description="Buat template desain pertama dengan mengunggah background dan menata teks otomatis di kanvas."
+              action={
+                <Link
+                  href="/admin/sertifikat/template/baru"
+                  className={cn(
+                    buttonVariants({ variant: "coral", size: "md" }),
+                  )}
+                >
+                  + Tambah sertifikat
+                </Link>
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {templates.map((template) => {
+                const thumbnailUrl = storageFileUrl(template.bgImagePath);
+                const certificateCount = template.courses.reduce(
+                  (total, course) =>
+                    total + (certificateCountByCourse.get(course.id) ?? 0),
+                  0,
+                );
+                const firstCourse = template.courses[0];
+                const editHref = `/admin/sertifikat/template/${template.id}${
+                  firstCourse
+                    ? `?courseId=${encodeURIComponent(firstCourse.id)}`
+                    : ""
+                }`;
+                return (
+                  <article
+                    key={template.id}
+                    className="card-3d flex flex-col rounded-2xl bg-surface p-4"
+                  >
+                    <div className="overflow-hidden rounded-xl border border-subtle bg-sand">
+                      {thumbnailUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={thumbnailUrl}
+                          alt={`Thumbnail template ${template.name}`}
+                          className="h-40 w-full object-contain"
+                        />
+                      ) : (
+                        <div className="flex h-40 items-center justify-center text-xs text-muted">
+                          Thumbnail tidak tersedia
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="font-serif text-lg font-semibold leading-tight tracking-tight text-ink">
+                          {template.name}
+                        </h3>
+                        <p className="mt-1 text-xs text-muted">
+                          {template.bgWidth} × {template.bgHeight} px
+                        </p>
+                      </div>
+                      {template.isDefault && (
+                        <Badge variant="success">Default</Badge>
+                      )}
+                    </div>
+
+                    <p className="mt-2 text-xs text-muted">
+                      {template.courses.length > 0
+                        ? `Dipakai ${template.courses.length} kelas: ${template.courses
+                            .map((course) => course.title)
+                            .join(", ")}`
+                        : "Belum dihubungkan ke kelas"}
+                    </p>
+
+                    {certificateCount > 0 && (
+                      <p className="mt-1 text-xs text-[#8a5a19]">
+                        Dipakai {certificateCount.toLocaleString("id-ID")}{" "}
+                        sertifikat terbit.
+                      </p>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center gap-2 pt-1">
+                      <Link
+                        href={editHref}
                         className={cn(
-                          buttonVariants({ variant: "secondary", size: "sm" }),
+                          buttonVariants({ variant: "admin", size: "sm" }),
                           "whitespace-nowrap",
                         )}
                       >
-                        Unduh PDF
-                      </a>
-                    ) : (
-                      <span className="text-xs text-muted">
-                        Berkas tidak tersedia
-                      </span>
-                    )}
-                  </AdminTd>
-                </AdminTr>
-              );
-            })}
-          </AdminTable>
-        )}
-      </div>
-      <p className="mt-5 text-xs text-muted">
-        Sertifikat dibuat otomatis setelah siswa menyelesaikan seluruh materi
-        kelas.
-      </p>
-
-      {courseGroups.size > 0 && (
-        <section className="mt-8">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
-              Sertifikat per kelas
-            </h2>
-            <p className="text-sm text-muted">
-              {courseGroups.size.toLocaleString("id-ID")} kelas
-            </p>
-          </div>
-          <AdminTable
-            headers={["Kelas", "Kategori", "Sertifikat terbit"]}
-            minWidthClass="min-w-[520px]"
-          >
-            {Array.from(courseGroups.values()).map((group) => (
-              <AdminTr key={group.title}>
-                <AdminTd className="font-medium">{group.title}</AdminTd>
-                <AdminTd className="text-muted">{group.category}</AdminTd>
-                <AdminTd>{group.count.toLocaleString("id-ID")}</AdminTd>
-              </AdminTr>
-            ))}
-          </AdminTable>
+                        Edit
+                      </Link>
+                      {certificateCount > 0 ? (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled
+                          title="Template masih dipakai sertifikat yang sudah terbit"
+                        >
+                          Hapus
+                        </Button>
+                      ) : (
+                        <AdminConfirmButton
+                          label="Hapus"
+                          confirmTitle="Hapus template sertifikat ini?"
+                          confirmDescription={`Template "${template.name}" akan dihapus permanen. Kelas yang terhubung tidak otomatis kehilangan riwayat sertifikatnya.`}
+                          confirmLabel="Hapus template"
+                          endpoint={`/api/admin/certificates/templates/${template.id}`}
+                          method="DELETE"
+                          successMessage="Template sertifikat dihapus"
+                          variant="danger"
+                          confirmVariant="danger"
+                          size="sm"
+                        />
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
     </div>

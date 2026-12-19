@@ -29,7 +29,7 @@ export const SYARAT_DOCUMENT: LegalDocument = {
       title: "Ketentuan umum",
       paragraphs: [
         "Dengan membuat akun atau membeli kelas di Programmer Zaman Purba, kamu menyetujui syarat dan ketentuan berikut. Layanan ini ditujukan untuk pengguna berusia 13 tahun ke atas.",
-        "Programmer Zaman Purba adalah platform belajar mandiri yang menyediakan kelas daring, paket bundling, kuis evaluasi, forum tanya-jawab per materi, dan sertifikat kelulusan PDF.",
+        "Programmer Zaman Purba adalah platform belajar mandiri yang menyediakan kelas daring, paket bundling, kuis evaluasi, forum tanya-jawab per materi, dan sertifikat kelulusan PNG.",
       ],
     },
     {

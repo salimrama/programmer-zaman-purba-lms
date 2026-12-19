@@ -21,6 +21,15 @@ export default async function AdminEditCoursePage({
   const course = await prisma.course.findUnique({
     where: { id },
     include: {
+      certificateTemplate: {
+        select: {
+          id: true,
+          name: true,
+          bgImagePath: true,
+          bgWidth: true,
+          bgHeight: true,
+        },
+      },
       chapters: {
         orderBy: { order: "asc" },
         select: {
@@ -82,6 +91,7 @@ export default async function AdminEditCoursePage({
             hasCertificateTemplate: course.hasCertificateTemplate,
             certPrefix: course.certPrefix,
             slug: course.slug,
+            certificateTemplate: course.certificateTemplate,
           }}
         />
 
@@ -89,14 +99,20 @@ export default async function AdminEditCoursePage({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
-                Pratinjau sertifikat
+                Sertifikat kelas
               </h2>
               <p className="mt-1 text-sm text-muted">
-                Contoh tampilan sertifikat kelulusan untuk kelas ini.
+                {course.certificateTemplate
+                  ? `Template terpasang: ${course.certificateTemplate.name} (${course.certificateTemplate.bgWidth} × ${course.certificateTemplate.bgHeight} px).`
+                  : "Kelas ini belum memakai template kustom dan akan memakai desain default Programmer Zaman Purba."}
               </p>
             </div>
             <Link
-              href={`/admin/kelas/${course.id}/sertifikat`}
+              href={
+                course.certificateTemplate
+                  ? `/admin/sertifikat/template/${course.certificateTemplate.id}?courseId=${encodeURIComponent(course.id)}`
+                  : `/admin/sertifikat/template/baru?courseId=${encodeURIComponent(course.id)}`
+              }
               className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
             >
               {course.hasCertificateTemplate
@@ -105,19 +121,34 @@ export default async function AdminEditCoursePage({
             </Link>
           </div>
           <div className="mt-4 max-w-4xl">
-            <CertificateTemplate
-              studentName="Nama Siswa"
-              courseName={course.title}
-              issueDate={formatDateId(new Date())}
-              certificateCode={`${(course.certPrefix || "PZP-KLS").toUpperCase()}-0001`}
-              signerName={
-                process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
-              }
-              signerTitle={
-                process.env.CERT_SIGNER_TITLE?.trim() ||
-                "Founder, Programmer Zaman Purba"
-              }
-            />
+            {course.certificateTemplate ? (
+              <div className="overflow-hidden rounded-xl border-[1.5px] border-ink bg-cream shadow-hard-sm">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/api/files/${course.certificateTemplate.bgImagePath
+                    .split("/")
+                    .filter(Boolean)
+                    .map((segment) => encodeURIComponent(segment))
+                    .join("/")}`}
+                  alt={`Thumbnail template ${course.certificateTemplate.name}`}
+                  className="h-auto w-full"
+                />
+              </div>
+            ) : (
+              <CertificateTemplate
+                studentName="Nama Siswa"
+                courseName={course.title}
+                issueDate={formatDateId(new Date())}
+                certificateCode={`${(course.certPrefix || "PZP-KLS").toUpperCase()}-0001`}
+                signerName={
+                  process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
+                }
+                signerTitle={
+                  process.env.CERT_SIGNER_TITLE?.trim() ||
+                  "Founder, Programmer Zaman Purba"
+                }
+              />
+            )}
           </div>
         </section>
 

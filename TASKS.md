@@ -99,7 +99,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
 - [ ] **Diskusi Materi & Soal (`src/components/player/MaterialDiscussion.tsx` & `src/app/api/forum/*`):**
   - Form kirim pertanyaan baru per materi, tombol `Suka` (*toggle like*), tampilan balasan berbingkai tegas dengan badge hitam `Admin`.
 - [ ] **Generator Sertifikat PDF & Halaman Kelulusan (`src/lib/pdf/certificate.ts` & `src/app/(student)/belajar/[slug]/selesai/page.tsx`):**
-  - Saat progres kelas mencapai `100%`, generate nomor urut `{certPrefix}-XXXX`, tempelkan Nama Siswa, Nama Kelas, Tanggal Terbit, dan Kode Sertifikat ke `storage/templates/certificate-base.pdf` menggunakan `pdf-lib`, simpan ke `storage/certificates/`, buat record `Certificate`, kirim notifikasi, dan antrekan email `certificate_issued`.
+  - Saat progres kelas mencapai `100%` dan syarat nilai kuis terpenuhi, generate nomor urut `{certPrefix}-XXXX`, render PNG memakai `CertificateTemplate` kustom berbasis Playwright/Chromium (fallback desain default `1123 × 794`), simpan ke `storage/certificates/`, buat record `Certificate`, kirim notifikasi, dan antrekan email `certificate_issued`.
   - Tampilkan halaman kelulusan (`Selamat, kelas selesai!`, kartu pratinjau sertifikat, tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan belajar, dan 2 rekomendasi kelas berikutnya).
 - [ ] **Notifikasi & Profil Siswa (`src/app/(student)/notifikasi/page.tsx`, `profil/page.tsx` & `src/app/api/profile/*`):**
   - Daftar notifikasi + tandai sudah dibaca.
@@ -122,7 +122,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
   - `/admin/siswa` (`/[id]`, `/[id]/kelas`): KPI siswa, tambah siswa manual, aktif/nonaktifkan siswa, rincian kelas & progres belajar siswa.
   - `/admin/admin` (`/tambah`, `/[id]/edit`): khusus `SUPER_ADMIN` untuk menambah/edit/nonaktifkan/hapus admin.
   - `/admin/kupon` (`/tambah`, `/[id]/edit`): kelola kupon (`KPN-YYMM-XXXX`), potongan `Persen`/`Nominal`, cakupan produk, masa berlaku, kuota, dan zona hapus.
-  - `/admin/sertifikat`: tabel seluruh sertifikat terbit & unduh PDF.
+  - `/admin/sertifikat`: sub-tab `Sertifikat Terbit` (unduh/regenerate PNG, fallback PDF lama) dan `Template Sertifikat` (editor visual react-konva, unggah background PNG/JPG, tambah/edit/hapus aman).
 - [ ] **Audit Log, Forum Q&A, Pendapatan, Rekening & Akun Admin:**
   - `/admin/audit-log`: tabel rekaman aksi + filter + `Ekspor CSV` + info retensi 90 hari.
   - `/admin/forum` & `/admin/forum/[courseId]`: daftar kelas dengan counter pertanyaan menunggu, rincian per bab & materi, dan form balas pertanyaan sebagai `Admin` (mengirim notifikasi ke siswa).
@@ -141,7 +141,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
 - [ ] Verifikasi alur *end-to-end* menggunakan aset uji di `docs/test-assets/`:
   1. Login `SUPER_ADMIN`, tambah rekening/kelas/materi (video, artikel, kuis, slide PPTX terkonversi PDF), dan kalibrasi sertifikat.
   2. Daftar akun siswa baru, selesaikan onboarding 4 langkah, checkout dengan kupon, unggah bukti transfer.
-  3. Setujui pembayaran di panel admin, uji penguncian materi berurutan, gagal kuis `< 85%` tetap bisa lanjut materi, klaim sertifikat ditolak hingga skor terbaik setiap kuis $\ge 85\%$, lalu ulangi kuis, terbitkan & unduh sertifikat PDF, serta uji alur pengajuan *refund* dan pencabutan akses.
+  3. Setujui pembayaran di panel admin, uji penguncian materi berurutan, gagal kuis `< 85%` tetap bisa lanjut materi, klaim sertifikat ditolak hingga skor terbaik setiap kuis $\ge 85\%$, lalu ulangi kuis, buat template sertifikat visual, terbitkan & unduh sertifikat PNG, serta uji alur pengajuan *refund* dan pencabutan akses.
 ---
 
 ## TAHAP 3: QA Visual, Pengujian E2E, Hardening Keamanan & Kesiapan Produksi
@@ -159,7 +159,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
   - Checkout kupon nominal & persen, batas 24 jam, email Mailpit `order_created`.
   - Validasi unggah bukti transfer (format, ukuran, magic bytes), approval admin, `Coupon.usedCount`, `Enrollment` aktif, email `access_granted`.
   - Sequential learning, video Range `206`, artikel, slide PPTX terkonversi PDF + viewer, kuis acak gagal→lulus dengan `PEMBAHASAN` dan tombol ulangi.
-  - Forum Q&A, badge `Admin`, notifikasi siswa; sertifikat PDF dengan 4 data dinamis dan unduhan terproteksi.
+  - Forum Q&A, badge `Admin`, notifikasi siswa; sertifikat PNG dengan 4 data dinamis dari template visual dan unduhan terproteksi.
   - Refund otomatis (`0→100`, `1–20→50`, `>20→0`), transisi proses→selesai, `Order.REFUNDED`, `Enrollment.REVOKED`, penolakan akses progres & file privat.
   - Cron mengubah pesanan kedaluwarsa menjadi `EXPIRED` dan menghapus `AuditLog` > 90 hari; pembersihan record/file uji dan Mailpit.
 - [x] Verifikasi akhir lulus: `npx prisma validate`, `npx tsc --noEmit`, `npm run lint`, `npm run build`, rebuild Docker, `prisma db push`, seed, smoke test header/health, dan `npm run test:e2e`.

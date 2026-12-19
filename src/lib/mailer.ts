@@ -152,7 +152,7 @@ export async function sendTemplateEmail(
         html: wrapEmailBody(
           "Sertifikat kelulusan sudah terbit",
           `<p>Selamat ${safe("studentName")}, kamu sudah menyelesaikan kelas <strong>${course}</strong>.</p>
-           <p>Kode sertifikat: <strong>${code}</strong>. Unduh berkas PDF-nya dari halaman kelulusan kelas.</p>`,
+           <p>Kode sertifikat: <strong>${code}</strong>. Unduh berkas sertifikatnya dari halaman kelulusan kelas.</p>`,
         ),
         text: `Selamat ${safe("studentName")}, sertifikat kelas ${course} dengan kode ${code} sudah terbit.`,
       });

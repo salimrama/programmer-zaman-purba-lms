@@ -186,6 +186,8 @@ export default async function BelajarSelesaiPage({
       id: true,
       certificateCode: true,
       pdfPath: true,
+      imagePath: true,
+      mimeType: true,
       issuedAt: true,
     },
   });
@@ -202,6 +204,8 @@ export default async function BelajarSelesaiPage({
         id: issued.certificate.id,
         certificateCode: issued.certificate.certificateCode,
         pdfPath: issued.certificate.pdfPath,
+        imagePath: issued.certificate.imagePath,
+        mimeType: issued.certificate.mimeType,
         issuedAt: issued.certificate.issuedAt,
       };
     } catch (error) {
@@ -269,9 +273,17 @@ export default async function BelajarSelesaiPage({
   });
   const recommendations = sortedCandidates.slice(0, 2);
 
-  const certificateUrl = certificate
-    ? buildFileUrl(certificate.pdfPath)
+  const certificateFilePath = certificate
+    ? (certificate.imagePath ?? certificate.pdfPath)
     : null;
+  const certificateUrl = certificateFilePath
+    ? buildFileUrl(certificateFilePath)
+    : null;
+  const certificateIsPng = certificate
+    ? certificate.mimeType === "image/png" ||
+      (certificateFilePath ?? "").toLowerCase().endsWith(".png")
+    : false;
+  const certificateFileExtension = certificateIsPng ? "png" : "pdf";
   const issuedDateText = certificate
     ? formatDateId(certificate.issuedAt, {
         day: "numeric",
@@ -386,19 +398,30 @@ export default async function BelajarSelesaiPage({
 
               {certificate && certificateUrl ? (
                 <div className="mt-5">
-                  <CertificateTemplate
-                    studentName={user.name}
-                    courseName={course.title}
-                    issueDate={formatDateId(certificate.issuedAt)}
-                    certificateCode={certificate.certificateCode}
-                    signerName={
-                      process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
-                    }
-                    signerTitle={
-                      process.env.CERT_SIGNER_TITLE?.trim() ||
-                      "Founder, Programmer Zaman Purba"
-                    }
-                  />
+                  {certificateIsPng ? (
+                    <div className="overflow-hidden rounded-xl border-[1.5px] border-ink bg-cream shadow-hard-sm">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={certificateUrl}
+                        alt={`Sertifikat kelulusan ${user.name} untuk kelas ${course.title}`}
+                        className="h-auto w-full"
+                      />
+                    </div>
+                  ) : (
+                    <CertificateTemplate
+                      studentName={user.name}
+                      courseName={course.title}
+                      issueDate={formatDateId(certificate.issuedAt)}
+                      certificateCode={certificate.certificateCode}
+                      signerName={
+                        process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
+                      }
+                      signerTitle={
+                        process.env.CERT_SIGNER_TITLE?.trim() ||
+                        "Founder, Programmer Zaman Purba"
+                      }
+                    />
+                  )}
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                     <span>
@@ -413,7 +436,7 @@ export default async function BelajarSelesaiPage({
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     <a
                       href={certificateUrl}
-                      download
+                      download={`Sertifikat-${certificate.certificateCode}.${certificateFileExtension}`}
                       className={buttonVariants({
                         variant: "primary",
                         size: "md",

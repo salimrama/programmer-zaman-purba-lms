@@ -24,7 +24,7 @@ const DATA_IMAGE_PATTERN = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\
 let cachedFontCss: string | null = null;
 let warnedMissingFonts = false;
 
-function loadLocalFontCss(): string | undefined {
+export function loadLocalFontCss(): string | undefined {
     if (cachedFontCss !== null) {
         return cachedFontCss || undefined;
     }

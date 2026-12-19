@@ -168,9 +168,13 @@ async function canAccessFile(
   }
 
   if (dir === "certificates") {
+    const candidates = pathCandidates(relativePath);
     const certificate = await prisma.certificate.findFirst({
       where: {
-        pdfPath: { in: pathCandidates(relativePath) },
+        OR: [
+          { pdfPath: { in: candidates } },
+          { imagePath: { in: candidates } },
+        ],
       },
       select: { userId: true },
     });
@@ -306,7 +310,9 @@ export async function GET(
     "Accept-Ranges": "bytes",
     "Content-Disposition": `inline; filename="${asciiFileName}"; filename*=UTF-8''${encodedFileName}`,
     "X-Content-Type-Options": "nosniff",
-    "Cache-Control": isPublicFile ? "public, max-age=3600" : "private, no-store",
+    "Cache-Control": isPublicFile
+      ? "public, max-age=3600"
+      : "private, no-store, max-age=0, must-revalidate",
   });
 
   const rangeHeader = request.headers.get("range");

@@ -195,7 +195,7 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
   heroBullets.push("Akses selamanya setelah pembelian");
   heroBullets.push(
     course.hasCertificateTemplate
-      ? `Sertifikat kelulusan PDF setelah semua materi selesai dan skor kuis minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%`
+      ? `Sertifikat kelulusan PNG setelah semua materi selesai dan skor kuis minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%`
       : "Materi dapat diakses kapan saja setelah pembelian",
   );
 
@@ -392,7 +392,7 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
               <p className="mt-2 text-sm leading-relaxed text-muted">
                 Selesaikan seluruh materi dan capai skor terbaik minimal{" "}
                 {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}% pada setiap kuis untuk
-                mendapatkan sertifikat kelulusan PDF dengan kode unik.
+                mendapatkan sertifikat kelulusan PNG dengan kode unik.
                 Sertifikat dapat diunduh dari halaman kelulusan kelas.
               </p>
             ) : (
