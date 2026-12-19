@@ -71,7 +71,7 @@ export function CourseForm({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [cardTheme, setCardTheme] = useState(initial?.cardTheme ?? "CORAL");
   const [certificateTemplateId, setCertificateTemplateId] = useState(
-    initial?.certificateTemplateId ?? "none",
+    initial?.certificateTemplateId?.trim() || "none",
   );
   const [fieldErrors, setFieldErrors] = useState<
     Partial<
@@ -89,14 +89,19 @@ export function CourseForm({
   >({});
   const [saving, setSaving] = useState(false);
 
-  const hasCertificate = certificateTemplateId !== "none";
-  const certificateTemplate =
-    certificateTemplates.find(
-      (template) => template.id === certificateTemplateId,
-    ) ??
-    (initial?.certificateTemplate?.id === certificateTemplateId
-      ? initial.certificateTemplate
-      : null);
+  const normalizedCertificateTemplateId =
+    certificateTemplateId && certificateTemplateId !== "none"
+      ? certificateTemplateId
+      : null;
+  const certificateTemplate = normalizedCertificateTemplateId
+    ? (certificateTemplates.find(
+        (template) => template.id === normalizedCertificateTemplateId,
+      ) ??
+      (initial?.certificateTemplate?.id === normalizedCertificateTemplateId
+        ? initial.certificateTemplate
+        : null))
+    : null;
+  const hasCertificate = Boolean(certificateTemplate);
   const certificateEditorHref =
     initial && certificateTemplate
       ? `/admin/sertifikat/template/${certificateTemplate.id}?courseId=${encodeURIComponent(initial.id)}`
@@ -193,10 +198,7 @@ export function CourseForm({
         cardTheme,
         ...(mode === "edit"
           ? {
-              certificateTemplateId:
-                certificateTemplateId === "none"
-                  ? null
-                  : certificateTemplateId,
+              certificateTemplateId: normalizedCertificateTemplateId,
             }
           : {}),
       };
@@ -234,11 +236,12 @@ export function CourseForm({
   }
 
   return (
-    <form
-      onSubmit={(event) => void handleSubmit(event)}
-      className="space-y-6"
-      noValidate
-    >
+    <>
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        className="space-y-6"
+        noValidate
+      >
       <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[220px_1fr]">
           <Input
@@ -362,9 +365,9 @@ export function CourseForm({
 
                 <Select
                   label="Template sertifikat"
-                  value={certificateTemplateId}
+                  value={normalizedCertificateTemplateId ?? "none"}
                   onValueChange={(value) => {
-                    setCertificateTemplateId(value);
+                    setCertificateTemplateId(value || "none");
                     clearFieldError("status");
                   }}
                   options={certificateTemplateOptions}
@@ -489,6 +492,47 @@ export function CourseForm({
               : "Simpan perubahan"}
         </Button>
       </div>
-    </form>
+      </form>
+
+      {mode === "edit" && initial && (
+        <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
+          <div>
+            <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
+              Pratinjau sertifikat kelas
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {certificateTemplate
+                ? `Template terpilih: ${certificateTemplate.name} (${certificateTemplate.bgWidth} × ${certificateTemplate.bgHeight} px). Perubahan template hanya berlaku untuk lulusan baru.`
+                : "Pratinjau mengikuti template sertifikat yang dipilih pada formulir di atas."}
+            </p>
+          </div>
+          <div className="mt-4 max-w-4xl">
+            {certificateTemplate && certificateThumbnailUrl ? (
+              <div
+                key={certificateTemplate.id}
+                className="overflow-hidden rounded-xl border-[1.5px] border-ink bg-cream shadow-hard-sm"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={certificateThumbnailUrl}
+                  alt={`Pratinjau template ${certificateTemplate.name}`}
+                  className="h-auto w-full"
+                />
+              </div>
+            ) : (
+              <div className="rounded-xl border border-subtle bg-sand p-8 text-center">
+                <p className="font-serif text-xl font-semibold tracking-tight text-ink">
+                  Belum ada template dipilih
+                </p>
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted">
+                  Pilih template sertifikat di atas atau buat template baru untuk
+                  menampilkan pratinjau.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+    </>
   );
 }
