@@ -41,34 +41,55 @@ export async function PATCH(
     );
   }
 
-  const existing = await prisma.course.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      code: true,
-      title: true,
-      hasCertificateTemplate: true,
-    },
-  });
-  if (!existing) {
-    return NextResponse.json(
-      { error: "Kelas tidak ditemukan" },
-      { status: 404 },
-    );
-  }
-
-  if (data.status === "PUBLISHED" && !existing.hasCertificateTemplate) {
-    return NextResponse.json(
-      {
-        error:
-          "Status Terbit baru bisa dipilih setelah sertifikat kelas dibuat",
-      },
-      { status: 400 },
-    );
-  }
-
   try {
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "course" WHERE id = ${id} FOR UPDATE
+      `;
+      const existing = await tx.course.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          code: true,
+          title: true,
+          hasCertificateTemplate: true,
+          certificateTemplateId: true,
+          certificateTemplate: {
+            select: { id: true, name: true },
+          },
+        },
+      });
+      if (!existing) {
+        throw new AdminActionError("Kelas tidak ditemukan", 404);
+      }
+
+      const requestedTemplateId =
+        data.certificateTemplateId !== undefined
+          ? data.certificateTemplateId
+          : existing.certificateTemplateId;
+      let nextTemplate: { id: string; name: string } | null = null;
+      if (requestedTemplateId) {
+        nextTemplate = await tx.certificateTemplate.findUnique({
+          where: { id: requestedTemplateId },
+          select: { id: true, name: true },
+        });
+        if (!nextTemplate) {
+          throw new AdminActionError(
+            "Template sertifikat yang dipilih tidak ditemukan",
+            404,
+          );
+        }
+      }
+
+      if (data.status === "PUBLISHED" && requestedTemplateId === null) {
+        throw new AdminActionError(
+          "Status Terbit baru bisa dipilih setelah kelas terhubung ke template sertifikat",
+          400,
+        );
+      }
+
+      const templateChanged =
+        requestedTemplateId !== existing.certificateTemplateId;
       const updated = await tx.course.update({
         where: { id },
         data: {
@@ -80,6 +101,14 @@ export async function PATCH(
           status: data.status,
           description: data.description,
           cardTheme: data.cardTheme,
+          hasCertificateTemplate: requestedTemplateId !== null,
+          ...(templateChanged
+            ? {
+                certificateTemplate: requestedTemplateId
+                  ? { connect: { id: requestedTemplateId } }
+                  : { disconnect: true },
+              }
+            : {}),
         },
         select: { title: true, code: true },
       });
@@ -92,6 +121,20 @@ export async function PATCH(
         },
         tx,
       );
+      if (templateChanged) {
+        const oldTemplateName =
+          existing.certificateTemplate?.name ?? "Tanpa template";
+        const newTemplateName = nextTemplate?.name ?? "Tanpa template";
+        await createAuditLog(
+          {
+            actorId: admin.id,
+            action: "Mengganti template sertifikat kelas",
+            target: updated.title,
+            detail: `Kelas ${updated.title} (${updated.code}) mengganti template sertifikat dari "${oldTemplateName}" ke "${newTemplateName}". Perubahan hanya berlaku untuk lulusan baru.`,
+          },
+          tx,
+        );
+      }
     });
 
     return NextResponse.json({

@@ -18,40 +18,52 @@ export default async function AdminEditCoursePage({
 }) {
   await connection();
   const { id } = await params;
-  const course = await prisma.course.findUnique({
-    where: { id },
-    include: {
-      certificateTemplate: {
-        select: {
-          id: true,
-          name: true,
-          bgImagePath: true,
-          bgWidth: true,
-          bgHeight: true,
+  const [course, certificateTemplates] = await Promise.all([
+    prisma.course.findUnique({
+      where: { id },
+      include: {
+        certificateTemplate: {
+          select: {
+            id: true,
+            name: true,
+            bgImagePath: true,
+            bgWidth: true,
+            bgHeight: true,
+          },
         },
-      },
-      chapters: {
-        orderBy: { order: "asc" },
-        select: {
-          id: true,
-          title: true,
-          order: true,
-          materials: {
-            orderBy: { order: "asc" },
-            select: {
-              id: true,
-              title: true,
-              type: true,
-              order: true,
-              isFreePreview: true,
-              slidePageCount: true,
-              _count: { select: { quizQuestions: true } },
+        chapters: {
+          orderBy: { order: "asc" },
+          select: {
+            id: true,
+            title: true,
+            order: true,
+            materials: {
+              orderBy: { order: "asc" },
+              select: {
+                id: true,
+                title: true,
+                type: true,
+                order: true,
+                isFreePreview: true,
+                slidePageCount: true,
+                _count: { select: { quizQuestions: true } },
+              },
             },
           },
         },
       },
-    },
-  });
+    }),
+    prisma.certificateTemplate.findMany({
+      orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        bgImagePath: true,
+        bgWidth: true,
+        bgHeight: true,
+      },
+    }),
+  ]);
 
   if (!course) {
     notFound();
@@ -91,34 +103,24 @@ export default async function AdminEditCoursePage({
             hasCertificateTemplate: course.hasCertificateTemplate,
             certPrefix: course.certPrefix,
             slug: course.slug,
+            certificateTemplateId: course.certificateTemplateId,
             certificateTemplate: course.certificateTemplate,
           }}
+          certificateTemplates={certificateTemplates}
         />
 
         <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
-                Sertifikat kelas
+                Pratinjau sertifikat kelas
               </h2>
               <p className="mt-1 text-sm text-muted">
                 {course.certificateTemplate
-                  ? `Template terpasang: ${course.certificateTemplate.name} (${course.certificateTemplate.bgWidth} × ${course.certificateTemplate.bgHeight} px).`
+                  ? `Template terpasang: ${course.certificateTemplate.name} (${course.certificateTemplate.bgWidth} × ${course.certificateTemplate.bgHeight} px). Perubahan template hanya berlaku untuk lulusan baru.`
                   : "Kelas ini belum memakai template kustom dan akan memakai desain default Programmer Zaman Purba."}
               </p>
             </div>
-            <Link
-              href={
-                course.certificateTemplate
-                  ? `/admin/sertifikat/template/${course.certificateTemplate.id}?courseId=${encodeURIComponent(course.id)}`
-                  : `/admin/sertifikat/template/baru?courseId=${encodeURIComponent(course.id)}`
-              }
-              className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
-            >
-              {course.hasCertificateTemplate
-                ? "Edit sertifikat"
-                : "Buat sertifikat"}
-            </Link>
           </div>
           <div className="mt-4 max-w-4xl">
             {course.certificateTemplate ? (

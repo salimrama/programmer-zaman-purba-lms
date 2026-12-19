@@ -1,3 +1,12 @@
+import {
+  CERTIFICATE_FONT_FAMILIES,
+  CERTIFICATE_FONT_WEIGHTS,
+  type CertificateFontFamily,
+} from "./certificate-fonts";
+
+export { CERTIFICATE_FONT_FAMILIES, CERTIFICATE_FONT_WEIGHTS };
+export type { CertificateFontFamily };
+
 export const CERTIFICATE_FIELD_KEYS = [
   "name",
   "course",
@@ -14,24 +23,7 @@ export const CERTIFICATE_FIELD_LABELS: Record<CertificateFieldKey, string> = {
   date: "Tanggal Terbit",
 };
 
-export const CERTIFICATE_FONT_WEIGHTS: Record<
-  CertificateFontFamily,
-  readonly number[]
-> = {
-  "Playfair Display": [700],
-  "Plus Jakarta Sans": [400, 500, 600, 700, 800],
-};
-
-export type CertificateFontFamily =
-  | "Playfair Display"
-  | "Plus Jakarta Sans";
-
 export type CertificateTextAlign = "left" | "center" | "right";
-
-export const CERTIFICATE_FONT_FAMILIES: readonly CertificateFontFamily[] = [
-  "Playfair Display",
-  "Plus Jakarta Sans",
-];
 
 export const CERTIFICATE_TEXT_ALIGNS: readonly CertificateTextAlign[] = [
   "left",
@@ -236,5 +228,269 @@ export function cloneCertificateLayout(
       code: { ...layout.fields.code },
       date: { ...layout.fields.date },
     },
+  };
+}
+
+export type CertificateCourseStatus = "DRAFT" | "PUBLISHED";
+
+export interface CertificateTemplateSelectionCourse {
+  id: string;
+  status: CertificateCourseStatus;
+  certificateTemplateId: string | null;
+  certificateTemplate: { id: string; name: string } | null;
+}
+
+export interface CourseTemplateSelectionPolicy {
+  attachedToCurrent: boolean;
+  isLocked: boolean;
+  sourceTemplateName: string | null;
+  lockedReason: string | null;
+  statusKey:
+    | "attached-draft"
+    | "attached-published"
+    | "unassigned-draft"
+    | "unassigned-published"
+    | "other-draft"
+    | "other-published";
+}
+
+export function getCourseTemplateSelectionPolicy(
+  course: CertificateTemplateSelectionCourse,
+  templateId: string | null | undefined,
+): CourseTemplateSelectionPolicy {
+  const currentTemplateId = templateId ?? null;
+  const attachedToCurrent =
+    currentTemplateId !== null &&
+    course.certificateTemplateId === currentTemplateId;
+  const sourceTemplateName =
+    course.certificateTemplateId !== null && !attachedToCurrent
+      ? (course.certificateTemplate?.name ?? "template lain")
+      : null;
+
+  if (attachedToCurrent) {
+    if (course.status === "PUBLISHED") {
+      return {
+        attachedToCurrent: true,
+        isLocked: true,
+        sourceTemplateName: null,
+        lockedReason:
+          "Kelas berstatus Terbit wajib memiliki sertifikat. Pindahkan ke template lain dari Edit kelas atau ubah ke Draft dulu.",
+        statusKey: "attached-published",
+      };
+    }
+    return {
+      attachedToCurrent: true,
+      isLocked: false,
+      sourceTemplateName: null,
+      lockedReason: null,
+      statusKey: "attached-draft",
+    };
+  }
+
+  if (course.certificateTemplateId === null) {
+    return {
+      attachedToCurrent: false,
+      isLocked: false,
+      sourceTemplateName: null,
+      lockedReason: null,
+      statusKey:
+        course.status === "PUBLISHED"
+          ? "unassigned-published"
+          : "unassigned-draft",
+    };
+  }
+
+  if (course.status === "PUBLISHED") {
+    const sourceName = sourceTemplateName ?? "template lain";
+    return {
+      attachedToCurrent: false,
+      isLocked: true,
+      sourceTemplateName: sourceName,
+      lockedReason: `Kelas sudah Terbit dan memakai ${sourceName}. Ubah ke Draft dulu atau ganti melalui Edit kelas.`,
+      statusKey: "other-published",
+    };
+  }
+
+  return {
+    attachedToCurrent: false,
+    isLocked: false,
+    sourceTemplateName: sourceTemplateName ?? "template lain",
+    lockedReason: null,
+    statusKey: "other-draft",
+  };
+}
+
+export interface CertificateTemplateAssignmentCourse
+  extends CertificateTemplateSelectionCourse {
+  code: string;
+  title: string;
+  certPrefix: string;
+}
+
+export type CertificateTemplateAssignmentChange =
+  | {
+      kind: "add";
+      course: CertificateTemplateAssignmentCourse;
+      destinationTemplateName: string;
+    }
+  | {
+      kind: "move";
+      course: CertificateTemplateAssignmentCourse;
+      sourceTemplateName: string;
+      destinationTemplateName: string;
+    }
+  | {
+      kind: "remove";
+      course: CertificateTemplateAssignmentCourse;
+      sourceTemplateName: string;
+    };
+
+export interface EvaluateTemplateAssignmentPlanInput {
+  templateId: string | null;
+  existingTemplateName?: string | null;
+  nextTemplateName: string;
+  desiredCourseIds: readonly string[];
+  courses: readonly CertificateTemplateAssignmentCourse[];
+}
+
+export type EvaluateTemplateAssignmentPlanResult =
+  | {
+      ok: true;
+      changes: CertificateTemplateAssignmentChange[];
+    }
+  | {
+      ok: false;
+      status: number;
+      message: string;
+    };
+
+export function evaluateCertificateTemplateAssignmentPlan(
+  input: EvaluateTemplateAssignmentPlanInput,
+): EvaluateTemplateAssignmentPlanResult {
+  const desiredIds = new Set(
+    input.desiredCourseIds.map((id) => id.trim()).filter(Boolean),
+  );
+  const courseById = new Map(
+    input.courses.map((course) => [course.id, course]),
+  );
+
+  for (const courseId of desiredIds) {
+    if (!courseById.has(courseId)) {
+      return {
+        ok: false,
+        status: 404,
+        message: "Kelas yang dipilih tidak ditemukan",
+      };
+    }
+  }
+
+  const changes: CertificateTemplateAssignmentChange[] = [];
+  for (const course of input.courses) {
+    const isDesired = desiredIds.has(course.id);
+    const policy = getCourseTemplateSelectionPolicy(course, input.templateId);
+
+    if (isDesired) {
+      if (policy.attachedToCurrent) {
+        continue;
+      }
+      if (
+        policy.statusKey === "unassigned-draft" ||
+        policy.statusKey === "unassigned-published"
+      ) {
+        changes.push({
+          kind: "add",
+          course,
+          destinationTemplateName: input.nextTemplateName,
+        });
+        continue;
+      }
+      if (policy.isLocked) {
+        return {
+          ok: false,
+          status: 409,
+          message:
+            policy.statusKey === "other-published"
+              ? `Kelas "${course.title}" sudah Terbit dan memakai ${policy.sourceTemplateName ?? "template lain"}. Ubah ke Draft dulu atau ganti melalui Edit kelas.`
+              : `Kelas "${course.title}" berstatus Terbit wajib memiliki sertifikat. Pindahkan ke template lain dari Edit kelas atau ubah ke Draft dulu.`,
+        };
+      }
+      changes.push({
+        kind: "move",
+        course,
+        sourceTemplateName: policy.sourceTemplateName ?? "template lain",
+        destinationTemplateName: input.nextTemplateName,
+      });
+      continue;
+    }
+
+    if (policy.attachedToCurrent) {
+      if (policy.isLocked) {
+        return {
+          ok: false,
+          status: 409,
+          message: `Kelas "${course.title}" berstatus Terbit wajib memiliki sertifikat. Pindahkan ke template lain dari Edit kelas atau ubah ke Draft dulu.`,
+        };
+      }
+      changes.push({
+        kind: "remove",
+        course,
+        sourceTemplateName:
+          input.existingTemplateName ?? input.nextTemplateName,
+      });
+    }
+  }
+
+  return { ok: true, changes };
+}
+
+export interface TemplateDeletionEvaluationInput {
+  templateName: string;
+  linkedCourses: Array<{
+    id: string;
+    code: string;
+    title: string;
+    status: CertificateCourseStatus;
+  }>;
+  certificateCount: number;
+}
+
+export type TemplateDeletionEvaluationResult =
+  | {
+      ok: true;
+      draftCourses: TemplateDeletionEvaluationInput["linkedCourses"];
+    }
+  | {
+      ok: false;
+      status: 409;
+      message: string;
+    };
+
+export function evaluateCertificateTemplateDeletion(
+  input: TemplateDeletionEvaluationInput,
+): TemplateDeletionEvaluationResult {
+  const publishedCourses = input.linkedCourses.filter(
+    (course) => course.status === "PUBLISHED",
+  );
+  if (publishedCourses.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      message: `Template "${input.templateName}" tidak dapat dihapus karena masih dipakai kelas berstatus Terbit: ${publishedCourses
+        .map((course) => course.title)
+        .join(", ")}.`,
+    };
+  }
+  if (input.certificateCount > 0) {
+    return {
+      ok: false,
+      status: 409,
+      message: `Template "${input.templateName}" tidak dapat dihapus karena masih dipakai oleh ${input.certificateCount} sertifikat siswa yang sudah terbit.`,
+    };
+  }
+  return {
+    ok: true,
+    draftCourses: input.linkedCourses.filter(
+      (course) => course.status === "DRAFT",
+    ),
   };
 }

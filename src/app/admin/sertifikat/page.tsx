@@ -61,7 +61,7 @@ export default async function AdminCertificatesPage({
       include: {
         courses: {
           orderBy: { title: "asc" },
-          select: { id: true, title: true, code: true },
+          select: { id: true, title: true, code: true, status: true },
         },
       },
     }),
@@ -358,6 +358,22 @@ export default async function AdminCertificatesPage({
                     total + (certificateCountByCourse.get(course.id) ?? 0),
                   0,
                 );
+                const publishedCourses = template.courses.filter(
+                  (course) => course.status === "PUBLISHED",
+                );
+                const deleteBlocked =
+                  certificateCount > 0 || publishedCourses.length > 0;
+                const deleteBlockedReason =
+                  publishedCourses.length > 0
+                    ? `Template masih dipakai kelas berstatus Terbit: ${publishedCourses
+                        .map((course) => course.title)
+                        .join(", ")}`
+                    : `Template masih dipakai ${certificateCount.toLocaleString(
+                        "id-ID",
+                      )} sertifikat siswa yang sudah terbit`;
+                const draftCourseNames = template.courses
+                  .filter((course) => course.status === "DRAFT")
+                  .map((course) => course.title);
                 const firstCourse = template.courses[0];
                 const editHref = `/admin/sertifikat/template/${template.id}${
                   firstCourse
@@ -398,18 +414,62 @@ export default async function AdminCertificatesPage({
                       )}
                     </div>
 
-                    <p className="mt-2 text-xs text-muted">
-                      {template.courses.length > 0
-                        ? `Dipakai ${template.courses.length} kelas: ${template.courses
-                            .map((course) => course.title)
-                            .join(", ")}`
-                        : "Belum dihubungkan ke kelas"}
-                    </p>
+                    <div className="mt-2">
+                      <p className="text-xs font-medium text-muted">
+                        {template.courses.length > 0
+                          ? `Dipakai ${template.courses.length} kelas`
+                          : "Belum dihubungkan ke kelas"}
+                      </p>
+                      {template.courses.length > 0 && (
+                        <div
+                          className="mt-1.5 flex flex-wrap gap-1.5"
+                          title={template.courses
+                            .map(
+                              (course) =>
+                                `${course.title} (${course.status === "PUBLISHED" ? "Terbit" : "Draft"})`,
+                            )
+                            .join(", ")}
+                        >
+                          {template.courses.slice(0, 5).map((course) => (
+                            <span
+                              key={course.id}
+                              className="inline-flex max-w-full items-center gap-1 rounded-full border border-subtle bg-cream px-2 py-1 text-[11px] font-medium text-ink"
+                            >
+                              <span className="max-w-[150px] truncate">
+                                {course.title}
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                                  course.status === "PUBLISHED"
+                                    ? "bg-[#e3f1d8] text-[#265c2b]"
+                                    : "bg-sand text-muted",
+                                )}
+                              >
+                                {course.status === "PUBLISHED"
+                                  ? "Terbit"
+                                  : "Draft"}
+                              </span>
+                            </span>
+                          ))}
+                          {template.courses.length > 5 && (
+                            <span className="inline-flex items-center rounded-full border border-subtle bg-sand px-2 py-1 text-[11px] font-medium text-muted">
+                              +{template.courses.length - 5} lainnya
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
 
                     {certificateCount > 0 && (
-                      <p className="mt-1 text-xs text-[#8a5a19]">
+                      <p className="mt-2 text-xs text-[#8a5a19]">
                         Dipakai {certificateCount.toLocaleString("id-ID")}{" "}
                         sertifikat terbit.
+                      </p>
+                    )}
+                    {publishedCourses.length > 0 && (
+                      <p className="mt-1 text-xs text-[#8a5a19]">
+                        Terkunci hapus: masih dipakai kelas Terbit.
                       </p>
                     )}
 
@@ -423,12 +483,12 @@ export default async function AdminCertificatesPage({
                       >
                         Edit
                       </Link>
-                      {certificateCount > 0 ? (
+                      {deleteBlocked ? (
                         <Button
                           variant="danger"
                           size="sm"
                           disabled
-                          title="Template masih dipakai sertifikat yang sudah terbit"
+                          title={deleteBlockedReason}
                         >
                           Hapus
                         </Button>
@@ -436,7 +496,11 @@ export default async function AdminCertificatesPage({
                         <AdminConfirmButton
                           label="Hapus"
                           confirmTitle="Hapus template sertifikat ini?"
-                          confirmDescription={`Template "${template.name}" akan dihapus permanen. Kelas yang terhubung tidak otomatis kehilangan riwayat sertifikatnya.`}
+                          confirmDescription={
+                            draftCourseNames.length > 0
+                              ? `Template "${template.name}" akan dihapus permanen. Kelas Draft berikut akan dilepas dan tidak lagi memakai template ini: ${draftCourseNames.join(", ")}.`
+                              : `Template "${template.name}" akan dihapus permanen.`
+                          }
                           confirmLabel="Hapus template"
                           endpoint={`/api/admin/certificates/templates/${template.id}`}
                           method="DELETE"

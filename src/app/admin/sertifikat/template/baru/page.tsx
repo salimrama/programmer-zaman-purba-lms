@@ -32,7 +32,14 @@ export default async function AdminNewCertificateTemplatePage({
       title: true,
       code: true,
       certPrefix: true,
+      status: true,
       certificateTemplateId: true,
+      certificateTemplate: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
     },
   });
 

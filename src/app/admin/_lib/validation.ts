@@ -61,6 +61,12 @@ export const courseSchema = z.object({
   status: z.enum(PUBLISH_STATUSES, { message: "Pilih status kelas" }),
   description: z.string().trim().min(10, "Deskripsi minimal 10 karakter").max(5000, "Deskripsi terlalu panjang"),
   cardTheme: z.enum(CARD_THEMES, { message: "Pilih tema kartu" }),
+  certificateTemplateId: z
+    .union([
+      z.string().trim().min(1, "Template sertifikat tidak valid"),
+      z.null(),
+    ])
+    .optional(),
 });
 
 export type CourseInput = z.infer<typeof courseSchema>;
@@ -181,7 +187,11 @@ export const certificateTemplateSchema = certificateBackgroundSchema.extend({
     .trim()
     .min(2, "Nama template minimal 2 karakter")
     .max(120, "Nama template maksimal 120 karakter"),
-  courseId: z.string().trim().optional().default(""),
+  courseIds: z
+    .array(z.string().trim().min(1, "Kelas tidak valid"))
+    .max(500, "Terlalu banyak kelas dipilih")
+    .optional()
+    .default([]),
   certPrefix: z
     .string()
     .trim()

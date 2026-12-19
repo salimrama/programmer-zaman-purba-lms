@@ -23,10 +23,12 @@ import { toast } from "sonner";
 import {
   Button,
   Input,
+  Modal,
   Select,
   Switch,
   buttonVariants,
 } from "@/components/ui";
+import { CERTIFICATE_FONTS } from "@/lib/certificate-fonts";
 import {
   CERTIFICATE_FIELD_KEYS,
   CERTIFICATE_FIELD_LABELS,
@@ -34,6 +36,7 @@ import {
   CERTIFICATE_FONT_WEIGHTS,
   DEFAULT_CERTIFICATE_LAYOUT,
   cloneCertificateLayout,
+  getCourseTemplateSelectionPolicy,
   isValidHexColor,
   normalizeFieldLayout,
   parseCertificateLayoutConfig,
@@ -43,52 +46,20 @@ import {
   type CertificateLayoutConfig,
 } from "@/lib/certificate-template";
 import { cn } from "@/lib/utils";
-import type { CertificateEditorProps } from "./types";
+import { CertificateClassMultiSelect } from "./ClassMultiSelect";
+import type { CertificateEditorCourse, CertificateEditorProps } from "./types";
 
-const EDITOR_FONTS_CSS = `
-@font-face {
-  font-family: "Playfair Display";
+const EDITOR_FONTS_CSS = CERTIFICATE_FONTS.flatMap((font) =>
+  font.weights.map(
+    (weightFile) => `@font-face {
+  font-family: "${font.family}";
   font-style: normal;
-  font-weight: 700;
+  font-weight: ${weightFile.weight};
   font-display: swap;
-  src: url("/api/certificate-fonts/playfair-display-700.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/api/certificate-fonts/plus-jakarta-sans-400.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("/api/certificate-fonts/plus-jakarta-sans-500.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("/api/certificate-fonts/plus-jakarta-sans-600.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url("/api/certificate-fonts/plus-jakarta-sans-700.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Plus Jakarta Sans";
-  font-style: normal;
-  font-weight: 800;
-  font-display: swap;
-  src: url("/api/certificate-fonts/plus-jakarta-sans-800.woff2") format("woff2");
-}
-`;
+  src: url("/api/certificate-fonts/${weightFile.file}") format("woff2");
+}`,
+  ),
+).join("\n");
 
 const ALIGN_OPTIONS = [
   { value: "left", label: "Left" },
@@ -127,6 +98,39 @@ function clamp(value: number, min: number, max: number) {
 
 function roundPercent(value: number) {
   return Math.round(value * 100) / 100;
+}
+
+function resolveInitialCourseIds(
+  courses: CertificateEditorCourse[],
+  linkedCourseIds: readonly string[],
+  requestedCourseId: string,
+  templateId: string | null,
+) {
+  const selected = new Set<string>();
+  for (const courseId of linkedCourseIds) {
+    if (courses.some((course) => course.id === courseId)) {
+      selected.add(courseId);
+    }
+  }
+  const requested = courses.find(
+    (course) => course.id === requestedCourseId,
+  );
+  if (requested) {
+    const policy = getCourseTemplateSelectionPolicy(requested, templateId);
+    if (policy.attachedToCurrent || !policy.isLocked) {
+      selected.add(requested.id);
+    }
+  }
+  return Array.from(selected);
+}
+
+function findLongestCourse(courses: CertificateEditorCourse[]) {
+  return courses.reduce<CertificateEditorCourse | null>((longest, course) => {
+    if (!longest || course.title.length > longest.title.length) {
+      return course;
+    }
+    return longest;
+  }, null);
 }
 
 function useCanvasImage(src: string | null) {
@@ -191,22 +195,27 @@ export function CertificateEditor({
   );
 
   const [name, setName] = useState(initialTemplate?.name ?? "");
-  const [selectedCourseId, setSelectedCourseId] = useState(
-    initialCourseId &&
-      courses.some((course) => course.id === initialCourseId)
-      ? initialCourseId
-      : initialTemplate?.linkedCourseIds[0] &&
-          courses.some(
-            (course) => course.id === initialTemplate.linkedCourseIds[0],
-          )
-        ? (initialTemplate.linkedCourseIds[0] ?? "none")
-        : "none",
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(() =>
+    resolveInitialCourseIds(
+      courses,
+      initialTemplate?.linkedCourseIds ?? [],
+      initialCourseId,
+      initialTemplate?.id ?? null,
+    ),
   );
-  const selectedCourse = courses.find(
-    (course) => course.id === selectedCourseId,
+  const initialSelectedCourses = courses.filter((course) =>
+    selectedCourseIds.includes(course.id),
+  );
+  const initialLongestCourse = findLongestCourse(initialSelectedCourses);
+  const initialSingleCourse =
+    initialSelectedCourses.length === 1 ? initialSelectedCourses[0] : undefined;
+  const [coursePreviewId, setCoursePreviewId] = useState(
+    initialLongestCourse?.id ?? "",
   );
   const [certPrefix, setCertPrefix] = useState(
-    selectedCourse?.certPrefix ?? "PZP-KLS",
+    initialSingleCourse?.certPrefix ??
+      initialLongestCourse?.certPrefix ??
+      "PZP-KLS",
   );
   const [isDefault, setIsDefault] = useState(
     initialTemplate?.isDefault ?? false,
@@ -228,14 +237,15 @@ export function CertificateEditor({
     Record<CertificateFieldKey, string>
   >({
     name: "Nama Siswa",
-    course: selectedCourse?.title ?? "Nama Kelas",
-    code: `${(selectedCourse?.certPrefix ?? "PZP-KLS").toUpperCase()}-0001`,
+    course: initialLongestCourse?.title ?? "Nama Kelas",
+    code: `${(initialLongestCourse?.certPrefix ?? "PZP-KLS").toUpperCase()}-0001`,
     date: formatTodayId(),
   });
   const [hexDraft, setHexDraft] = useState<{
     field: CertificateFieldKey;
     value: string;
   } | null>(null);
+  const [confirmTransferOpen, setConfirmTransferOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloadingPreview, setDownloadingPreview] = useState(false);
@@ -255,6 +265,29 @@ export function CertificateEditor({
     date: null,
   });
 
+  const currentTemplateId = templateId ?? null;
+  const forcedSelectedIds = courses
+    .filter((course) => {
+      const policy = getCourseTemplateSelectionPolicy(course, currentTemplateId);
+      return policy.attachedToCurrent && policy.isLocked;
+    })
+    .map((course) => course.id);
+  const effectiveSelectedIds = Array.from(
+    new Set([...selectedCourseIds, ...forcedSelectedIds]),
+  );
+  const selectedCourses = courses.filter((course) =>
+    effectiveSelectedIds.includes(course.id),
+  );
+  const singleSelectedCourse =
+    selectedCourses.length === 1 ? selectedCourses[0] : undefined;
+  const transferCourses = selectedCourses.filter((course) => {
+    const policy = getCourseTemplateSelectionPolicy(course, currentTemplateId);
+    return policy.statusKey === "other-draft";
+  });
+  const longestSelectedCourse = findLongestCourse(selectedCourses);
+  const activePreviewCourse =
+    selectedCourses.find((course) => course.id === coursePreviewId) ??
+    longestSelectedCourse;
   const previewCode = `${(certPrefix.trim() || "PZP-KLS").toUpperCase()}-0001`;
   const selectedLayout = layout.fields[selectedField];
   const hexInput =
@@ -293,14 +326,13 @@ export function CertificateEditor({
       return;
     }
     let active = true;
-    const loads = [
-      document.fonts.load('700 16px "Playfair Display"'),
-      document.fonts.load('400 16px "Plus Jakarta Sans"'),
-      document.fonts.load('500 16px "Plus Jakarta Sans"'),
-      document.fonts.load('600 16px "Plus Jakarta Sans"'),
-      document.fonts.load('700 16px "Plus Jakarta Sans"'),
-      document.fonts.load('800 16px "Plus Jakarta Sans"'),
-    ];
+    const loads = CERTIFICATE_FONTS.flatMap((font) =>
+      font.weights.map((weightFile) =>
+        document.fonts.load(
+          `${weightFile.weight} 16px "${font.family}"`,
+        ),
+      ),
+    );
     void Promise.allSettled(loads).then(() => {
       if (active) {
         setFontTick((tick) => tick + 1);
@@ -429,11 +461,33 @@ export function CertificateEditor({
     });
   }
 
-  function handleSelectCourse(value: string) {
-    setSelectedCourseId(value);
-    const course = courses.find((item) => item.id === value);
+  function handleCourseSelectionChange(nextIds: string[]) {
+    setSelectedCourseIds(nextIds);
+    const nextCourses = courses.filter((course) =>
+      nextIds.includes(course.id),
+    );
+    const longest = findLongestCourse(nextCourses);
+    setCoursePreviewId(longest?.id ?? "");
+    setSampleTexts((current) => ({
+      ...current,
+      course: longest?.title ?? "Nama Kelas",
+    }));
+    if (nextIds.length === 1) {
+      const onlyCourse = courses.find((course) => course.id === nextIds[0]);
+      if (onlyCourse) {
+        setCertPrefix(onlyCourse.certPrefix);
+        setSampleTexts((current) => ({
+          ...current,
+          code: `${(onlyCourse.certPrefix || "PZP-KLS").toUpperCase()}-0001`,
+        }));
+      }
+    }
+  }
+
+  function handleCoursePreviewChange(courseId: string) {
+    setCoursePreviewId(courseId);
+    const course = selectedCourses.find((item) => item.id === courseId);
     if (course) {
-      setCertPrefix(course.certPrefix);
       setSampleTexts((current) => ({
         ...current,
         course: course.title,
@@ -583,7 +637,62 @@ export function CertificateEditor({
     }
   }
 
-  async function handleSave() {
+  async function executeSave() {
+    if (saving) {
+      return;
+    }
+    const trimmedName = name.trim();
+    if (!background) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const response = await fetch(
+        mode === "edit" && templateId
+          ? `/api/admin/certificates/templates/${templateId}`
+          : "/api/admin/certificates/templates",
+        {
+          method: mode === "edit" && templateId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: trimmedName,
+            bgImagePath: background.bgImagePath,
+            bgWidth: background.bgWidth,
+            bgHeight: background.bgHeight,
+            layoutConfig: layout,
+            courseIds: effectiveSelectedIds,
+            certPrefix:
+              effectiveSelectedIds.length === 1
+                ? certPrefix.trim().toUpperCase()
+                : "",
+            isDefault,
+          }),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as
+        | { error?: string; message?: string }
+        | null;
+      if (!response.ok) {
+        throw new Error(data?.error ?? "Gagal menyimpan template sertifikat");
+      }
+      setConfirmTransferOpen(false);
+      toast.success("Template sertifikat disimpan", {
+        description: data?.message,
+      });
+      router.push("/admin/sertifikat?tab=template");
+      router.refresh();
+    } catch (error) {
+      setConfirmTransferOpen(false);
+      toast.error("Gagal menyimpan template", {
+        description:
+          error instanceof Error ? error.message : "Coba lagi beberapa saat.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleSave() {
     if (saving) {
       return;
     }
@@ -600,53 +709,20 @@ export function CertificateEditor({
       });
       return;
     }
-    if (selectedCourseId !== "none" && certPrefix.trim().length < 3) {
+    if (
+      effectiveSelectedIds.length === 1 &&
+      certPrefix.trim().length < 3
+    ) {
       toast.error("Kode sertifikat belum valid", {
         description: "Awalan kode sertifikat minimal 3 karakter.",
       });
       return;
     }
-    setSaving(true);
-    try {
-      const response = await fetch(
-        mode === "edit" && templateId
-          ? `/api/admin/certificates/templates/${templateId}`
-          : "/api/admin/certificates/templates",
-        {
-          method: mode === "edit" && templateId ? "PUT" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: trimmedName,
-            bgImagePath: background.bgImagePath,
-            bgWidth: background.bgWidth,
-            bgHeight: background.bgHeight,
-            layoutConfig: layout,
-            courseId:
-              selectedCourseId === "none" ? "" : selectedCourseId,
-            certPrefix: certPrefix.trim().toUpperCase(),
-            isDefault,
-          }),
-        },
-      );
-      const data = (await response.json().catch(() => null)) as
-        | { error?: string; message?: string }
-        | null;
-      if (!response.ok) {
-        throw new Error(data?.error ?? "Gagal menyimpan template sertifikat");
-      }
-      toast.success("Template sertifikat disimpan", {
-        description: data?.message,
-      });
-      router.push("/admin/sertifikat?tab=template");
-      router.refresh();
-    } catch (error) {
-      toast.error("Gagal menyimpan template", {
-        description:
-          error instanceof Error ? error.message : "Coba lagi beberapa saat.",
-      });
-    } finally {
-      setSaving(false);
+    if (transferCourses.length > 0) {
+      setConfirmTransferOpen(true);
+      return;
     }
+    void executeSave();
   }
 
   function handleCenterHorizontal() {
@@ -687,34 +763,48 @@ export function CertificateEditor({
                 required
               />
 
-              <Select
-                label="Kelas"
-                value={selectedCourseId}
-                onValueChange={handleSelectCourse}
-                options={[
-                  { value: "none", label: "Tidak dihubungkan ke kelas" },
-                  ...courses.map((course) => ({
-                    value: course.id,
-                    label: `${course.title} (${course.code})`,
-                  })),
-                ]}
-              />
-
-              <Input
-                label="Kode sertifikat"
-                value={certPrefix}
-                onChange={(event) => handlePrefixChange(event.target.value)}
-                placeholder="Contoh: PZP-GO-2026"
-                hint={`Pratinjau nomor urut: ${previewCode}`}
-                maxLength={30}
-                disabled={selectedCourseId === "none"}
-              />
-
               <Switch
                 label="Jadikan template default"
                 description="Template default diprioritaskan saat admin membuat template baru."
                 checked={isDefault}
                 onCheckedChange={setIsDefault}
+              />
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-subtle bg-surface p-4">
+            <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
+              Kelas pengguna template
+            </h2>
+            <p className="mb-3 mt-1 text-xs text-muted">
+              Satu kelas hanya dapat terhubung ke satu template sertifikat.
+            </p>
+            <CertificateClassMultiSelect
+              courses={courses}
+              templateId={currentTemplateId}
+              selectedIds={effectiveSelectedIds}
+              onSelectionChange={handleCourseSelectionChange}
+            />
+
+            <div className="mt-4">
+              <Input
+                label="Kode sertifikat"
+                value={
+                  effectiveSelectedIds.length === 1 ? certPrefix : ""
+                }
+                onChange={(event) => handlePrefixChange(event.target.value)}
+                placeholder={
+                  effectiveSelectedIds.length === 1
+                    ? "Contoh: PZP-GO-2026"
+                    : "Diatur per kelas"
+                }
+                hint={
+                  effectiveSelectedIds.length === 1
+                    ? `Pratinjau nomor urut ${singleSelectedCourse?.title ?? "kelas"}: ${previewCode}`
+                    : "Pilih tepat satu kelas untuk mengubah awalan kode sertifikat kelas tersebut."
+                }
+                maxLength={30}
+                disabled={effectiveSelectedIds.length !== 1}
               />
             </div>
           </section>
@@ -807,6 +897,19 @@ export function CertificateEditor({
               Properti {CERTIFICATE_FIELD_LABELS[selectedField]}
             </h2>
             <div className="mt-3 space-y-3">
+              {selectedField === "course" && selectedCourses.length > 1 && (
+                <Select
+                  label="Pratinjau nama kelas"
+                  value={activePreviewCourse?.id ?? ""}
+                  onValueChange={handleCoursePreviewChange}
+                  options={selectedCourses.map((course) => ({
+                    value: course.id,
+                    label: `${course.title} (${course.code})`,
+                  }))}
+                  hint="Default menampilkan nama kelas terpanjang di antara kelas terpilih."
+                />
+              )}
+
               <Input
                 label="Teks sampel uji"
                 value={sampleTexts[selectedField]}
@@ -1161,6 +1264,62 @@ export function CertificateEditor({
           </div>
         </section>
       </div>
+
+      <Modal
+        open={confirmTransferOpen}
+        onOpenChange={(open) => {
+          if (!saving) {
+            setConfirmTransferOpen(open);
+          }
+        }}
+        title="Konfirmasi pemindahan kelas"
+        description="Kelas Draft berikut akan dipindahkan dari template lamanya saat template ini disimpan."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmTransferOpen(false)}
+              disabled={saving}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="admin"
+              onClick={() => void executeSave()}
+              disabled={saving}
+            >
+              {saving ? "Menyimpan..." : "Konfirmasi & simpan"}
+            </Button>
+          </>
+        }
+      >
+        <ul className="space-y-2">
+          {transferCourses.map((course) => {
+            const policy = getCourseTemplateSelectionPolicy(
+              course,
+              currentTemplateId,
+            );
+            return (
+              <li
+                key={course.id}
+                className="rounded-xl border border-[#f3c6c1] bg-[#fbe9e7] px-4 py-3 text-sm"
+              >
+                <p className="font-medium text-ink">
+                  {course.title}{" "}
+                  <span className="text-xs font-normal text-muted">
+                    ({course.code})
+                  </span>
+                </p>
+                <p className="mt-1 text-xs text-[#7a2b25]">
+                  Dipindahkan dari{" "}
+                  <strong>{policy.sourceTemplateName}</strong> ke{" "}
+                  <strong>{name.trim() || "Template baru"}</strong>
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      </Modal>
     </>
   );
 }

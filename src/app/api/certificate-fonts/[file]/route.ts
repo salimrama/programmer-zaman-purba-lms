@@ -1,21 +1,13 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-
-const ALLOWED_FONTS = new Set([
-  "playfair-display-700.woff2",
-  "plus-jakarta-sans-400.woff2",
-  "plus-jakarta-sans-500.woff2",
-  "plus-jakarta-sans-600.woff2",
-  "plus-jakarta-sans-700.woff2",
-  "plus-jakarta-sans-800.woff2",
-]);
+import { CERTIFICATE_FONT_FILES } from "@/lib/certificate-fonts";
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ file: string }> },
 ) {
   const { file } = await context.params;
-  if (!ALLOWED_FONTS.has(file)) {
+  if (!CERTIFICATE_FONT_FILES.has(file)) {
     return new Response("Font tidak ditemukan", { status: 404 });
   }
   try {

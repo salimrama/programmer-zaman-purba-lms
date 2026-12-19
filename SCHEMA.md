@@ -305,10 +305,10 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `name` (`String`)
   - `bgImagePath` (`String`) — Relatif di `storage/templates/...`
   - `bgWidth` (`Int`), `bgHeight` (`Int`) — Dimensi asli gambar background (maks 4096 × 4096 px)
-  - `layoutConfig` (`Json`) — `{ version: 1, fields: { name, course, code, date } }` berisi `visible`, `xPercent`, `yPercent` (0–100), `maxWidthPercent`, `fontSizePx` relatif terhadap `bgWidth`, `fontFamily` (`Playfair Display` | `Plus Jakarta Sans`), `fontWeight`, `color`, `align` (`left` | `center` | `right`)
+  - `layoutConfig` (`Json`) — `{ version: 1, fields: { name, course, code, date } }` berisi `visible`, `xPercent`, `yPercent` (0–100), `maxWidthPercent`, `fontSizePx` relatif terhadap `bgWidth`, `fontFamily` (`Playfair Display` | `Plus Jakarta Sans` | `Tinos` | `Lora` | `Great Vibes` | `JetBrains Mono`), `fontWeight`, `color`, `align` (`left` | `center` | `right`)
   - `isDefault` (`Boolean @default(false)`)
   - `createdAt` (`DateTime @default(now())`), `updatedAt` (`DateTime @updatedAt`)
-  - `courses` (`Course[]`) — Satu template dapat dipakai lintas kelas
+  - `courses` (`Course[]`) — Relasi one-to-many: satu template dapat dipakai lintas kelas, dan setiap kelas hanya memiliki satu `Course.certificateTemplateId` nullable. Saat relasi berubah, `hasCertificateTemplate` disinkronkan dengan `Boolean(certificateTemplateId)` dalam transaksi yang sama.
 
 ### 3.6 Forum Tanya-Jawab, Notifikasi, Kontak Admin, Audit Log & Email
 - **`ForumThread`**:

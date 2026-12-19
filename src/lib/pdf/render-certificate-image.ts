@@ -4,6 +4,7 @@ import {
   type BrowserContext,
   type Page,
 } from "playwright-core";
+import { getCertificateFontDefinition } from "@/lib/certificate-fonts";
 import {
   CERTIFICATE_FIELD_KEYS,
   parseCertificateLayoutConfig,
@@ -64,9 +65,11 @@ function escapeHtml(value: string): string {
 }
 
 function fontFallback(family: string) {
-  return family === "Playfair Display"
-    ? `"Playfair Display", Georgia, serif`
-    : `"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif`;
+  const definition = getCertificateFontDefinition(family);
+  if (!definition) {
+    return `"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif`;
+  }
+  return `"${definition.family}", ${definition.fallback}`;
 }
 
 interface LoadedTemplateBackground {

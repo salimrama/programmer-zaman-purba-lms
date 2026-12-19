@@ -5,7 +5,12 @@ export interface CertificateEditorCourse {
   title: string;
   code: string;
   certPrefix: string;
+  status: "DRAFT" | "PUBLISHED";
   certificateTemplateId: string | null;
+  certificateTemplate: {
+    id: string;
+    name: string;
+  } | null;
 }
 
 export interface CertificateEditorTemplate {

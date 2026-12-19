@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { CERTIFICATE_FONTS } from "@/lib/certificate-fonts";
 import { buildCertificateHtml, type CertificateData } from "./certificate-html";
 
 interface LocalFontSpec {
@@ -9,14 +10,13 @@ interface LocalFontSpec {
     file: string;
 }
 
-const LOCAL_FONTS: LocalFontSpec[] = [
-    { family: "Playfair Display", weight: 700, file: "playfair-display-700.woff2" },
-    { family: "Plus Jakarta Sans", weight: 400, file: "plus-jakarta-sans-400.woff2" },
-    { family: "Plus Jakarta Sans", weight: 500, file: "plus-jakarta-sans-500.woff2" },
-    { family: "Plus Jakarta Sans", weight: 600, file: "plus-jakarta-sans-600.woff2" },
-    { family: "Plus Jakarta Sans", weight: 700, file: "plus-jakarta-sans-700.woff2" },
-    { family: "Plus Jakarta Sans", weight: 800, file: "plus-jakarta-sans-800.woff2" },
-];
+const LOCAL_FONTS: LocalFontSpec[] = CERTIFICATE_FONTS.flatMap((font) =>
+    font.weights.map((weightFile) => ({
+        family: font.family,
+        weight: weightFile.weight,
+        file: weightFile.file,
+    }))
+);
 
 const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;
 const DATA_IMAGE_PATTERN = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/i;

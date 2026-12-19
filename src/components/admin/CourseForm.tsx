@@ -16,6 +16,14 @@ import {
   PUBLISH_STATUS_OPTIONS,
 } from "@/app/admin/_lib/constants";
 
+export interface CourseCertificateTemplateOption {
+  id: string;
+  name: string;
+  bgImagePath: string;
+  bgWidth: number;
+  bgHeight: number;
+}
+
 export interface CourseFormInitial {
   id: string;
   code: string;
@@ -30,22 +38,23 @@ export interface CourseFormInitial {
   hasCertificateTemplate: boolean;
   certPrefix: string;
   slug: string;
-  certificateTemplate?: {
-    id: string;
-    name: string;
-    bgImagePath: string;
-    bgWidth: number;
-    bgHeight: number;
-  } | null;
+  certificateTemplateId: string | null;
+  certificateTemplate?: CourseCertificateTemplateOption | null;
 }
 
 export interface CourseFormProps {
   mode: "create" | "edit";
   previewCode: string;
   initial?: CourseFormInitial;
+  certificateTemplates?: CourseCertificateTemplateOption[];
 }
 
-export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
+export function CourseForm({
+  mode,
+  previewCode,
+  initial,
+  certificateTemplates = [],
+}: CourseFormProps) {
   const router = useRouter();
   const [title, setTitle] = useState(initial?.title ?? "");
   const [category, setCategory] = useState(initial?.category ?? "");
@@ -61,6 +70,9 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
   const [status, setStatus] = useState(initial?.status ?? "DRAFT");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [cardTheme, setCardTheme] = useState(initial?.cardTheme ?? "CORAL");
+  const [certificateTemplateId, setCertificateTemplateId] = useState(
+    initial?.certificateTemplateId ?? "none",
+  );
   const [fieldErrors, setFieldErrors] = useState<
     Partial<
       Record<
@@ -77,12 +89,20 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
   >({});
   const [saving, setSaving] = useState(false);
 
-  const hasCertificate = initial?.hasCertificateTemplate ?? false;
-  const certificateTemplate = initial?.certificateTemplate ?? null;
-  const certificateEditorHref = initial
-    ? certificateTemplate
+  const hasCertificate = certificateTemplateId !== "none";
+  const certificateTemplate =
+    certificateTemplates.find(
+      (template) => template.id === certificateTemplateId,
+    ) ??
+    (initial?.certificateTemplate?.id === certificateTemplateId
+      ? initial.certificateTemplate
+      : null);
+  const certificateEditorHref =
+    initial && certificateTemplate
       ? `/admin/sertifikat/template/${certificateTemplate.id}?courseId=${encodeURIComponent(initial.id)}`
-      : `/admin/sertifikat/template/baru?courseId=${encodeURIComponent(initial.id)}`
+      : null;
+  const createCertificateHref = initial
+    ? `/admin/sertifikat/template/baru?courseId=${encodeURIComponent(initial.id)}`
     : null;
   const certificateThumbnailUrl = certificateTemplate
     ? `/api/files/${certificateTemplate.bgImagePath
@@ -91,6 +111,18 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
         .map((segment) => encodeURIComponent(segment))
         .join("/")}`
     : null;
+  const certificateTemplateOptions = [
+    {
+      value: "none",
+      label: "Belum ada template",
+      disabled: status === "PUBLISHED",
+    },
+    ...certificateTemplates.map((template) => ({
+      value: template.id,
+      label: `${template.name} (${template.bgWidth} × ${template.bgHeight} px)`,
+      disabled: false,
+    })),
+  ];
 
   function clearFieldError(field: keyof typeof fieldErrors) {
     setFieldErrors((current) =>
@@ -135,7 +167,7 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
     }
     if (status === "PUBLISHED" && !hasCertificate) {
       errors.status =
-        "Status Terbit baru bisa dipilih setelah sertifikat kelas dibuat";
+        "Status Terbit baru bisa dipilih setelah kelas terhubung ke template sertifikat";
     }
     if (trimmedDescription.length < 10) {
       errors.description = "Deskripsi minimal 10 karakter";
@@ -159,6 +191,14 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
         status,
         description: trimmedDescription,
         cardTheme,
+        ...(mode === "edit"
+          ? {
+              certificateTemplateId:
+                certificateTemplateId === "none"
+                  ? null
+                  : certificateTemplateId,
+            }
+          : {}),
       };
       const endpoint =
         mode === "create"
@@ -299,60 +339,93 @@ export function CourseForm({ mode, previewCode, initial }: CourseFormProps) {
               disabled:
                 item.value === "PUBLISHED" && !hasCertificate,
             }))}
-            hint="Status Terbit baru bisa dipilih setelah sertifikat dibuat."
+            hint="Status Terbit baru bisa dipilih setelah kelas terhubung ke template sertifikat."
           />
           <div className="space-y-1.5">
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
               Sertifikat kelas
             </p>
-            <div className="flex flex-col gap-3 rounded-xl border border-subtle bg-cream p-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                {certificateThumbnailUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={certificateThumbnailUrl}
-                    alt={`Thumbnail template ${certificateTemplate?.name}`}
-                    className="h-11 w-16 shrink-0 rounded-lg border border-subtle bg-surface object-cover"
-                  />
-                ) : null}
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium text-ink">
-                      Sertifikat Kelulusan
+            {initial ? (
+              <div className="space-y-3 rounded-xl border border-subtle bg-cream p-3.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={hasCertificate ? "success" : "warning"}>
+                    {hasCertificate ? "Terhubung" : "Belum ada template"}
+                  </Badge>
+                  {certificateTemplate && (
+                    <span className="text-xs text-muted">
+                      {certificateTemplate.bgWidth} ×{" "}
+                      {certificateTemplate.bgHeight} px · Awalan{" "}
+                      {initial.certPrefix}
                     </span>
-                    <Badge variant={hasCertificate ? "success" : "warning"}>
-                      {hasCertificate ? "Dibuat" : "Belum dibuat"}
-                    </Badge>
+                  )}
+                </div>
+
+                <Select
+                  label="Template sertifikat"
+                  value={certificateTemplateId}
+                  onValueChange={(value) => {
+                    setCertificateTemplateId(value);
+                    clearFieldError("status");
+                  }}
+                  options={certificateTemplateOptions}
+                  hint="Satu kelas hanya dapat memakai satu template sertifikat aktif."
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {certificateEditorHref ? (
+                    <Link
+                      href={certificateEditorHref}
+                      className={cn(
+                        buttonVariants({ variant: "secondary", size: "sm" }),
+                        "whitespace-nowrap",
+                      )}
+                    >
+                      Edit desain
+                    </Link>
+                  ) : (
+                    <Button variant="secondary" size="sm" disabled>
+                      Edit desain
+                    </Button>
+                  )}
+                  {createCertificateHref && (
+                    <Link
+                      href={createCertificateHref}
+                      className={cn(
+                        buttonVariants({ variant: "secondary", size: "sm" }),
+                        "whitespace-nowrap",
+                      )}
+                    >
+                      + Buat baru
+                    </Link>
+                  )}
+                </div>
+
+                {certificateThumbnailUrl && (
+                  <div className="overflow-hidden rounded-lg border border-subtle bg-surface">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={certificateThumbnailUrl}
+                      alt={`Thumbnail template ${certificateTemplate?.name}`}
+                      className="h-24 w-full object-cover"
+                    />
                   </div>
-                  <p className="mt-0.5 text-xs text-muted">
-                    {certificateTemplate
-                      ? `Template: ${certificateTemplate.name} (${certificateTemplate.bgWidth} × ${certificateTemplate.bgHeight} px) · Awalan ${initial?.certPrefix}`
-                      : hasCertificate
-                        ? `Template default Programmer Zaman Purba · Awalan ${initial?.certPrefix}`
-                        : "Dibagikan otomatis setelah seluruh materi selesai."}
-                  </p>
+                )}
+
+                <p className="text-xs leading-relaxed text-muted">
+                  Perubahan template hanya berlaku untuk lulusan baru.
+                  Sertifikat siswa yang sudah terbit tetap memakai desain lama.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-subtle bg-cream p-3.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="warning">Belum dibuat</Badge>
+                  <span className="text-xs text-muted">
+                    Simpan kelas terlebih dahulu untuk memilih template
+                    sertifikat.
+                  </span>
                 </div>
               </div>
-              {initial && certificateEditorHref ? (
-                <Link
-                  href={certificateEditorHref}
-                  className={cn(
-                    buttonVariants({ variant: "secondary", size: "sm" }),
-                    "whitespace-nowrap",
-                  )}
-                >
-                  {hasCertificate ? "Edit sertifikat" : "Buat sertifikat"}
-                </Link>
-              ) : (
-                <Button variant="secondary" size="sm" disabled>
-                  Buat sertifikat
-                </Button>
-              )}
-            </div>
-            {!initial && (
-              <p className="text-xs text-muted">
-                Simpan kelas terlebih dahulu untuk mengatur sertifikat.
-              </p>
             )}
           </div>
         </div>

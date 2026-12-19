@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
+import { DEFAULT_CERTIFICATE_LAYOUT } from "../../src/lib/certificate-template";
 import {
   ROOT,
   clearMailpit,
@@ -25,6 +27,61 @@ const PNG_1X1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nS3cAAAAAElFTkSuQmCC",
   "base64",
 );
+
+function crc32(buffer: Buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer) {
+  const typeBuffer = Buffer.from(type, "ascii");
+  const lengthBuffer = Buffer.alloc(4);
+  lengthBuffer.writeUInt32BE(data.length, 0);
+  const crcBuffer = Buffer.alloc(4);
+  crcBuffer.writeUInt32BE(
+    crc32(Buffer.concat([typeBuffer, data])),
+    0,
+  );
+  return Buffer.concat([lengthBuffer, typeBuffer, data, crcBuffer]);
+}
+
+function makeSolidPng(
+  width: number,
+  height: number,
+  rgb: [number, number, number],
+) {
+  const rowLength = 1 + width * 3;
+  const row = Buffer.alloc(rowLength);
+  for (let x = 0; x < width; x += 1) {
+    row[1 + x * 3] = rgb[0];
+    row[2 + x * 3] = rgb[1];
+    row[3 + x * 3] = rgb[2];
+  }
+  const raw = Buffer.alloc(rowLength * height);
+  for (let y = 0; y < height; y += 1) {
+    row.copy(raw, y * rowLength);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", zlib.deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 async function answerQuizQuestion(
   page: Page,
@@ -79,6 +136,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
 
   let courseId = "";
   let courseSlug = "";
+  let templateId = "";
   let chapterId = "";
   let videoId = "";
   let articleId = "";
@@ -142,21 +200,47 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
       )[0]?.slug ?? "";
     expect(courseSlug).toBeTruthy();
 
-    await readJsonResponse(
-      await adminApi.put(
-        `${BASE_URL}/api/admin/courses/${courseId}/certificate`,
+    const templateBackground = makeSolidPng(1200, 800, [244, 242, 236]);
+    const uploadedBackground = await readJsonResponse<{
+      bgImagePath: string;
+      bgWidth: number;
+      bgHeight: number;
+    }>(
+      await adminApi.post(
+        `${BASE_URL}/api/admin/certificates/templates/upload`,
         {
-          data: {
-            certPrefix: `PZP-E2E-${suffix}`,
-            name: { x: 300, y: 230, size: 28, bgWidth: 420, bgHeight: 50 },
-            course: { x: 300, y: 280, size: 18, bgWidth: 460, bgHeight: 40 },
-            date: { x: 140, y: 370, size: 12, bgWidth: 220, bgHeight: 30 },
-            code: { x: 420, y: 370, size: 12, bgWidth: 320, bgHeight: 30 },
+          multipart: {
+            file: {
+              name: "bg-e2e.png",
+              mimeType: "image/png",
+              buffer: templateBackground,
+            },
           },
         },
       ),
-      "atur sertifikat kelas uji",
+      "unggah background template uji",
     );
+    expect(uploadedBackground.bgWidth).toBe(1200);
+    expect(uploadedBackground.bgHeight).toBe(800);
+    const templateResponse = await readJsonResponse<{ id: string }>(
+      await adminApi.post(
+        `${BASE_URL}/api/admin/certificates/templates`,
+        {
+          data: {
+            name: `Template E2E ${suffix}`,
+            bgImagePath: uploadedBackground.bgImagePath,
+            bgWidth: uploadedBackground.bgWidth,
+            bgHeight: uploadedBackground.bgHeight,
+            layoutConfig: DEFAULT_CERTIFICATE_LAYOUT,
+            courseIds: [courseId],
+            certPrefix: `PZP-E2E-${suffix}`,
+            isDefault: false,
+          },
+        },
+      ),
+      "buat template sertifikat uji",
+    );
+    templateId = templateResponse.id;
 
     await readJsonResponse(
       await adminApi.patch(`${BASE_URL}/api/admin/courses/${courseId}`, {
@@ -876,7 +960,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
       studentPage.getByText("Pembahasan e2e soal 1.").first(),
     ).toBeVisible();
 
-    // 9. Sertifikat PNG otomatis dengan fallback desain default 1123 x 794.
+    // 9. Sertifikat PNG otomatis mengikuti dimensi background template 1200 x 800.
     await studentPage.goto(`/belajar/${courseSlug}/selesai`);
     await expect(
       studentPage.getByRole("heading", { name: "Selamat, kelas selesai!" }),
@@ -902,8 +986,8 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     expect(
       certificateFileBuffer.subarray(0, 8).toString("hex"),
     ).toBe("89504e470d0a1a0a");
-    expect(certificateFileBuffer.readUInt32BE(16)).toBe(1123);
-    expect(certificateFileBuffer.readUInt32BE(20)).toBe(794);
+    expect(certificateFileBuffer.readUInt32BE(16)).toBe(1200);
+    expect(certificateFileBuffer.readUInt32BE(20)).toBe(800);
     await expect(
       studentPage.getByRole("img", {
         name: new RegExp(`Sertifikat kelulusan ${studentName}`),
@@ -929,8 +1013,8 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     expect(certificateDownloadBytes.subarray(0, 8).toString("hex")).toBe(
       "89504e470d0a1a0a",
     );
-    expect(certificateDownloadBytes.readUInt32BE(16)).toBe(1123);
-    expect(certificateDownloadBytes.readUInt32BE(20)).toBe(794);
+    expect(certificateDownloadBytes.readUInt32BE(16)).toBe(1200);
+    expect(certificateDownloadBytes.readUInt32BE(20)).toBe(800);
 
     // 9b. Admin dapat membuka daftar sertifikat dan meregenerasi PNG.
     await adminPage.goto("/admin/sertifikat");
@@ -1194,6 +1278,22 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
           }
         } catch {
           // Abaikan kegagalan cleanup kelas agar cleanup lain tetap berjalan.
+        }
+      }
+
+      if (templateId) {
+        try {
+          const templateDelete = await adminApi.delete(
+            `${BASE_URL}/api/admin/certificates/templates/${templateId}`,
+          );
+          if (!templateDelete.ok()) {
+            console.warn(
+              "Cleanup template mengembalikan status",
+              templateDelete.status(),
+            );
+          }
+        } catch {
+          // Abaikan kegagalan cleanup template agar cleanup lain tetap berjalan.
         }
       }
 
