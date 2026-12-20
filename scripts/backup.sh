@@ -26,7 +26,8 @@ Contoh:
 Variabel lingkungan:
   BACKUP_DIR   direktori arsip (default: ./backups)
   ENV_FILE     file environment (default: .env)
-  COMPOSE_FILE file compose (default: docker-compose.yml)
+  COMPOSE_FILE file compose (default: docker-compose.prod.yml bila ada, atau docker-compose.yml)
+  USE_DEV_COMPOSE=true  paksa memakai docker-compose.yml untuk stack pengembangan lokal
 EOF
 }
 
@@ -58,6 +59,7 @@ do_backup() {
   require_command gzip
   require_command tar
   load_env
+  echo "Menggunakan file compose: $COMPOSE_FILE (jika menjalankan stack pengembangan lokal, gunakan USE_DEV_COMPOSE=true)."
 
   mkdir -p "$BACKUP_DIR"
   local timestamp
@@ -134,6 +136,7 @@ do_restore() {
   require_command gunzip
   require_command tar
   load_env
+  echo "Menggunakan file compose: $COMPOSE_FILE (jika menjalankan stack pengembangan lokal, gunakan USE_DEV_COMPOSE=true)."
 
   local db_file="$BACKUP_DIR/db-$timestamp.sql.gz"
   local storage_file="$BACKUP_DIR/storage-$timestamp.tar.gz"

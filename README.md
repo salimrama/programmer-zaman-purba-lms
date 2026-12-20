@@ -2,100 +2,239 @@
 
 Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan alur belajar berurutan (*sequential learning*), pembelian kelas satuan maupun paket *bundling*, verifikasi pembayaran transfer bank manual, kuis dengan timer server-side, sertifikat kelulusan PNG dengan editor template visual, forum tanya-jawab, serta panel administrasi terpadu.
 
-## Fitur Utama
+## Ringkasan Proyek & Tech Stack
 
-- **Publik & Katalog:** Beranda, katalog kelas dengan pencarian *fuzzy* toleran salah ketik dan saran langsung (`/kelas` + `GET /api/search`), 10 kategori, katalog paket bundling, halaman legal, dan formulir kontak admin (`/kontak`).
-- **Autentikasi:** Better Auth dengan email/kata sandi, 2FA TOTP, registrasi siswa, login admin terpisah (`/admin/masuk`), dan onboarding 4 langkah.
-- **Checkout & Pesanan:** Checkout kelas/paket, validasi kupon (`PERCENT`/`NOMINAL`), pembuatan pesanan dengan batas bayar 24 jam, unggah bukti transfer (validasi format, ukuran, dan *magic bytes*), pembatalan pesanan, serta pengajuan refund maksimal 24 jam setelah verifikasi.
-- **Pembelajaran:** Course player dengan penguncian materi berurutan, video `@vidstack/react` (streaming lokal HTTP Range 206 atau YouTube), artikel Tiptap, slide PDF `react-pdf` dengan konversi PPT/PPTX via LibreOffice, kuis acak per sesi dengan timer 5 menit per soal, dan diskusi per materi.
-- **Sertifikat:** Penerbitan otomatis PNG setelah seluruh materi selesai dan skor terbaik setiap kuis minimal 85%, dirender dengan Chromium/Playwright dari template visual `react-konva`. Tersedia template 1:N kelas, editor visual, pratinjau PNG, regenerasi per sertifikat maupun massal, serta 6 font lokal offline.
-- **Portal Admin:** Dashboard, verifikasi pesanan, refund, kelas/bab/materi, paket, siswa, admin, kupon, sertifikat dan template, audit log dengan ekspor CSV, forum, inbox pesan kontak (`/admin/pesan`), pendapatan, rekening, profil, dan pengaturan akun.
-- **Latar Belakang:** Cron worker `node-cron` mengubah pesanan kedaluwarsa menjadi `EXPIRED` tiap 5 menit dan menghapus `AuditLog` berusia lebih dari 90 hari setiap pukul 02.00 WIB.
-
-## Teknologi
-
-- **Framework:** Next.js 16.5.2 (App Router, `cacheComponents`) + React 19.3.1 + TypeScript.
-- **UI & Gaya:** Tailwind CSS v4 (`@tailwindcss/turbopack`), Radix UI (dialog, accordion, tabs, dropdown menu, switch, select), `lucide-react`, `sonner`, `react-hook-form`, `@hookform/resolvers`, `zod`, `clsx`, `tailwind-merge`.
-- **Animasi:** `framer-motion` untuk transisi autentikasi serta `nextjs-toploader` untuk loading bar navigasi.
-- **Database & ORM:** PostgreSQL 16 + Prisma 7.10.1 (`@prisma/adapter-pg`, `pg`). Konfigurasi Prisma 7 ada di `prisma7.config.ts`.
-- **Autentikasi:** `better-auth` dengan plugin `admin` dan `twoFactor` (TOTP), `qrcode` untuk QR 2FA.
-- **Konten & Media:** `@tiptap/react` + `@tiptap/starter-kit` + `@tiptap/pm`, `@vidstack/react`, `react-pdf` + `pdfjs-dist`.
-- **Sertifikat & Slide:** `playwright-core` + Chromium untuk render PNG sertifikat dan PDF, `react-konva` + `konva` untuk editor template, `pdf-lib` untuk membaca jumlah halaman PDF slide, serta LibreOffice headless untuk konversi `.ppt`/`.pptx`.
-- **Email, CSV & Cron:** `nodemailer`, `node-cron`, `papaparse`.
+- **Framework:** Next.js 16.5.2 (App Router, `cacheComponents`, `partialPrefetching`) + React 19.3.1 + TypeScript.
+- **Database & ORM:** PostgreSQL 16 + Prisma 7.10.1 (`prisma7.config.ts`, `@prisma/adapter-pg`, `pg`).
+- **Autentikasi:** Better Auth dengan plugin `admin` dan `twoFactor` (TOTP), `qrcode`.
+- **UI & Konten:** Tailwind CSS v4 (`@tailwindcss/turbopack`), Radix UI, `lucide-react`, `sonner`, `framer-motion`, `@tiptap/react`, `@vidstack/react`, `react-pdf`, `react-konva`.
+- **Sertifikat & Slide:** `playwright-core` + Chromium untuk render PNG sertifikat, LibreOffice headless untuk konversi `.ppt`/`.pptx`, `pdf-lib`.
+- **Email, CSV & Cron:** `nodemailer` (Mailpit lokal), `papaparse`, `node-cron`.
 - **Pengujian:** `@playwright/test`, `tsx`.
 
-## Menjalankan Lokal dengan Docker Compose
+## Prasyarat
 
-Prasyarat: Docker Engine dan Docker Compose v2.
+- **Docker Engine** dan **Docker Compose v2** (wajib untuk cara yang direkomendasikan).
+- **Git**.
+- Port **`3000`** (aplikasi), **`1025`** (SMTP Mailpit), dan **`8025`** (UI Mailpit) bebas.
+- **Node.js 20+ dan npm** hanya diperlukan bila menjalankan perintah `npm`/lint/E2E di luar container.
+
+## Menjalankan dengan Docker (Rekomendasi — 2 Perintah)
 
 ```bash
 cp .env.example .env
-# Sesuaikan kredensial di .env. Untuk Docker lokal pastikan:
-# - DATABASE_URL mengarah ke host db (bukan localhost)
-# - BETTER_AUTH_URL=http://localhost:3000
-# - ADMIN_DEFAULT_NAME, ADMIN_DEFAULT_EMAIL, ADMIN_DEFAULT_PASSWORD terisi
-# - BETTER_AUTH_SECRET minimal 32 karakter acak
 docker compose up -d --build
 ```
 
-Pada fresh clone, volume `./docker-data` masih kosong sehingga skema belum tersedia. Inisialisasi skema dan data awal sebelum membuka aplikasi:
+Container `app` otomatis:
+
+1. Menyiapkan subfolder runtime di `/app/storage` dan memastikan dapat ditulis user `node`.
+2. Menunggu PostgreSQL siap (retry dengan timeout).
+3. Menjalankan `prisma db push` karena `AUTO_DB_PUSH=true` di `docker-compose.yml`.
+4. Menjalankan seed data awal dari `prisma/seed-assets/` karena `AUTO_SEED=true`; seed hanya berjalan saat database masih kosong (`AUTO_SEED_IF_EMPTY=true`).
+5. Menjalankan server Next.js.
+
+Tunggu hingga ketiga service sehat, lalu buka `http://localhost:3000`:
 
 ```bash
-docker compose exec app npx prisma db push
-docker compose exec app npx tsx prisma/seed.ts
+docker compose ps
+# db, mailpit, dan app harus berstatus healthy
 ```
 
-`docker-compose.yml` untuk pengembangan sudah mengatur `DATABASE_URL` ke service `db`, `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `STORAGE_ROOT=/app/storage`, dan `SEED_DEMO=true`. Nilai `SMTP_HOST`/`STORAGE_ROOT` di `.env` lokal tidak dipakai untuk override tersebut. Jika Anda menarik perubahan skema baru dari Git, jalankan kembali `docker compose exec app npx prisma db push` setelah backup.
+### Variabel `.env` Penting
 
-Akses layanan:
+Lihat komentar lengkap di `.env.example`. Ringkasannya:
+
+| Variabel | Keterangan |
+|---|---|
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Kredensial PostgreSQL; harus konsisten dengan `DATABASE_URL`. |
+| `DATABASE_URL` | Untuk Docker host harus `db` (contoh `@db:5432`), **bukan** `localhost`. Untuk aplikasi di host gunakan `localhost`. |
+| `BETTER_AUTH_URL` | `http://localhost:3000` untuk lokal. |
+| `BETTER_AUTH_SECRET` | **Wajib minimal 32 karakter acak.** Buat dengan `openssl rand -base64 32`. |
+| `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD` | Akun `SUPER_ADMIN` awal yang dibuat seed. Ganti sebelum dipakai produksi. |
+| `ADMIN_DEFAULT_PASSWORD` + `SEED_DEMO` | Jika `SEED_DEMO="true"`, seed juga membuat siswa demo `siswa.demo@example.com` (password lihat `prisma/seed.ts`) beserta 5 kelas contoh dan 1 paket bundling. `SEED_DEMO="true"` **khusus pengembangan lokal**; set `"false"` untuk produksi. |
+
+Variabel yang otomatis di-override oleh `docker-compose.yml` (pengembangan):
+
+- `SMTP_HOST=mailpit` dan `SMTP_PORT=1025`
+- `STORAGE_ROOT=/app/storage` (bind mount `./storage`)
+- `AUTO_DB_PUSH=true`, `AUTO_SEED=true`, `AUTO_SEED_IF_EMPTY=true`
+
+Image Docker memiliki default `AUTO_DB_PUSH=false` dan `AUTO_SEED=false`, sehingga `docker-compose.prod.yml` dan deployment produksi tidak pernah otomatis mengubah skema atau menjalankan seed tanpa izin eksplisit.
+
+## Akses Layanan & Akun Seed Lokal
 
 - Aplikasi: `http://localhost:3000`
+- Katalog kelas: `http://localhost:3000/kelas`
+- Halaman masuk siswa: `http://localhost:3000/masuk`
 - Panel admin: `http://localhost:3000/admin/masuk` (gunakan `ADMIN_DEFAULT_EMAIL` / `ADMIN_DEFAULT_PASSWORD` dari `.env`)
-- UI Mailpit (email lokal): `http://localhost:8025` (SMTP `127.0.0.1:1025`)
-- Pada `SEED_DEMO=true`, seed membuat akun siswa demo `siswa.demo@example.com` (kata sandi lihat `prisma/seed.ts`) serta data contoh kelas dan paket.
+- Sesi API: `http://localhost:3000/api/auth/get-session`
+- Mailpit (UI email lokal): `http://localhost:8025` (SMTP `127.0.0.1:1025`)
 
-### Penyimpanan & Font
+Pada `SEED_DEMO="true"`, seed membuat akun siswa demo `siswa.demo@example.com` serta data contoh kelas dan paket. Seed membaca aset contoh resmi dari `prisma/seed-assets/` (PNG, PPTX, PDF, MP4) lalu menyalinnya ke `STORAGE_ROOT` hanya jika file tujuan belum ada.
 
-- Semua unggahan dan hasil generate disimpan di `STORAGE_ROOT` (`./storage` yang di-mount ke `/app/storage`) pada subfolder `articles/`, `avatars/`, `certificates/`, `proofs/`, `slides/`, `templates/`, dan `videos/`. Jangan menyimpan unggahan di `public/`.
-- User container `app` berjalan sebagai `node` dengan `uid=1000`; pastikan `./storage` dan subfoldernya dapat ditulis oleh uid tersebut (misalnya `sudo chown -R 1000:1000 storage` di host Linux). Image Docker membuat dan mengatur kepemilikan folder `/app/storage`.
-- Font offline sertifikat tersedia di `assets/fonts/` (Playfair Display, Plus Jakarta Sans, Tinos, Lora, Great Vibes, JetBrains Mono) dan disalin ke image Docker. Chromium/Playwright dan LibreOffice sudah terpasang di image `runner`; `CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium` tersedia secara default.
-
-### Troubleshooting Error 500 Fresh Clone
-
-- Pastikan `.env` sudah dibuat dari `.env.example`; tanpa `.env`, `docker compose` gagal karena `env_file`.
-- Jika halaman utama mengembalikan HTTP 500, kemungkinan `prisma db push` belum dijalankan atau service `db` belum sehat. Cek `docker compose ps` dan `docker compose logs app`.
-- Pastikan `DATABASE_URL` di `.env` memakai host `db` saat dijalankan di dalam Docker Compose, dan `BETTER_AUTH_URL=http://localhost:3000`.
-- Untuk masalah unggah berkas atau sertifikat, periksa izin tulis `./storage` untuk `uid=1000(node)` dan ketersediaan `assets/fonts/`/Chromium di container.
-- Jika port bentrok, hentikan proses lain di port `3000`/`8025` sebelum menjalankan stack.
-
-## Perintah npm & Skrip
+## Perintah Harian Docker
 
 ```bash
-npm run dev          # next dev
-npm run build        # prisma generate && next build
-npm run start        # next start
-npm run lint         # eslint
-npm run test:fuzzy   # tsx tests/fuzzy-search.test.ts
-npm run test:e2e     # playwright test (membutuhkan stack Docker berjalan di localhost:3000)
+# Lihat status dan kesehatan container
+docker compose ps
+
+# Lihat log aplikasi
+docker compose logs -f app
+
+# Restart aplikasi (seed dilewati otomatis jika DB sudah berisi data)
+docker compose restart app
+
+# Hentikan / hentikan dan hapus container
+docker compose stop
+docker compose down --remove-orphans
+
+# Rebuild image setelah perubahan kode
+docker compose up -d --build
+
+# Inisialisasi skema manual (tanpa --accept-data-loss)
+docker compose exec app npx prisma db push
+
+# Jalankan seed manual (aman diulang; data yang sudah ada tidak ditimpa)
+docker compose exec app npx tsx prisma/seed.ts
+
+# Seed manual dengan mode lewati jika database sudah berisi data
+docker compose exec -e SEED_IF_EMPTY=true app npx tsx prisma/seed.ts
 ```
 
-Perintah tambahan yang berguna:
+## Reset Total ke Kondisi 0 (Fresh Reset)
+
+PostgreSQL pengembangan memakai **bind mount `./docker-data/`**, bukan named volume. Karena itu `docker compose down -v` **tidak** menghapus data database. Untuk reset total:
 
 ```bash
+docker compose down --remove-orphans
+
+# Kosongkan data PostgreSQL (kecuali .gitkeep bila ada)
+find docker-data -mindepth 1 -depth ! -name .gitkeep -delete
+
+# Kosongkan file runtime storage (kecuali .gitkeep dan template dasar)
+for d in articles avatars certificates proofs slides videos; do
+  find "storage/$d" -mindepth 1 -depth ! -name .gitkeep -delete
+done
+
+docker compose up -d --build
+```
+
+`storage/templates/certificate-base.pdf` tetap dipertahankan. Setelah container sehat, seed akan berjalan ulang dari `prisma/seed-assets/` dan membuat ulang data awal.
+
+## Backup & Deployment
+
+- **Backup pengembangan lokal** (memakai `docker-compose.yml`):
+  ```bash
+  USE_DEV_COMPOSE=true ./scripts/backup.sh backup
+  ```
+- **Restore:**
+  ```bash
+  USE_DEV_COMPOSE=true ./scripts/backup.sh restore <timestamp> --yes
+  ```
+- Skrip backup default memakai `docker-compose.prod.yml` bila file tersebut ada. Log skrip akan menampilkan file compose yang dipakai dan mengingatkan `USE_DEV_COMPOSE=true` untuk lokal.
+- **Deployment produksi:** lihat `docs/DEPLOYMENT.md` dan `docker-compose.prod.yml`. Di produksi pastikan `SEED_DEMO` nonaktif (`false`), `BETTER_AUTH_SECRET` minimal 32 karakter, dan `ADMIN_DEFAULT_PASSWORD` kuat. `prisma db push` dan seed produksi dijalankan manual setelah backup.
+
+## Izin Penyimpanan Linux
+
+Container `app` berjalan sebagai user non-root `node` dengan `uid=1000`. Semua subfolder runtime di `./storage` harus dapat ditulis uid tersebut. Jika UID user host Anda berbeda, jalankan:
+
+```bash
+sudo chown -R 1000:1000 storage
+```
+
+## Pengembangan Tanpa Docker (Opsional)
+
+Membutuhkan **Node.js 20+**, npm, dan **PostgreSQL lokal** (atau tunnel ke database) karena service `db` di Docker Compose tidak membuka port `5432` ke host.
+
+```bash
+# 1. Install dependency sesuai lockfile
+npm ci
+
+# 2. Bebaskan port 3000 dari container app (service db/mailpit boleh tetap jalan)
+docker compose stop app
+
+# 3. Sesuaikan .env untuk host:
+#    - DATABASE_URL: ganti host "db" menjadi "localhost" (mis. @localhost:5432)
+#    - SMTP_HOST/SMTP_PORT: arahkan ke SMTP lokal atau 127.0.0.1:1025
+#    - STORAGE_ROOT: ./storage
+#    - Pastikan database lokal sudah dibuat dan kredensial sesuai
+
+# 4. Generate Prisma Client dan siapkan skema lokal
+npx prisma generate
+npx prisma db push
+npx tsx prisma/seed.ts   # opsional, buat data awal
+
+# 5. Perintah harian
+npm run dev
+npm run build
+npm run start
+npm run lint
 npx prisma validate
 npx tsc --noEmit
+npm run test:fuzzy
 npx tsx tests/certificate-template-assignment.test.ts
-./scripts/backup.sh backup
 ```
 
-Test E2E utama ada di `tests/e2e/phase3.spec.ts` (global setup me-restart container `app` melalui Docker Compose; dapat dilewati dengan `E2E_SKIP_RESTART=true`). Test unit logika pencarian dan penugasan template sertifikat ada di `tests/`.
+Catatan: `npm run build` sudah menjalankan `prisma generate && next build`. `npm run dev`/`npm run start` memakai port `3000`; pastikan container `app` sudah dihentikan agar tidak terjadi `EADDRINUSE`.
 
-## Dokumentasi
+## Pengujian E2E Playwright
 
-- `PRD.md` - aturan bisnis Publik, Portal Siswa, dan Panel Admin.
-- `SCHEMA.md` - model Prisma 7, relasi, enum, dan state machine.
-- `DESIGN_SYSTEM.md` - token warna, tipografi, komponen, dan standar animasi.
-- `AGENTS.md` - panduan orkestrasi agen, pembagian wilayah file, stack, dan guardrail keamanan.
-- `TASKS.md` - peta eksekusi dan status fitur.
-- `docs/DEPLOYMENT.md` - panduan deployment produksi, reverse proxy, backup/restore, rotasi secret, dan checklist go-live.
-- `docs/design/user/` dan `docs/design/admin/` - referensi visual desain (file ekspor PNG).
+Prasyarat:
+
+```bash
+npm ci
+npx playwright install chromium
+```
+
+Pastikan stack Docker aktif dan sehat (`docker compose ps` → `db`, `mailpit`, `app` healthy). `playwright.config.ts` otomatis memuat `.env` (tanpa menimpa env yang sudah di-export) sehingga kredensial admin dibaca dari `ADMIN_DEFAULT_EMAIL` / `ADMIN_DEFAULT_PASSWORD`:
+
+```bash
+npm run test:e2e
+```
+
+Catatan:
+
+- Global setup E2E me-restart container `app` agar rate-limit bucket bersih; lewati dengan `E2E_SKIP_RESTART=true` bila perlu.
+- Test membuat data uji sendiri lalu membersihkannya (termasuk file storage, email log, notifikasi, audit log, dan sesi admin yang dibuat test) sehingga data seed tetap bersih.
+- Aset slide uji E2E diambil dari `prisma/seed-assets/slides/contoh_slide.pptx`.
+- `E2E_BASE_URL` dapat diubah bila aplikasi berjalan di URL lain.
+
+## Troubleshooting
+
+- **`ENOENT ... storage/slides/contoh_slide.pptx` atau aset seed tidak ditemukan**
+  Pastikan `prisma/seed-assets/` ada di image/repo. Seed menyalin aset dari folder tersebut ke `STORAGE_ROOT` bila belum ada. Jika database setengah jadi akibat seed lama, lakukan Fresh Reset lalu `docker compose up -d --build`.
+
+- **`P1001 Can't reach database server at db`**
+  Perintah npm dijalankan di host memakai `.env` versi Docker (`db` tidak dapat di-resolve dari host). Untuk pengembangan tanpa Docker ganti `DATABASE_URL` ke `localhost:5432` dan sediakan PostgreSQL lokal; atau jalankan perintah di dalam container (`docker compose exec app ...`).
+
+- **`EADDRINUSE: address already in use :::3000`**
+  Port 3000 sedang dipakai. Hentikan container `app` (`docker compose stop app`) bila ingin menjalankan `npm run dev`/`npm run start`, atau hentikan proses lain di port 3000.
+
+- **`Module not found: react-konva` atau `TS2307: Cannot find module 'konva'`**
+  `node_modules` lokal belum lengkap/kedaluwarsa. Jalankan `npm ci` dari lockfile, lalu ulangi `npx tsc --noEmit`/`npm run build`.
+
+- **E2E `401 Invalid email or password`**
+  `ADMIN_DEFAULT_EMAIL`/`ADMIN_DEFAULT_PASSWORD` di `.env` tidak sama dengan akun yang di-seed, atau `.env` belum ada. Pastikan seed sudah berjalan dengan `.env` yang sama (Fresh Reset bila kredensial berubah setelah seed pertama).
+
+- **Permission denied pada `storage`**
+  Container berjalan sebagai `uid=1000(node)`. Jalankan `sudo chown -R 1000:1000 storage` di host Linux, lalu restart stack.
+
+- **HTTP 500 sebelum skema siap**
+  Pada Docker Compose pengembangan, entrypoint menunggu DB lalu menjalankan `prisma db push` + seed otomatis. Cek `docker compose ps` dan `docker compose logs app`. Untuk inisialisasi manual gunakan `docker compose exec app npx prisma db push`.
+
+- **Warning Next.js `middleware` deprecated → `proxy`**
+  Warning ini non-blocking dan sengaja dibiarkan sampai migrasi `middleware.ts` → `proxy` diuji terpisah terhadap perilaku cookie-only auth dan security headers Tahap 3.
+
+- **Data upload/sertifikat tidak dapat ditulis**
+  Pastikan `./storage` dan subfoldernya writable oleh uid `1000`, font offline tersedia di `assets/fonts/`, dan Chromium/LibreOffice terpasang di image runner.
+
+## Daftar Dokumentasi Lain
+
+- `PRD.md` — aturan bisnis Publik, Portal Siswa, dan Panel Admin.
+- `SCHEMA.md` — model Prisma 7, relasi, enum, dan state machine.
+- `DESIGN_SYSTEM.md` — token warna, tipografi, komponen, dan standar animasi.
+- `AGENTS.md` — panduan orkestrasi agen, pembagian wilayah file, stack, dan guardrail keamanan.
+- `TASKS.md` — peta eksekusi dan status fitur.
+- `docs/DEPLOYMENT.md` — panduan deployment produksi, reverse proxy, backup/restore, rotasi secret, dan checklist go-live.
+- `docs/design/user/` dan `docs/design/admin/` — referensi visual desain (file ekspor PNG).

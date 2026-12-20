@@ -12,7 +12,10 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       STORAGE_ROOT: /app/storage
-      SEED_DEMO: "true"
+      SEED_DEMO: ${SEED_DEMO:-false}
+      AUTO_DB_PUSH: "true"
+      AUTO_SEED: "true"
+      AUTO_SEED_IF_EMPTY: "true"
     volumes:
       - ./storage:/app/storage
     shm_size: 256mb
@@ -21,6 +24,18 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const req = require('node:http').get('http://127.0.0.1:3000/api/auth/get-session', (res) => process.exit(res.statusCode && res.statusCode < 500 ? 0 : 1)); req.on('error', () => process.exit(1)); req.setTimeout(4000, () => { req.destroy(); process.exit(1); });",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     restart: unless-stopped
 
   db:

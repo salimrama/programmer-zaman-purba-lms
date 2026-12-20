@@ -17,8 +17,14 @@ const adminRestrictedAc = defaultAc.newRole({
 const isBuildPhase =
   process.env.NEXT_PHASE === "phase-production-build" ||
   process.env.npm_lifecycle_event === "build";
+const configuredAuthSecret = process.env.BETTER_AUTH_SECRET;
+if (configuredAuthSecret && configuredAuthSecret.length < 32) {
+  console.warn(
+    "[auth] Peringatan: BETTER_AUTH_SECRET kurang dari 32 karakter. Gunakan hasil `openssl rand -base64 32` untuk setup yang aman.",
+  );
+}
 const authSecret =
-  process.env.BETTER_AUTH_SECRET ||
+  configuredAuthSecret ||
   (isBuildPhase
     ? "build-phase-only-placeholder-secret-32-chars"
     : undefined);

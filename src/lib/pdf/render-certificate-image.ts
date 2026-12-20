@@ -194,7 +194,7 @@ function buildCustomCertificateHtml(input: {
 </html>`;
 }
 
-export async function renderCertificatePngBuffer(
+async function renderCertificatePngBufferOnce(
   input: RenderCertificateImageInput,
 ): Promise<RenderedCertificateImage> {
   const fontCss = loadLocalFontCss();
@@ -307,5 +307,25 @@ export async function renderCertificatePngBuffer(
     await page?.close().catch(() => undefined);
     await context?.close().catch(() => undefined);
     await browser?.close().catch(() => undefined);
+  }
+}
+
+export async function renderCertificatePngBuffer(
+  input: RenderCertificateImageInput,
+): Promise<RenderedCertificateImage> {
+  try {
+    return await renderCertificatePngBufferOnce(input);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const isTransientScreenshotError =
+      message.includes("Page.captureScreenshot") ||
+      message.includes("Unable to capture screenshot");
+    if (!isTransientScreenshotError) {
+      throw error;
+    }
+    console.warn(
+      "[certificate-image] Screenshot Chromium gagal sementara, mencoba render ulang sekali.",
+    );
+    return renderCertificatePngBufferOnce(input);
   }
 }

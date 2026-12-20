@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { APIResponse } from "@playwright/test";
+import { loadEnvFile } from "./load-env";
+
+loadEnvFile();
 
 export const ROOT = process.cwd();
 export const MAILPIT_URL =

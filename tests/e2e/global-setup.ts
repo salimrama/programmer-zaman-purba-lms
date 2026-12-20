@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { loadEnvFile } from "./load-env";
 
 /**
  * Rate limit disimpan di memori proses app. Restart container app memberi
  * setiap eksekusi E2E bucket yang bersih tanpa menurunkan proteksi produksi.
  */
 export default async function globalSetup() {
+  loadEnvFile();
   if (process.env.E2E_SKIP_RESTART === "true") {
     return;
   }

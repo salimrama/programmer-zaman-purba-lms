@@ -18,10 +18,13 @@ import {
 } from "./helpers";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
-const ADMIN_EMAIL =
-  process.env.ADMIN_DEFAULT_EMAIL ?? "admin@programmerzamanpurba.id";
-const ADMIN_PASSWORD =
-  process.env.ADMIN_DEFAULT_PASSWORD ?? "AdminPassword123!";
+const ADMIN_EMAIL = (process.env.ADMIN_DEFAULT_EMAIL ?? "").trim();
+const ADMIN_PASSWORD = process.env.ADMIN_DEFAULT_PASSWORD ?? "";
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  throw new Error(
+    "ADMIN_DEFAULT_EMAIL dan ADMIN_DEFAULT_PASSWORD wajib terisi di .env sebelum menjalankan test E2E.",
+  );
+}
 
 const PNG_1X1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nS3cAAAAAElFTkSuQmCC",
@@ -147,6 +150,17 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
   let proofPath: string | null = null;
   let certificatePath: string | null = null;
   let slidePdfPath: string | null = null;
+  let templateBgPath: string | null = null;
+
+  const adminUserId = psql(
+    `SELECT id FROM "user" WHERE role = 'SUPER_ADMIN' ORDER BY "createdAt" ASC LIMIT 1`,
+  );
+  expect(adminUserId, "akun admin seed harus tersedia").toBeTruthy();
+  const baselineAdminSessionIds = new Set(
+    queryJson<{ id: string }>(
+      `SELECT id FROM session WHERE "userId" = ${sqlLiteral(adminUserId)}`,
+    ).map((row) => row.id),
+  );
 
   const adminApi = request;
   await adminApi
@@ -211,7 +225,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
         {
           multipart: {
             file: {
-              name: "bg-e2e.png",
+              name: `bg-e2e-${suffix}.png`,
               mimeType: "image/png",
               buffer: templateBackground,
             },
@@ -220,6 +234,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
       ),
       "unggah background template uji",
     );
+    templateBgPath = uploadedBackground.bgImagePath;
     expect(uploadedBackground.bgWidth).toBe(1200);
     expect(uploadedBackground.bgHeight).toBe(800);
     const templateResponse = await readJsonResponse<{ id: string }>(
@@ -338,7 +353,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
               mimeType:
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
               buffer: fs.readFileSync(
-                path.join(ROOT, "storage/slides/contoh_slide.pptx"),
+                path.join(ROOT, "prisma/seed-assets/slides/contoh_slide.pptx"),
               ),
             },
           },
@@ -814,18 +829,36 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
 
     const quizSamples: string[] = [];
     for (let attempt = 0; attempt < 6; attempt += 1) {
-      const quizResponse = await studentPage.request.get(
-        `${BASE_URL}/api/learning/quiz/${quizId}`,
+      const startResponse = await studentPage.request.post(
+        `${BASE_URL}/api/learning/quiz/${quizId}/start`,
       );
-      expect(quizResponse.status()).toBe(200);
-      const quizBody = await quizResponse.text();
-      expect(quizBody).not.toContain("correctIndex");
-      expect(quizBody).not.toContain("explanation");
-      quizSamples.push(quizBody);
+      expect(startResponse.status()).toBe(200);
+      const startBody = await startResponse.text();
+      expect(startBody).not.toContain("correctIndex");
+      expect(startBody).not.toContain("explanation");
+      const startPayload = JSON.parse(startBody) as {
+        session: {
+          id: string;
+          questions: Array<{ id: string; options: string[] }>;
+        } | null;
+      };
+      expect(startPayload.session, "sesi kuis harus dapat dimulai").toBeTruthy();
+      const session = startPayload.session!;
+      quizSamples.push(
+        JSON.stringify(
+          session.questions.map((question) => ({
+            id: question.id,
+            options: question.options,
+          })),
+        ),
+      );
+      psql(`DELETE FROM quiz_session WHERE id = ${sqlLiteral(session.id)}`);
     }
     expect(new Set(quizSamples).size).toBeGreaterThan(1);
 
     await studentPage.goto(`/belajar/${courseSlug}?materi=${quizId}`);
+    await studentPage.getByRole("button", { name: "Mulai kuis" }).click();
+    await expect(studentPage.getByText("SOAL 1 DARI 2")).toBeVisible();
     await answerQuizQuestion(studentPage, 0, false);
     await studentPage.getByRole("button", { name: "Selanjutnya" }).first().click();
     await answerQuizQuestion(studentPage, 1, false);
@@ -930,6 +963,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
         url.pathname === `/belajar/${courseSlug}` &&
         url.searchParams.get("materi") === quizId,
     );
+    await studentPage.getByRole("button", { name: "Mulai kuis" }).click();
     await expect(studentPage.getByText("SOAL 1 DARI 2")).toBeVisible();
     await answerQuizQuestion(studentPage, 0, true);
     await studentPage.getByRole("button", { name: "Selanjutnya" }).first().click();
@@ -1228,9 +1262,6 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     // Cleanup record dan file uji agar data seed tetap bersih.
     try {
       await clearMailpit();
-      await adminContext.close().catch(() => undefined);
-      await studentContext.close().catch(() => undefined);
-      await anonContext.close().catch(() => undefined);
 
       const userRows = queryJson<{ id: string; image: string | null }>(
         `SELECT id, image FROM "user" WHERE email = ${sqlLiteral(studentEmail)}`,
@@ -1262,6 +1293,16 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
            DELETE FROM "twoFactor" WHERE "userId" = ${userLiteral};
            DELETE FROM account WHERE "userId" = ${userLiteral};
            DELETE FROM "user" WHERE id = ${userLiteral};`,
+        );
+      }
+
+      psql(
+        `DELETE FROM email_log WHERE recipient = ${sqlLiteral(studentEmail)};`,
+      );
+      if (invoice) {
+        const invoicePattern = sqlLiteral(`%${invoice}%`);
+        psql(
+          `DELETE FROM notification WHERE message ILIKE ${invoicePattern} OR link ILIKE ${invoicePattern};`,
         );
       }
 
@@ -1307,9 +1348,30 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
         ...cleanupFiles,
         proofPath,
         certificatePath,
+        templateBgPath,
       ]);
     } catch (cleanupError) {
       console.warn("Cleanup E2E gagal sebagian:", cleanupError);
+    } finally {
+      await adminContext.request
+        .post(`${BASE_URL}/api/auth/sign-out`)
+        .catch(() => undefined);
+      await adminApi
+        .post(`${BASE_URL}/api/auth/sign-out`)
+        .catch(() => undefined);
+      const leftoverAdminSessions = queryJson<{ id: string }>(
+        `SELECT id FROM session WHERE "userId" = ${sqlLiteral(adminUserId)}`,
+      )
+        .map((row) => row.id)
+        .filter((id) => !baselineAdminSessionIds.has(id));
+      if (leftoverAdminSessions.length > 0) {
+        psql(
+          `DELETE FROM session WHERE id IN (${leftoverAdminSessions.map((id) => sqlLiteral(id)).join(", ")});`,
+        );
+      }
+      await adminContext.close().catch(() => undefined);
+      await studentContext.close().catch(() => undefined);
+      await anonContext.close().catch(() => undefined);
     }
   }
 });
