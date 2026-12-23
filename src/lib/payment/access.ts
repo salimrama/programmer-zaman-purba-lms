@@ -88,24 +88,22 @@ export async function checkProductAccess(
   now: Date = new Date(),
 ): Promise<ProductAccessResult> {
   if (product.productType === "course") {
-    const [activeEnrollment, ownedOrder] = await Promise.all([
-      client.enrollment.findFirst({
-        where: {
-          userId,
-          courseId: product.productId,
-          status: "ACTIVE",
-        },
-        select: { id: true },
-      }),
-      client.order.findFirst({
-        where: {
-          userId,
-          courseId: product.productId,
-          status: { in: [...OWNED_ORDER_STATUSES] },
-        },
-        select: { id: true },
-      }),
-    ]);
+    const activeEnrollment = await client.enrollment.findFirst({
+      where: {
+        userId,
+        courseId: product.productId,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    const ownedOrder = await client.order.findFirst({
+      where: {
+        userId,
+        courseId: product.productId,
+        status: { in: [...OWNED_ORDER_STATUSES] },
+      },
+      select: { id: true },
+    });
 
     if (activeEnrollment || ownedOrder) {
       return {
@@ -117,24 +115,22 @@ export async function checkProductAccess(
     }
   } else {
     const uniqueCourseIds = Array.from(new Set(product.courseIds));
-    const [ownedOrder, activeEnrollments] = await Promise.all([
-      client.order.findFirst({
-        where: {
-          userId,
-          packageId: product.productId,
-          status: { in: [...OWNED_ORDER_STATUSES] },
-        },
-        select: { id: true },
-      }),
-      client.enrollment.findMany({
-        where: {
-          userId,
-          courseId: { in: uniqueCourseIds },
-          status: "ACTIVE",
-        },
-        select: { courseId: true },
-      }),
-    ]);
+    const ownedOrder = await client.order.findFirst({
+      where: {
+        userId,
+        packageId: product.productId,
+        status: { in: [...OWNED_ORDER_STATUSES] },
+      },
+      select: { id: true },
+    });
+    const activeEnrollments = await client.enrollment.findMany({
+      where: {
+        userId,
+        courseId: { in: uniqueCourseIds },
+        status: "ACTIVE",
+      },
+      select: { courseId: true },
+    });
 
     const activeCourseIds = new Set(
       activeEnrollments.map((enrollment) => enrollment.courseId),

@@ -74,59 +74,56 @@ export async function getCertificateEligibility(
     enrollmentId: string;
   },
 ): Promise<CertificateEligibility> {
-  const [totalMaterials, completedMaterials, quizMaterials, attempts] =
-    await Promise.all([
-      db.material.count({
-        where: {
-          chapter: {
-            courseId: input.courseId,
-          },
+  const totalMaterials = await db.material.count({
+    where: {
+      chapter: {
+        courseId: input.courseId,
+      },
+    },
+  });
+  const completedMaterials = await db.materialProgress.count({
+    where: {
+      enrollmentId: input.enrollmentId,
+      isCompleted: true,
+      material: {
+        chapter: {
+          courseId: input.courseId,
         },
-      }),
-      db.materialProgress.count({
-        where: {
-          enrollmentId: input.enrollmentId,
-          isCompleted: true,
-          material: {
-            chapter: {
-              courseId: input.courseId,
-            },
-          },
-        },
-      }),
-      db.material.findMany({
-        where: {
-          type: "QUIZ",
-          chapter: {
-            courseId: input.courseId,
-          },
-        },
+      },
+    },
+  });
+  const quizMaterials = await db.material.findMany({
+    where: {
+      type: "QUIZ",
+      chapter: {
+        courseId: input.courseId,
+      },
+    },
+    select: {
+      id: true,
+      title: true,
+      order: true,
+      chapter: {
         select: {
-          id: true,
-          title: true,
           order: true,
-          chapter: {
-            select: {
-              order: true,
-            },
-          },
         },
-      }),
-      db.quizAttempt.findMany({
-        where: {
-          userId: input.userId,
-          material: {
-            chapter: {
-              courseId: input.courseId,
-            },
-          },
+      },
+    },
+  });
+  const attempts = await db.quizAttempt.findMany({
+    where: {
+      userId: input.userId,
+      material: {
+        chapter: {
+          courseId: input.courseId,
         },
-        select: {
-          materialId: true,
-          scorePercent: true,
-        },
-      }),
-    ]);
+      },
+    },
+    select: {
+      materialId: true,
+      scorePercent: true,
+    },
+  });
 
   const bestScoreByMaterial = new Map<string, number>();
   for (const attempt of attempts) {
@@ -306,26 +303,24 @@ export async function recalculateEnrollmentProgress(
     throw new ApiError("Data akses kelas tidak ditemukan", 404);
   }
 
-  const [totalMaterials, completedMaterials] = await Promise.all([
-    tx.material.count({
-      where: {
+  const totalMaterials = await tx.material.count({
+    where: {
+      chapter: {
+        courseId: enrollment.courseId,
+      },
+    },
+  });
+  const completedMaterials = await tx.materialProgress.count({
+    where: {
+      enrollmentId: enrollment.id,
+      isCompleted: true,
+      material: {
         chapter: {
           courseId: enrollment.courseId,
         },
       },
-    }),
-    tx.materialProgress.count({
-      where: {
-        enrollmentId: enrollment.id,
-        isCompleted: true,
-        material: {
-          chapter: {
-            courseId: enrollment.courseId,
-          },
-        },
-      },
-    }),
-  ]);
+    },
+  });
 
   const progressPercent =
     totalMaterials > 0
@@ -424,42 +419,40 @@ export async function issueCertificateIfMissing(
         return { issued: false, certificate: existing, email: null };
       }
 
-      const [enrollment, course, user] = await Promise.all([
-        tx.enrollment.findUnique({
-          where: { id: enrollmentId },
-          select: {
-            id: true,
-            progressPercent: true,
-            completedAt: true,
-          },
-        }),
-        tx.course.findUnique({
-          where: { id: courseId },
-          select: {
-            id: true,
-            slug: true,
-            title: true,
-            certPrefix: true,
-            hasCertificateTemplate: true,
-            certificateTemplate: {
-              select: {
-                bgImagePath: true,
-                bgWidth: true,
-                bgHeight: true,
-                layoutConfig: true,
-              },
+      const enrollment = await tx.enrollment.findUnique({
+        where: { id: enrollmentId },
+        select: {
+          id: true,
+          progressPercent: true,
+          completedAt: true,
+        },
+      });
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          certPrefix: true,
+          hasCertificateTemplate: true,
+          certificateTemplate: {
+            select: {
+              bgImagePath: true,
+              bgWidth: true,
+              bgHeight: true,
+              layoutConfig: true,
             },
           },
-        }),
-        tx.user.findUnique({
-          where: { id: userId },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        }),
-      ]);
+        },
+      });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+        },
+      });
 
       if (!enrollment || !course || !user) {
         throw new ApiError("Data kelulusan tidak ditemukan", 404);

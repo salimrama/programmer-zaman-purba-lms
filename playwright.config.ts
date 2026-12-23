@@ -1,4 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import { loadEnvFile } from "./tests/e2e/load-env";
+
+loadEnvFile();
 
 export default defineConfig({
   testDir: "./tests/e2e",

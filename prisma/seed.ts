@@ -1,5 +1,7 @@
 import "dotenv/config";
+import { promises as fs } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { hashPassword } from "better-auth/crypto";
 import {
   CardTheme,
@@ -19,9 +21,12 @@ import {
   countPdfPages,
 } from "../src/lib/slide-converter/libreoffice";
 import {
+  ensureStorageDirectories,
   readStorageFile,
   statStorageFile,
+  validateFileUpload,
   writeStorageFile,
+  type StorageDir,
 } from "../src/lib/storage";
 
 interface SeedChapter {
@@ -98,6 +103,51 @@ const CERT_COORD_CONFIG = {
   date: { x: 140, y: 370, size: 12 },
   code: { x: 420, y: 370, size: 12 },
 };
+
+const SEED_ASSET_ROOT = fileURLToPath(new URL("./seed-assets/", import.meta.url));
+const SEED_ASSET_PATHS = [
+  "articles/image.png",
+  "slides/contoh_slide.pptx",
+  "slides/contoh_slide.pdf",
+  "videos/contoh_video.mp4",
+] as const;
+
+async function ensureSeedAssets() {
+  await ensureStorageDirectories();
+
+  for (const relativePath of SEED_ASSET_PATHS) {
+    const existing = await statStorageFile(relativePath);
+    if (existing) {
+      continue;
+    }
+
+    const sourcePath = path.join(SEED_ASSET_ROOT, relativePath);
+    let data: Buffer;
+    try {
+      data = await fs.readFile(sourcePath);
+    } catch {
+      throw new Error(
+        `Aset seed tidak ditemukan: prisma/seed-assets/${relativePath}`,
+      );
+    }
+
+    const [dir, ...rest] = relativePath.split("/");
+    const validation = validateFileUpload(
+      dir as StorageDir,
+      rest.join("/"),
+      data.byteLength,
+      data,
+    );
+    if (!validation.valid) {
+      throw new Error(
+        `Aset seed ${relativePath} tidak valid: ${validation.error}`,
+      );
+    }
+
+    await writeStorageFile(relativePath, data);
+    console.log(`[seed] Aset contoh disalin ke storage: ${relativePath}`);
+  }
+}
 
 const COURSE_DEFINITIONS: SeedCourse[] = [
   {
@@ -420,71 +470,54 @@ const COURSE_DEFINITIONS: SeedCourse[] = [
   },
 ];
 
-async function ensureUser(input: {
-  name: string;
-  email: string;
-  password: string;
-  role: (typeof Role)[keyof typeof Role];
-}) {
+async function ensureUser(
+  tx: Prisma.TransactionClient,
+  input: {
+    name: string;
+    email: string;
+    password: string;
+    role: (typeof Role)[keyof typeof Role];
+  },
+) {
   const email = input.email.trim().toLowerCase();
-  const existing = await prisma.user.findUnique({ where: { email } });
-  const passwordHash = await hashPassword(input.password);
-
-  let userId: string;
-  if (existing) {
-    const updated = await prisma.user.update({
-      where: { id: existing.id },
-      data: {
-        name: input.name,
-        role: input.role,
-        status: UserStatus.ACTIVE,
-        emailVerified: true,
-      },
-    });
-    userId = updated.id;
-  } else {
-    const family: SequenceCodeType =
-      input.role === Role.STUDENT ? "SIS" : "ADM";
-    const created = await prisma.$transaction(async (tx) => {
-      const code = await generateCode(family, { tx });
-      return tx.user.create({
-        data: {
-          code,
-          name: input.name,
-          email,
-          emailVerified: true,
-          role: input.role,
-          status: UserStatus.ACTIVE,
-        },
-      });
-    });
-    userId = created.id;
-  }
-
-  const credentialAccount = await prisma.account.findFirst({
-    where: { userId, providerId: "credential" },
+  const existing = await tx.user.findUnique({
+    where: { email },
+    select: { id: true },
   });
 
-  if (credentialAccount) {
-    await prisma.account.update({
-      where: { id: credentialAccount.id },
-      data: { password: passwordHash },
-    });
-  } else {
-    await prisma.account.create({
-      data: {
-        userId,
-        accountId: userId,
-        providerId: "credential",
-        password: passwordHash,
-      },
-    });
+  if (existing) {
+    console.log(`[seed] Akun sudah ada, dilewati agar perubahan admin tetap aman: ${email}`);
+    return existing.id;
   }
 
-  return userId;
+  const passwordHash = await hashPassword(input.password);
+  const family: SequenceCodeType = input.role === Role.STUDENT ? "SIS" : "ADM";
+  const code = await generateCode(family, { tx });
+  const created = await tx.user.create({
+    data: {
+      code,
+      name: input.name,
+      email,
+      emailVerified: true,
+      role: input.role,
+      status: UserStatus.ACTIVE,
+    },
+    select: { id: true },
+  });
+
+  await tx.account.create({
+    data: {
+      userId: created.id,
+      accountId: created.id,
+      providerId: "credential",
+      password: passwordHash,
+    },
+  });
+
+  return created.id;
 }
 
-async function seedBankAccounts() {
+async function seedBankAccounts(tx: Prisma.TransactionClient) {
   const banks = [
     {
       bankName: "BCA",
@@ -501,23 +534,17 @@ async function seedBankAccounts() {
   ];
 
   for (const bank of banks) {
-    const existing = await prisma.bankAccount.findFirst({
+    const existing = await tx.bankAccount.findFirst({
       where: {
         bankName: bank.bankName,
         accountNumber: bank.accountNumber,
       },
+      select: { id: true },
     });
     if (existing) {
-      await prisma.bankAccount.update({
-        where: { id: existing.id },
-        data: {
-          accountHolder: bank.accountHolder,
-          isActive: bank.isActive,
-        },
-      });
-    } else {
-      await prisma.bankAccount.create({ data: bank });
+      continue;
     }
+    await tx.bankAccount.create({ data: bank });
   }
 }
 
@@ -586,8 +613,8 @@ async function prepareSeedSlideAsset(
   return asset;
 }
 
-async function repairExistingSlidePdfs() {
-  const slideMaterials = await prisma.material.findMany({
+async function repairExistingSlidePdfs(tx: Prisma.TransactionClient) {
+  const slideMaterials = await tx.material.findMany({
     where: {
       type: MaterialType.SLIDE,
       slideOriginalPath: { not: null },
@@ -613,7 +640,7 @@ async function repairExistingSlidePdfs() {
 
     try {
       const asset = await prepareSeedSlideAsset(material.slideOriginalPath);
-      await prisma.material.update({
+      await tx.material.update({
         where: { id: material.id },
         data: {
           slidePdfPath: asset.pdfPath,
@@ -631,136 +658,138 @@ async function repairExistingSlidePdfs() {
   }
 }
 
-async function seedCourse(definition: SeedCourse) {
-  const existing = await prisma.course.findUnique({
+async function seedCourse(
+  tx: Prisma.TransactionClient,
+  definition: SeedCourse,
+) {
+  const existing = await tx.course.findUnique({
     where: { slug: definition.slug },
   });
   if (existing) {
     return existing;
   }
 
-  return prisma.$transaction(async (tx) => {
-    const code = await generateCode("KLS", { tx });
-    const course = await tx.course.create({
+  const code = await generateCode("KLS", { tx });
+  const course = await tx.course.create({
+    data: {
+      code,
+      slug: definition.slug,
+      title: definition.title,
+      category: definition.category,
+      level: definition.level,
+      price: definition.price,
+      discountPrice: definition.discountPrice ?? null,
+      status: PublishStatus.PUBLISHED,
+      description: definition.description,
+      cardTheme: definition.cardTheme,
+      hasCertificateTemplate: true,
+      certPrefix: definition.certPrefix,
+      certCoordConfig: CERT_COORD_CONFIG,
+    },
+  });
+
+  for (const chapterDefinition of definition.chapters) {
+    const chapter = await tx.chapter.create({
       data: {
-        code,
-        slug: definition.slug,
-        title: definition.title,
-        category: definition.category,
-        level: definition.level,
-        price: definition.price,
-        discountPrice: definition.discountPrice ?? null,
-        status: PublishStatus.PUBLISHED,
-        description: definition.description,
-        cardTheme: definition.cardTheme,
-        hasCertificateTemplate: true,
-        certPrefix: definition.certPrefix,
-        certCoordConfig: CERT_COORD_CONFIG,
+        courseId: course.id,
+        title: chapterDefinition.title,
+        order: chapterDefinition.order,
       },
     });
 
-    for (const chapterDefinition of definition.chapters) {
-      const chapter = await tx.chapter.create({
+    for (const materialDefinition of chapterDefinition.materials) {
+      const {
+        questions,
+        articleContent,
+        articleTags,
+        ...materialFields
+      } = materialDefinition;
+
+      const slideAsset = materialFields.slideOriginalPath
+        ? await prepareSeedSlideAsset(materialFields.slideOriginalPath)
+        : null;
+
+      const material = await tx.material.create({
         data: {
-          courseId: course.id,
-          title: chapterDefinition.title,
-          order: chapterDefinition.order,
+          chapterId: chapter.id,
+          title: materialFields.title,
+          type: materialFields.type,
+          order: materialFields.order,
+          isFreePreview: materialFields.isFreePreview ?? false,
+          durationSeconds: materialFields.durationSeconds ?? null,
+          videoSource: materialFields.videoSource ?? null,
+          videoPathOrUrl: materialFields.videoPathOrUrl ?? null,
+          articleContent: articleContent ?? undefined,
+          articleImagePath: materialFields.articleImagePath ?? null,
+          articleTags: articleTags ?? undefined,
+          slideOriginalPath: materialFields.slideOriginalPath ?? null,
+          slidePdfPath: slideAsset?.pdfPath ?? null,
+          slidePageCount: slideAsset?.pageCount ?? null,
+          slideFileSizeBytes: slideAsset?.fileSizeBytes ?? null,
         },
       });
 
-      for (const materialDefinition of chapterDefinition.materials) {
-        const {
-          questions,
-          articleContent,
-          articleTags,
-          ...materialFields
-        } = materialDefinition;
-
-        const slideAsset = materialFields.slideOriginalPath
-          ? await prepareSeedSlideAsset(materialFields.slideOriginalPath)
-          : null;
-
-        const material = await tx.material.create({
-          data: {
-            chapterId: chapter.id,
-            title: materialFields.title,
-            type: materialFields.type,
-            order: materialFields.order,
-            isFreePreview: materialFields.isFreePreview ?? false,
-            durationSeconds: materialFields.durationSeconds ?? null,
-            videoSource: materialFields.videoSource ?? null,
-            videoPathOrUrl: materialFields.videoPathOrUrl ?? null,
-            articleContent: articleContent ?? undefined,
-            articleImagePath: materialFields.articleImagePath ?? null,
-            articleTags: articleTags ?? undefined,
-            slideOriginalPath: materialFields.slideOriginalPath ?? null,
-            slidePdfPath: slideAsset?.pdfPath ?? null,
-            slidePageCount: slideAsset?.pageCount ?? null,
-            slideFileSizeBytes: slideAsset?.fileSizeBytes ?? null,
-          },
+      if (questions && questions.length > 0) {
+        await tx.quizQuestion.createMany({
+          data: questions.map((question, index) => ({
+            materialId: material.id,
+            questionText: question.questionText,
+            options: question.options,
+            correctIndex: question.correctIndex,
+            explanation: question.explanation,
+            order: index + 1,
+          })),
         });
-
-        if (questions && questions.length > 0) {
-          await tx.quizQuestion.createMany({
-            data: questions.map((question, index) => ({
-              materialId: material.id,
-              questionText: question.questionText,
-              options: question.options,
-              correctIndex: question.correctIndex,
-              explanation: question.explanation,
-              order: index + 1,
-            })),
-          });
-        }
       }
     }
+  }
 
-    return course;
-  });
+  return course;
 }
 
-async function seedBundlePackage(courseIds: string[]) {
-  const existing = await prisma.bundlePackage.findUnique({
+async function seedBundlePackage(
+  tx: Prisma.TransactionClient,
+  courseIds: string[],
+) {
+  const existing = await tx.bundlePackage.findUnique({
     where: { slug: "paket-fullstack" },
   });
   if (existing) {
     return existing;
   }
 
-  return prisma.$transaction(async (tx) => {
-    const code = await generateCode("PKT", { tx });
-    const bundlePackage = await tx.bundlePackage.create({
-      data: {
-        code,
-        slug: "paket-fullstack",
-        title: "Paket Fullstack",
-        tagline: "Jalur belajar web dari dasar sampai aplikasi utuh.",
-        description:
-          "Kombinasi kelas Golang, React, dan JavaScript dasar untuk membangun fondasi fullstack secara berurutan.",
-        isFeatured: true,
-        pricingMode: PackagePricingMode.DISCOUNT_NOMINAL,
-        priceValue: 150000,
-        finalPrice: 597000,
-        cardTheme: CardTheme.LIME,
-        status: PublishStatus.PUBLISHED,
-        requirements: [
-          "Belum perlu pengalaman coding sebelumnya",
-          "Komputer dengan koneksi internet stabil",
-          "Siap belajar 4 sampai 7 jam per minggu",
-        ],
-      },
-    });
-
-    await tx.packageCourse.createMany({
-      data: courseIds.map((courseId, index) => ({
-        packageId: bundlePackage.id,
-        courseId,
-        order: index + 1,
-      })),
-    });
-
-    return bundlePackage;
+  const code = await generateCode("PKT", { tx });
+  const bundlePackage = await tx.bundlePackage.create({
+    data: {
+      code,
+      slug: "paket-fullstack",
+      title: "Paket Fullstack",
+      tagline: "Jalur belajar web dari dasar sampai aplikasi utuh.",
+      description:
+        "Kombinasi kelas Golang, React, dan JavaScript dasar untuk membangun fondasi fullstack secara berurutan.",
+      isFeatured: true,
+      pricingMode: PackagePricingMode.DISCOUNT_NOMINAL,
+      priceValue: 150000,
+      finalPrice: 597000,
+      cardTheme: CardTheme.LIME,
+      status: PublishStatus.PUBLISHED,
+      requirements: [
+        "Belum perlu pengalaman coding sebelumnya",
+        "Komputer dengan koneksi internet stabil",
+        "Siap belajar 4 sampai 7 jam per minggu",
+      ],
+    },
   });
+
+  await tx.packageCourse.createMany({
+    data: courseIds.map((courseId, index) => ({
+      packageId: bundlePackage.id,
+      courseId,
+      order: index + 1,
+    })),
+  });
+
+  return bundlePackage;
 }
 
 async function main() {
@@ -786,51 +815,77 @@ async function main() {
     );
   }
 
-  const adminId = await ensureUser({
-    name: adminName,
-    email: adminEmail,
-    password: adminPassword,
-    role: Role.SUPER_ADMIN,
-  });
+  if (process.env.SEED_IF_EMPTY === "true") {
+    const userCount = await prisma.user.count();
+    const courseCount = await prisma.course.count();
+    if (userCount > 0 || courseCount > 0) {
+      console.log(
+        "[seed] SEED_IF_EMPTY=true dan database sudah berisi data user/kelas. Seeding dilewati.",
+      );
+      return;
+    }
+  }
 
-  const shouldSeedDemo =
-    process.env.SEED_DEMO === "true" ||
-    (process.env.NODE_ENV !== "production" &&
-      process.env.SEED_DEMO !== "false");
-  let studentId: string | null = null;
+  const shouldSeedDemo = process.env.SEED_DEMO === "true";
   if (shouldSeedDemo) {
-    studentId = await ensureUser({
-      name: "Siswa Demo",
-      email: "siswa.demo@example.com",
-      password: "SiswaDemo123!",
-      role: Role.STUDENT,
-    });
+    await ensureSeedAssets();
   }
 
-  await seedBankAccounts();
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const adminId = await ensureUser(tx, {
+        name: adminName,
+        email: adminEmail,
+        password: adminPassword,
+        role: Role.SUPER_ADMIN,
+      });
 
-  const courses = [];
-  for (const definition of COURSE_DEFINITIONS) {
-    courses.push(await seedCourse(definition));
-  }
+      let studentId: string | null = null;
+      const courses: Array<{ id: string; slug: string }> = [];
 
-  await repairExistingSlidePdfs();
+      if (shouldSeedDemo) {
+        studentId = await ensureUser(tx, {
+          name: "Siswa Demo",
+          email: "siswa.demo@example.com",
+          password: "SiswaDemo123!",
+          role: Role.STUDENT,
+        });
 
-  const bundleCourseIds = courses
-    .filter((course) =>
-      [
-        "golang-untuk-pemula",
-        "react-fundamentals",
-        "dasar-javascript",
-      ].includes(course.slug),
-    )
-    .map((course) => course.id);
+        await seedBankAccounts(tx);
 
-  await seedBundlePackage(bundleCourseIds);
+        for (const definition of COURSE_DEFINITIONS) {
+          courses.push(await seedCourse(tx, definition));
+        }
 
-  console.log(
-    `Seeding selesai: admin ${adminEmail}, ${studentId ? `siswa ${studentId}, ` : ""}${courses.length} kelas, 1 paket bundling, admin id ${adminId}`,
+        await repairExistingSlidePdfs(tx);
+
+        const bundleCourseIds = courses
+          .filter((course) =>
+            [
+              "golang-untuk-pemula",
+              "react-fundamentals",
+              "dasar-javascript",
+            ].includes(course.slug),
+          )
+          .map((course) => course.id);
+
+        await seedBundlePackage(tx, bundleCourseIds);
+      }
+
+      return { adminId, studentId, coursesCount: courses.length };
+    },
+    { timeout: 120_000, maxWait: 10_000 },
   );
+
+  if (shouldSeedDemo) {
+    console.log(
+      `Seeding selesai: admin ${adminEmail}, ${result.studentId ? `siswa ${result.studentId}, ` : ""}${result.coursesCount} kelas, 1 paket bundling, admin id ${result.adminId}`,
+    );
+  } else {
+    console.log(
+      `Seeding selesai: akun admin ${adminEmail} siap (SEED_DEMO bukan "true", data demo dilewati), admin id ${result.adminId}`,
+    );
+  }
 }
 
 main()
