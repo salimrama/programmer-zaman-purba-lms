@@ -1,21 +1,47 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import NextTopLoader from "nextjs-toploader";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import "./globals.css";
 
-const playfair = Playfair_Display({
+const playfair = localFont({
+  src: [
+    {
+      path: "../../assets/fonts/playfair-display-variable.woff2",
+      weight: "500 600",
+      style: "normal",
+    },
+  ],
   variable: "--font-playfair",
-  subsets: ["latin"],
-  weight: ["500", "600"],
   display: "swap",
+  adjustFontFallback: "Times New Roman",
 });
 
-const jakarta = Plus_Jakarta_Sans({
+const jakarta = localFont({
+  src: [
+    {
+      path: "../../assets/fonts/plus-jakarta-sans-400.woff2",
+      weight: "400",
+      style: "normal",
+    },
+    {
+      path: "../../assets/fonts/plus-jakarta-sans-500.woff2",
+      weight: "500",
+      style: "normal",
+    },
+    {
+      path: "../../assets/fonts/plus-jakarta-sans-600.woff2",
+      weight: "600",
+      style: "normal",
+    },
+    {
+      path: "../../assets/fonts/plus-jakarta-sans-700.woff2",
+      weight: "700",
+      style: "normal",
+    },
+  ],
   variable: "--font-jakarta",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
