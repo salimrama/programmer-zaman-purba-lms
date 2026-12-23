@@ -110,61 +110,145 @@ function slidePathCandidates(relativePath: string) {
   return candidates;
 }
 
-async function canAccessFile(
+interface FileAccessResult {
+  allowed: boolean;
+  isPublic: boolean;
+}
+
+const materialAccessSelect = {
+  isFreePreview: true,
+  chapter: {
+    select: {
+      courseId: true,
+      course: { select: { status: true } },
+    },
+  },
+} as const;
+
+interface MaterialAccessRow {
+  isFreePreview: boolean;
+  chapter: {
+    courseId: string;
+    course: { status: string };
+  };
+}
+
+function isPublishedFreePreview(material: MaterialAccessRow | null) {
+  return Boolean(
+    material &&
+      material.isFreePreview &&
+      material.chapter.course.status === "PUBLISHED",
+  );
+}
+
+function publishedCourseIds(
+  materials: Array<MaterialAccessRow | null>,
+  includeUnpublished: boolean,
+) {
+  return Array.from(
+    new Set(
+      materials
+        .filter(
+          (material): material is MaterialAccessRow =>
+            Boolean(material) &&
+            (includeUnpublished ||
+              material!.chapter.course.status === "PUBLISHED"),
+        )
+        .map((material) => material.chapter.courseId),
+    ),
+  );
+}
+
+async function authorizeFile(
   relativePath: string,
   dir: StorageDir,
   user: SessionUser | null,
-) {
-  if (dir === "articles" || dir === "avatars") {
-    return true;
+): Promise<FileAccessResult> {
+  if (dir === "avatars") {
+    return { allowed: true, isPublic: true };
   }
 
-  if (isActiveAdmin(user)) {
-    return true;
+  const admin = isActiveAdmin(user);
+  const activeSession = isActiveUser(user) ? user : null;
+
+  if (dir === "articles") {
+    const candidates = pathCandidates(relativePath);
+    const [mediaRows, legacyMaterials] = await Promise.all([
+      prisma.articleMedia.findMany({
+        where: { path: { in: candidates } },
+        select: { material: { select: materialAccessSelect } },
+      }),
+      prisma.material.findMany({
+        where: { articleImagePath: { in: candidates } },
+        select: materialAccessSelect,
+      }),
+    ]);
+    if (mediaRows.length === 0 && legacyMaterials.length === 0) {
+      return { allowed: true, isPublic: true };
+    }
+    if (admin) {
+      return { allowed: true, isPublic: false };
+    }
+    const materials: Array<MaterialAccessRow | null> = [
+      ...legacyMaterials,
+      ...mediaRows.map((row) => row.material),
+    ];
+    if (materials.some((material) => isPublishedFreePreview(material))) {
+      return { allowed: true, isPublic: false };
+    }
+    if (!activeSession) {
+      return { allowed: false, isPublic: false };
+    }
+    const courseIds = publishedCourseIds(materials, true);
+    const allowed = await hasActiveEnrollment(activeSession.id, courseIds);
+    return { allowed, isPublic: false };
+  }
+
+  if (admin) {
+    return { allowed: true, isPublic: false };
   }
 
   if (dir === "videos") {
-    const materials = await prisma.material.findMany({
-      where: {
-        videoPathOrUrl: { in: pathCandidates(relativePath) },
-      },
-      select: {
-        isFreePreview: true,
-        chapter: {
-          select: {
-            courseId: true,
-            course: { select: { status: true } },
-          },
+    const candidates = pathCandidates(relativePath);
+    const [legacyMaterials, mediaRows] = await Promise.all([
+      prisma.material.findMany({
+        where: {
+          videoPathOrUrl: { in: candidates },
         },
-      },
-    });
+        select: materialAccessSelect,
+      }),
+      prisma.articleMedia.findMany({
+        where: {
+          path: { in: candidates },
+          kind: "VIDEO",
+        },
+        select: { material: { select: materialAccessSelect } },
+      }),
+    ]);
+    const materials: Array<MaterialAccessRow | null> = [
+      ...legacyMaterials,
+      ...mediaRows.map((row) => row.material),
+    ];
 
-    if (
-      materials.some(
-        (material) =>
-          material.isFreePreview &&
-          material.chapter.course.status === "PUBLISHED",
-      )
-    ) {
-      return true;
+    if (materials.some((material) => isPublishedFreePreview(material))) {
+      return { allowed: true, isPublic: false };
     }
 
-    if (!isActiveUser(user) || materials.length === 0) {
-      return false;
+    if (!activeSession || materials.length === 0) {
+      return { allowed: false, isPublic: false };
     }
 
-    const courseIds = Array.from(
-      new Set(materials.map((material) => material.chapter.courseId)),
-    );
-    return hasActiveEnrollment(user.id, courseIds);
+    const courseIds = publishedCourseIds(materials, true);
+    const allowed = await hasActiveEnrollment(activeSession.id, courseIds);
+    return { allowed, isPublic: false };
   }
 
-  if (!isActiveUser(user)) {
-    return false;
+  if (!activeSession) {
+    return { allowed: false, isPublic: false };
   }
 
   if (dir === "templates") {
-    return false;
+    return { allowed: false, isPublic: false };
   }
 
   if (dir === "certificates") {
@@ -179,7 +263,10 @@ async function canAccessFile(
       select: { userId: true },
     });
 
-    return certificate?.userId === user.id;
+    return {
+      allowed: certificate?.userId === activeSession.id,
+      isPublic: false,
+    };
   }
 
   if (dir === "proofs") {
@@ -189,34 +276,51 @@ async function canAccessFile(
       },
       select: { userId: true },
     });
-    return order?.userId === user.id;
+    return {
+      allowed: order?.userId === activeSession.id,
+      isPublic: false,
+    };
   }
 
   if (dir === "slides") {
     const candidates = slidePathCandidates(relativePath);
-    const materials = await prisma.material.findMany({
-      where: {
-        OR: [
-          { slidePdfPath: { in: candidates } },
-          { slideOriginalPath: { in: candidates } },
-        ],
-      },
-      select: {
-        chapter: { select: { courseId: true } },
-      },
-    });
+    const [legacyMaterials, mediaRows] = await Promise.all([
+      prisma.material.findMany({
+        where: {
+          OR: [
+            { slidePdfPath: { in: candidates } },
+            { slideOriginalPath: { in: candidates } },
+          ],
+        },
+        select: materialAccessSelect,
+      }),
+      prisma.articleMedia.findMany({
+        where: {
+          path: { in: candidates },
+          kind: "SLIDE",
+        },
+        select: { material: { select: materialAccessSelect } },
+      }),
+    ]);
+    const materials: Array<MaterialAccessRow | null> = [
+      ...legacyMaterials,
+      ...mediaRows.map((row) => row.material),
+    ];
 
     if (materials.length === 0) {
-      return false;
+      return { allowed: false, isPublic: false };
     }
 
-    const courseIds = Array.from(
-      new Set(materials.map((material) => material.chapter.courseId)),
-    );
-    return hasActiveEnrollment(user.id, courseIds);
+    if (materials.some((material) => isPublishedFreePreview(material))) {
+      return { allowed: true, isPublic: false };
+    }
+
+    const courseIds = publishedCourseIds(materials, true);
+    const allowed = await hasActiveEnrollment(activeSession.id, courseIds);
+    return { allowed, isPublic: false };
   }
 
-  return false;
+  return { allowed: false, isPublic: false };
 }
 
 function parseRangeHeader(
@@ -283,8 +387,8 @@ export async function GET(
   const dir = relativePath.split("/")[0] as StorageDir;
   const user = await getSessionUser(request);
 
-  const allowed = await canAccessFile(relativePath, dir, user);
-  if (!allowed) {
+  const access = await authorizeFile(relativePath, dir, user);
+  if (!access.allowed) {
     if (!user) {
       return jsonError("Silakan masuk terlebih dahulu", 401);
     }
@@ -303,7 +407,7 @@ export async function GET(
   const fileName = path.basename(absolutePath);
   const asciiFileName = fileName.replace(/[^\x20-\x7E]/g, "_").replaceAll('"', "");
   const encodedFileName = encodeURIComponent(fileName);
-  const isPublicFile = dir === "articles" || dir === "avatars";
+  const isPublicFile = access.isPublic;
 
   const baseHeaders = new Headers({
     "Content-Type": contentType,

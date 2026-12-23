@@ -28,7 +28,7 @@ import {
   formatBytes,
   storageFileUrl,
 } from "@/app/admin/_lib/client-utils";
-import { TiptapEditor } from "@/components/admin/TiptapEditor";
+import { ArticleCanvasEditor } from "@/components/admin/article-editor/ArticleCanvasEditor";
 
 export interface MaterialChapterOption {
   id: string;
@@ -450,49 +450,61 @@ export function MaterialForm({
 
       {type === "ARTICLE" && (
         <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
-          <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
-            Konten artikel
-          </h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr]">
-            <FileInput
-              label="Gambar sampul artikel"
-              accept="image/jpeg,image/png,image/webp"
-              onFileChange={setArticleImageFile}
-              fileName={articleImageFile?.name}
-              hint="Rasio 1200x630, format JPG, PNG, atau WebP, maksimal 2 MB."
-            />
-            <Input
-              label="Tag artikel"
-              value={articleTags}
-              onChange={(event) => setArticleTags(event.target.value)}
-              placeholder="React, Fundamental, Komponen"
-              hint="Pisahkan antar tag dengan koma."
-            />
-          </div>
-          {articleImageUrl && !articleImageFile && (
-            <div className="mt-4 overflow-hidden rounded-xl border border-subtle bg-cream p-2">
-              <Image
-                src={articleImageUrl}
-                alt="Gambar sampul artikel saat ini"
-                width={1200}
-                height={630}
-                unoptimized
-                className="h-auto w-full rounded-lg object-cover"
-              />
-              <p className="px-2 pb-1 pt-2 text-xs text-muted">
-                Gambar saat ini: {baseFileName(initial?.articleImagePath)}
-              </p>
-            </div>
-          )}
-          <div className="mt-4">
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
-              Isi artikel
+          <div>
+            <h2 className="font-serif text-lg font-semibold tracking-tight text-ink">
+              Kanvas artikel
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              Tulis artikel dalam satu dokumen utuh. Ketik <strong>/</strong>{" "}
+              atau klik tombol <strong>Sisipkan</strong> untuk menambahkan foto,
+              video YouTube atau MP4, slide PDF/PPT/PPTX, dan kotak catatan di
+              posisi kursor. Foto juga bisa ditempel dari clipboard atau diseret
+              langsung ke kanvas.
             </p>
-            <TiptapEditor
+          </div>
+          <div className="mt-4">
+            <ArticleCanvasEditor
               value={articleContent}
-              onChange={(value) => setArticleContent(value)}
+              onChange={(nextContent) => setArticleContent(nextContent)}
+              placeholder="Tulis isi artikel di sini. Ketik / atau klik + untuk menyisipkan blok media, slide, atau catatan."
             />
           </div>
+          <details className="mt-4 rounded-xl border border-subtle bg-cream p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-ink">
+              Sampul, tag, dan metadata artikel (opsional)
+            </summary>
+            <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr]">
+              <FileInput
+                label="Gambar sampul artikel"
+                accept="image/jpeg,image/png,image/webp"
+                onFileChange={setArticleImageFile}
+                fileName={articleImageFile?.name}
+                hint="Rasio 1200x630, format JPG, PNG, atau WebP, maksimal 5 MB. Artikel baru tetap bisa disimpan tanpa gambar sampul."
+              />
+              <Input
+                label="Tag artikel"
+                value={articleTags}
+                onChange={(event) => setArticleTags(event.target.value)}
+                placeholder="React, Fundamental, Komponen"
+                hint="Pisahkan antar tag dengan koma."
+              />
+            </div>
+            {articleImageUrl && !articleImageFile && (
+              <div className="mt-4 overflow-hidden rounded-xl border border-subtle bg-surface p-2">
+                <Image
+                  src={articleImageUrl}
+                  alt="Gambar sampul artikel saat ini"
+                  width={1200}
+                  height={630}
+                  unoptimized
+                  className="h-auto w-full rounded-lg object-cover"
+                />
+                <p className="px-2 pb-1 pt-2 text-xs text-muted">
+                  Gambar saat ini: {baseFileName(initial?.articleImagePath)}
+                </p>
+              </div>
+            )}
+          </details>
         </section>
       )}
 

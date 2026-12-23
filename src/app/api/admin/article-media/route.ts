@@ -1,0 +1,206 @@
+import { NextResponse } from "next/server";
+import {
+  actionErrorResponse,
+  AdminActionError,
+} from "@/app/admin/_lib/api";
+import {
+  discardPendingArticleMedia,
+  storeArticleMediaUpload,
+} from "@/app/admin/_lib/article-media";
+import { requireAdminApi } from "@/app/admin/_lib/auth";
+import { createAuditLog } from "@/lib/audit";
+import {
+  ARTICLE_MEDIA_MAX_SIZES,
+  normalizeStoragePath,
+} from "@/lib/storage";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
+import {
+  articleMediaKindForPath,
+} from "@/lib/article-media/document";
+
+const MAX_REQUEST_BYTES = 105 * 1024 * 1024;
+const ENDPOINT_LABEL = "media artikel";
+
+function maxFileBytesForKind(kind: string) {
+  if (kind === "image") {
+    return ARTICLE_MEDIA_MAX_SIZES.image;
+  }
+  if (kind === "video") {
+    return ARTICLE_MEDIA_MAX_SIZES.video;
+  }
+  if (kind === "slide") {
+    return ARTICLE_MEDIA_MAX_SIZES.slide;
+  }
+  return null;
+}
+
+export async function POST(request: Request) {
+  const authResult = await requireAdminApi();
+  if (!authResult.ok) {
+    return authResult.response;
+  }
+  const admin = authResult.admin;
+
+  const rate = checkRateLimit({
+    key: `article-media-upload:${admin.id}:${getClientIp(request)}`,
+    limit: 40,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
+
+  let createdPaths: string[] = [];
+  try {
+    const contentLength = Number(request.headers.get("content-length") ?? "0");
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > MAX_REQUEST_BYTES
+    ) {
+      throw new AdminActionError(
+        "Ukuran unggahan terlalu besar. Maksimal 100 MB untuk video, 20 MB untuk slide, dan 5 MB untuk foto.",
+        413,
+      );
+    }
+
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      throw new AdminActionError("Format unggahan tidak valid", 400);
+    }
+
+    const kindValue = formData.get("kind");
+    const kind = typeof kindValue === "string" ? kindValue.trim() : "";
+    const maxBytes = maxFileBytesForKind(kind);
+    if (maxBytes === null) {
+      throw new AdminActionError(
+        "Pilih jenis media: foto, video, atau slide",
+        400,
+      );
+    }
+
+    const fileValue = formData.get("file");
+    if (
+      typeof File === "undefined" ||
+      !(fileValue instanceof File) ||
+      fileValue.size <= 0
+    ) {
+      throw new AdminActionError("Pilih berkas media yang akan diunggah", 400);
+    }
+    if (fileValue.size > maxBytes) {
+      const maxMb = Math.round(maxBytes / (1024 * 1024));
+      throw new AdminActionError(
+        `Ukuran berkas melebihi batas maksimal ${maxMb} MB`,
+        400,
+      );
+    }
+
+    const buffer = Buffer.from(await fileValue.arrayBuffer());
+    const stored = await storeArticleMediaUpload({
+      kind,
+      fileName: fileValue.name,
+      buffer,
+      uploadedById: admin.id,
+    });
+
+    createdPaths = Array.from(
+      new Set(
+        [stored.originalPath, stored.path, stored.pdfPath].filter(
+          (value): value is string => Boolean(value),
+        ),
+      ),
+    );
+
+    await createAuditLog({
+      actorId: admin.id,
+      action: "Mengunggah media artikel",
+      target: fileValue.name || ENDPOINT_LABEL,
+      detail:
+        stored.kind === "SLIDE"
+          ? `Slide ${stored.fileName ?? fileValue.name} (${stored.pageCount ?? 0} halaman) disimpan di ${stored.pdfPath ?? stored.path}`
+          : `Media ${stored.kind.toLowerCase()} disimpan di ${stored.path}`,
+    });
+
+    return NextResponse.json({
+      message:
+        stored.kind === "SLIDE"
+          ? "Slide berhasil diunggah dan siap ditampilkan."
+          : stored.kind === "VIDEO"
+            ? "Video berhasil diunggah."
+            : "Foto berhasil diunggah.",
+      ...stored,
+    });
+  } catch (error) {
+    if (createdPaths.length > 0) {
+      await discardPendingArticleMedia(createdPaths).catch(() => undefined);
+    }
+    return actionErrorResponse(
+      error,
+      "Gagal mengunggah media artikel. Coba lagi beberapa saat.",
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  const authResult = await requireAdminApi();
+  if (!authResult.ok) {
+    return authResult.response;
+  }
+
+  try {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      throw new AdminActionError("Permintaan tidak valid", 400);
+    }
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !Array.isArray((body as { paths?: unknown }).paths)
+    ) {
+      throw new AdminActionError("Daftar media tidak valid", 400);
+    }
+
+    const rawPaths = (body as { paths: unknown[] }).paths;
+    if (
+      rawPaths.length === 0 ||
+      rawPaths.length > 200 ||
+      !rawPaths.every((item) => typeof item === "string")
+    ) {
+      throw new AdminActionError("Daftar media tidak valid", 400);
+    }
+
+    const validPaths: string[] = [];
+    for (const rawPath of rawPaths as string[]) {
+      try {
+        const safePath = normalizeStoragePath(rawPath);
+        if (articleMediaKindForPath(safePath)) {
+          validPaths.push(safePath);
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    const removedPaths = await discardPendingArticleMedia(validPaths);
+    return NextResponse.json({
+      message:
+        removedPaths.length > 0
+          ? `${removedPaths.length} media sementara dibersihkan.`
+          : "Tidak ada media sementara yang perlu dibersihkan.",
+      removed: removedPaths.length,
+    });
+  } catch (error) {
+    return actionErrorResponse(
+      error,
+      "Gagal membersihkan media artikel sementara.",
+    );
+  }
+}

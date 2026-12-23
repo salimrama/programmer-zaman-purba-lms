@@ -15,6 +15,11 @@ export const STORAGE_DIRS = [
 export type StorageDir = (typeof STORAGE_DIRS)[number];
 
 export const MAX_IMAGE_SIZE_BYTES = 2 * 1024 * 1024;
+export const ARTICLE_MEDIA_MAX_SIZES = {
+  image: 5 * 1024 * 1024,
+  video: 100 * 1024 * 1024,
+  slide: 20 * 1024 * 1024,
+} as const;
 
 interface UploadRule {
   maxSizeBytes: number;
@@ -177,8 +182,10 @@ export function validateFileUpload(
   originalName: string,
   sizeBytes: number,
   data?: Uint8Array,
+  options?: { maxSizeBytes?: number },
 ): UploadValidationResult {
   const rule = UPLOAD_RULES[dir];
+  const maxSizeBytes = options?.maxSizeBytes ?? rule.maxSizeBytes;
   const extension = path.extname(originalName).toLowerCase().replace(".", "");
 
   if (!extension || !rule.extensions.includes(extension)) {
@@ -192,8 +199,8 @@ export function validateFileUpload(
     return { valid: false, error: "Ukuran file tidak valid" };
   }
 
-  if (sizeBytes > rule.maxSizeBytes) {
-    const maxMb = Math.round(rule.maxSizeBytes / (1024 * 1024));
+  if (sizeBytes > maxSizeBytes) {
+    const maxMb = Math.round(maxSizeBytes / (1024 * 1024));
     return {
       valid: false,
       error: `Ukuran file maksimal ${maxMb} MB`,
@@ -263,12 +270,14 @@ export async function saveUploadedFile(
   dir: StorageDir,
   originalName: string,
   data: Buffer | Uint8Array,
+  options?: { maxSizeBytes?: number },
 ) {
   const validation = validateFileUpload(
     dir,
     originalName,
     data.byteLength,
     data,
+    options,
   );
   if (!validation.valid) {
     throw new Error(validation.error);

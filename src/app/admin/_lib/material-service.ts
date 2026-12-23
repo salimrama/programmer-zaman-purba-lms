@@ -10,6 +10,7 @@ import {
   quizQuestionSchema,
 } from "@/app/admin/_lib/validation";
 import {
+  ARTICLE_MEDIA_MAX_SIZES,
   createStorageFileName,
   deleteStorageFile,
   saveUploadedFile,
@@ -20,6 +21,16 @@ import {
   convertOfficeBufferToPdf,
   countPdfPages,
 } from "@/lib/slide-converter/libreoffice";
+import {
+  addCoverReference,
+  verifyArticleMediaReferences,
+} from "@/app/admin/_lib/article-media";
+import {
+  articleDocumentHasContent,
+  collectArticleMediaPaths,
+  collectArticleMediaReferences,
+  type ArticleMediaReference,
+} from "@/lib/article-media/document";
 import { z } from "zod";
 
 export interface ExistingMaterialRecord {
@@ -27,7 +38,9 @@ export interface ExistingMaterialRecord {
   type: MaterialType;
   videoSource: VideoSource | null;
   videoPathOrUrl: string | null;
+  articleContent?: unknown;
   articleImagePath: string | null;
+  articleMediaPaths?: string[];
   slideOriginalPath: string | null;
   slidePdfPath: string | null;
   slidePageCount: number | null;
@@ -62,6 +75,7 @@ export interface MaterialPayload {
 export interface PreparedMaterial {
   payload: MaterialPayload;
   questions: MaterialQuizItem[];
+  articleMediaReferences: ArticleMediaReference[];
   oldFilesToDelete: string[];
   createdFiles: string[];
 }
@@ -83,26 +97,6 @@ function uploadedFile(formData: FormData, key: string) {
   return null;
 }
 
-function nodeHasText(value: unknown): boolean {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  if (Array.isArray(value)) {
-    return value.some((item) => nodeHasText(item));
-  }
-  const record = value as Record<string, unknown>;
-  if (
-    typeof record.text === "string" &&
-    record.text.trim().length > 0
-  ) {
-    return true;
-  }
-  if (Array.isArray(record.content)) {
-    return record.content.some((item) => nodeHasText(item));
-  }
-  return false;
-}
-
 function collectExistingFiles(existing?: ExistingMaterialRecord) {
   if (!existing) {
     return [] as string[];
@@ -113,6 +107,12 @@ function collectExistingFiles(existing?: ExistingMaterialRecord) {
   }
   if (existing.articleImagePath) {
     files.push(existing.articleImagePath);
+  }
+  for (const filePath of collectArticleMediaPaths(existing.articleContent)) {
+    files.push(filePath);
+  }
+  if (existing.articleMediaPaths) {
+    files.push(...existing.articleMediaPaths);
   }
   if (existing.slideOriginalPath) {
     files.push(existing.slideOriginalPath);
@@ -174,6 +174,7 @@ export async function prepareMaterialPayload(
     };
 
     let questions: MaterialQuizItem[] = [];
+    let articleMediaReferences: ArticleMediaReference[] = [];
 
     if (base.type === "VIDEO") {
       const source = stringField(formData, "videoSource");
@@ -254,10 +255,12 @@ export async function prepareMaterialPayload(
       if (
         !Array.isArray(record.content) ||
         record.content.length === 0 ||
-        !nodeHasText(record)
+        !articleDocumentHasContent(parsedContent)
       ) {
         throw new AdminActionError("Isi artikel wajib diisi", 400);
       }
+      const contentReferences = collectArticleMediaReferences(parsedContent);
+      await verifyArticleMediaReferences(contentReferences);
       payload.articleContent = parsedContent as Prisma.InputJsonValue;
 
       const tagsRaw = stringField(formData, "articleTags");
@@ -281,10 +284,21 @@ export async function prepareMaterialPayload(
       const imageFile = uploadedFile(formData, "articleImageFile");
       if (imageFile) {
         const buffer = Buffer.from(await imageFile.arrayBuffer());
+        const validation = validateFileUpload(
+          "articles",
+          imageFile.name,
+          buffer.byteLength,
+          buffer,
+          { maxSizeBytes: ARTICLE_MEDIA_MAX_SIZES.image },
+        );
+        if (!validation.valid) {
+          throw new AdminActionError(validation.error, 400);
+        }
         const savedPath = await saveUploadedFile(
           "articles",
           imageFile.name,
           buffer,
+          { maxSizeBytes: ARTICLE_MEDIA_MAX_SIZES.image },
         );
         createdFiles.push(savedPath);
         payload.articleImagePath = savedPath;
@@ -296,11 +310,15 @@ export async function prepareMaterialPayload(
       ) {
         payload.articleImagePath = existing.articleImagePath;
         newFiles.add(existing.articleImagePath);
-      } else {
-        throw new AdminActionError(
-          "Unggah gambar sampul artikel (rasio 1200x630, maksimal 2 MB)",
-          400,
-        );
+      }
+
+      articleMediaReferences = addCoverReference(
+        contentReferences,
+        payload.articleImagePath,
+      );
+      await verifyArticleMediaReferences(articleMediaReferences);
+      for (const reference of articleMediaReferences) {
+        newFiles.add(reference.path);
       }
     }
 
@@ -428,6 +446,7 @@ export async function prepareMaterialPayload(
     return {
       payload,
       questions,
+      articleMediaReferences,
       oldFilesToDelete,
       createdFiles,
     };

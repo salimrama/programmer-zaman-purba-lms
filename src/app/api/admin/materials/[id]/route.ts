@@ -5,6 +5,11 @@ import {
   cleanupStorageFiles,
   prepareMaterialPayload,
 } from "@/app/admin/_lib/material-service";
+import {
+  cleanupUnreferencedFiles,
+  syncArticleMediaReferences,
+} from "@/app/admin/_lib/article-media";
+import { collectArticleMediaPaths } from "@/lib/article-media/document";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 
@@ -33,6 +38,7 @@ export async function PATCH(
             course: { select: { id: true, title: true } },
           },
         },
+        articleMedia: { select: { path: true } },
       },
     });
     if (!existing) {
@@ -45,14 +51,16 @@ export async function PATCH(
       type: existing.type,
       videoSource: existing.videoSource,
       videoPathOrUrl: existing.videoPathOrUrl,
+      articleContent: existing.articleContent,
       articleImagePath: existing.articleImagePath,
+      articleMediaPaths: existing.articleMedia.map((media) => media.path),
       slideOriginalPath: existing.slideOriginalPath,
       slidePdfPath: existing.slidePdfPath,
       slidePageCount: existing.slidePageCount,
       slideFileSizeBytes: existing.slideFileSizeBytes,
     });
 
-    await prisma.$transaction(async (tx) => {
+    const staleMediaPaths = await prisma.$transaction(async (tx) => {
       await tx.material.update({
         where: { id },
         data: prepared!.payload,
@@ -70,6 +78,12 @@ export async function PATCH(
           })),
         });
       }
+      const stalePaths = await syncArticleMediaReferences(
+        tx,
+        id,
+        prepared!.articleMediaReferences,
+        admin.id,
+      );
       await createAuditLog(
         {
           actorId: admin.id,
@@ -79,9 +93,13 @@ export async function PATCH(
         },
         tx,
       );
+      return stalePaths;
     });
 
-    await cleanupStorageFiles(prepared.oldFilesToDelete);
+    await cleanupUnreferencedFiles(
+      [...prepared.oldFilesToDelete, ...staleMediaPaths],
+      id,
+    );
     return NextResponse.json({
       message: `Materi "${prepared.payload.title}" berhasil diperbarui.`,
     });
@@ -118,6 +136,7 @@ export async function DELETE(
               course: { select: { title: true } },
             },
           },
+          articleMedia: { select: { path: true } },
         },
       });
       if (!material) {
@@ -129,6 +148,14 @@ export async function DELETE(
       }
       if (material.articleImagePath) {
         filePaths.push(material.articleImagePath);
+      }
+      for (const mediaPath of collectArticleMediaPaths(
+        material.articleContent,
+      )) {
+        filePaths.push(mediaPath);
+      }
+      for (const media of material.articleMedia) {
+        filePaths.push(media.path);
       }
       if (material.slideOriginalPath) {
         filePaths.push(material.slideOriginalPath);
@@ -150,7 +177,7 @@ export async function DELETE(
       return filePaths;
     });
 
-    await cleanupStorageFiles(files);
+    await cleanupUnreferencedFiles(files);
     return NextResponse.json({
       message: "Materi berhasil dihapus.",
     });
