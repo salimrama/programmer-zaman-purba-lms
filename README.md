@@ -122,6 +122,23 @@ docker compose up -d --build
 
 `storage/templates/certificate-base.pdf` tetap dipertahankan. Setelah container sehat, seed akan berjalan ulang dari `prisma/seed-assets/` dan membuat ulang data awal.
 
+### Reset Cepat untuk Demo (Satu Perintah)
+
+Khusus lingkungan pengembangan lokal (`docker-compose.yml`), gunakan script berikut untuk memulai ulang proyek dari kondisi 0:
+
+```bash
+# Reset cepat dari 0 memakai image Docker yang sudah di-cache
+./scripts/demo-reset.sh
+
+# Reset dari 0 sekaligus rebuild image Docker
+./scripts/demo-reset.sh --rebuild
+
+# Lewati konfirmasi interaktif
+./scripts/demo-reset.sh --yes
+```
+
+Script akan menghentikan stack dev, mengosongkan `docker-data/` dan subfolder runtime `storage/` (kecuali semua `.gitkeep` dan `storage/templates/certificate-base.pdf`), membuat `.env` dari `.env.example` hanya bila `.env` belum ada, lalu menyalakan ulang `db`, `mailpit`, dan `app` hingga semuanya `healthy`. Setelah sehat, data awal (admin, siswa demo, 5 kelas, 1 paket bundling, dan aset media) dibuat otomatis saat startup.
+
 ## Backup & Deployment
 
 - **Backup pengembangan lokal** (memakai `docker-compose.yml`):
