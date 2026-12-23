@@ -69,6 +69,7 @@
   2. Memilih salah satu rekening bank aktif (`BankAccount`) beserta tombol `Salin` nomor rekening.
   3. Kolom kode kupon (`Terapkan`) dengan validasi server: kupon aktif, berada di rentang `validFrom`–`validUntil`, `usedCount < maxUsage`, memenuhi `minPurchase`, dan cocok dengan cakupan produk (`ALL` / `SPECIFIC_COURSES` / `SPECIFIC_PACKAGES`). Mendukung potongan `PERCENT` maupun `NOMINAL`.
   4. Klik `Lanjutkan ke pembayaran` membuat record `Order` baru dengan `invoiceNumber` unik (`INV-YYMM-XXXX`), `status = PENDING_PAYMENT`, dan **`expiresAt = createdAt + 24 jam`**.
+  5. Sebelum `Order` dibuat, server menjalankan pengecekan konflik lintas kelas/paket dan menolak dengan **`409 Conflict`** bila target beririsan dengan akses atau pesanan aktif (rincian di 4.4).
 
 ### 4.2 Unggah Bukti Transfer & Verifikasi
 - **Selesaikan Pembayaran (`/pesanan/[invoice]/bayar`):**
@@ -86,6 +87,16 @@
     - Hanya aktif jika `Order.status === 'APPROVED'`, waktu saat ini $\le 24$ jam sejak `Order.verifiedAt`, dan belum pernah mengajukan *refund* untuk pesanan tersebut.
     - Siswa mengisi alasan pengajuan dan informasi rekening bank tujuan pengembalian dana -> status pesanan berubah menjadi `REFUND_REQUESTED`.
 
+### 4.4 Pencegahan Pesanan Ganda Lintas Kelas & Paket
+- **Sumber aturan:** `findOrderConflict` (`src/lib/order-conflicts.ts`) dipanggil di server pada `/kelas/[slug]`, `/paket/[slug]`, `/checkout`, dan di dalam transaksi `POST /api/orders` (baris `User` dikunci `FOR UPDATE` sebelum pengecekan).
+- **Cakupan irisan:** kelas satuan dibandingkan dengan `Enrollment.courseId` serta `Order.courseId`/`Order.package.packageCourses`; paket *bundling* dibandingkan dengan seluruh `PackageCourse.courseId` milik paket.
+- **Kondisi yang memblokir:**
+  1. `Enrollment` berstatus `ACTIVE` pada salah satu kelas target (produk sudah dimiliki aktif).
+  2. `Order` berstatus `PENDING_PAYMENT` yang belum kedaluwarsa (`expiresAt > now`) atau `PENDING_VERIFICATION` yang memuat minimal satu kelas beririsan dengan target.
+- **Respons backend:** `POST /api/orders` mengembalikan HTTP `409 Conflict` dengan kode `PRODUCT_ALREADY_OWNED`, `PENDING_ORDER_EXISTS`, `ORDER_CONFLICT`, atau `PRODUCT_OWNED_CONFLICT`, pesan Bahasa Indonesia, serta `redirectUrl`/`continueHref` ke `/belajar/[slug]`, `/kelas-saya`, `/pesanan/[invoice]/bayar`, atau `/pesanan/[invoice]`.
+- **Perilaku UI:** `/kelas/[slug]`, `/paket/[slug]`, dan `/checkout` menampilkan status konflik beserta CTA (`Buka kelas`, `Buka kelas saya`, `Lihat pesanan`, atau lanjut pembayaran) dan tidak menampilkan tombol beli normal; `CheckoutClient` menangkap respons `409` dengan `continueHref`/`redirectUrl`, menampilkan toast informasi, lalu mengalihkan pengguna ke tautan tersebut.
+- **Status yang tidak memblokir:** `CANCELLED`, `REJECTED`, `EXPIRED`, dan `REFUNDED`; status pesanan lain di luar `PENDING_PAYMENT` aktif dan `PENDING_VERIFICATION` juga tidak memblokir. Akses dari pesanan `APPROVED` tetap dicek melalui `Enrollment.ACTIVE`.
+
 ---
 
 ## 5. Portal Belajar Siswa & Course Player
@@ -101,7 +112,12 @@
   - Materi ke-$n$ berstatus **terkunci** (ikon gembok pada sidebar `BAB & Materi`, tidak bisa dibuka) hingga materi ke-$(n-1)$ memiliki `MaterialProgress.isCompleted = true`.
 - **4 Tipe Materi:**
   1. **Video:** Pemutar `@vidstack/react` yang mendukung streaming video lokal `.mp4` melalui `/api/files/videos/...` (dengan dukungan *HTTP Range Request `206 Partial Content`*) maupun embed YouTube, disertai tombol `Tandai selesai`.
-  2. **Artikel:** Merender konten *rich-text* JSON Tiptap dengan gambar sampul, tag kategori, blok kode sintaks, dan tombol `Tandai selesai`.
+  2. **Artikel (Editor Kanvas ala Notion):** dirender dari dokumen JSON Tiptap dengan blok **Callout** (`tip`/`info`/`warning`), gambar sampul, tag kategori, blok kode sintaks, serta media tertanam:
+     - **Editor admin:** kanvas Tiptap terpadu (`ArticleCanvasEditor`) dengan menu `/` (*slash command*) serta tombol `Sisipkan` untuk **Callout**, **Foto** (maks. 5 MB; unggah via tombol, paste clipboard, atau drag-drop), **Video** (URL YouTube tervalidasi atau MP4 lokal maks. 100 MB), dan **Slide** (PDF/PPT/PPTX maks. 20 MB; `.ppt`/`.pptx` dikonversi ke PDF via LibreOffice headless). Media disimpan sebagai referensi path di tabel `ArticleMedia`, bukan Base64 di JSON.
+     - **Pemutaran siswa:** foto dan video tampil langsung di artikel; video lokal diputar `@vidstack/react` dengan dukungan HTTP Range `206 Partial Content`, sedangkan slide dirender per halaman memakai `react-pdf` (`halaman / total`).
+     - **Otorisasi media tertanam:** seluruh foto, video, dan slide artikel disajikan melalui Route Handler `/api/files/[...path]` yang mengizinkan admin aktif, materi `Free Preview` pada kelas `PUBLISHED`, atau siswa dengan `Enrollment` berstatus `ACTIVE`; file privat memakai `Cache-Control: private, no-store, max-age=0, must-revalidate`.
+     - **Pembersihan media sementara:** admin dapat memanggil `DELETE /api/admin/article-media` untuk membersihkan daftar path media sementara yang belum terikat materi; cron `node-cron` setiap pukul **02.30 WIB** menghapus `ArticleMedia` orphan (`materialId = null`) berusia > 24 jam beserta file storage yang tidak lagi direferensikan.
+     - Tombol `Tandai selesai` tetap tersedia untuk menandai materi artikel selesai.
   3. **Slide:** Penampil dokumen PDF interaktif menggunakan `react-pdf` dengan navigasi halaman (`4 / 24`), tombol `Unduh PDF`, dan tombol `Unduh PPTX` (jika admin mengunggah `.ppt`/`.pptx`, backend otomatis mengonversinya menjadi `.pdf` via LibreOffice headless).
   4. **Kuis (berbasis sesi server dengan timer):**
      - Menampilkan halaman pembuka kuis dengan tombol `Mulai kuis`; setelah dimulai, soal pilihan ganda tampil satu per satu lengkap dengan progress bar soal dan timer `Sisa waktu`.
@@ -149,7 +165,7 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware se
    - Form metadata kelas (`ID kelas` terkunci otomatis `KLS-YYMM-XXXX`, nama kelas, kategori, level, harga normal, tema kartu, status `Draft`/`Terbit`, deskripsi singkat).
    - **Metode Diskon Kelas:** Pilihan `Tanpa diskon`, `Potongan nominal (Rp)`, `Potongan persen (%)`, atau `Harga langsung (Rp)` dengan pratinjau harga akhir dan badge `Gratis (Rp0)` bila harga akhir 0. Validasi server menyimpan `price` (>= 0) dan `discountPrice` opsional (0 sampai lebih kecil dari harga normal).
    - **Sertifikat Kelas:** Relasi 1 template : N kelas dan 1 kelas : maks 1 template melalui `Course.certificateTemplateId` nullable; `hasCertificateTemplate` selalu disinkronkan dalam transaksi yang sama. Status `Terbit` hanya bisa dipilih jika `certificateTemplateId !== null`. Bagian Sertifikat kelas memakai dropdown `Template sertifikat` (1 pilihan), tombol `Edit desain` dan `+ Buat baru` ke editor visual dengan `?courseId=...`, pratinjau thumbnail template terpilih di bawah form, serta keterangan bahwa perubahan template hanya berlaku untuk lulusan baru.
-   - **BAB & Materi:** Tambah/hapus/urutkan BAB (dengan tombol `Sembunyikan`/`Tampilkan` isi bab), tambah/edit 4 tipe materi (`Video` lokal/YouTube + toggle `Free preview`, `Artikel` editor Tiptap + gambar sampul, `Kuis` bank soal + 4 pilihan + kunci + pembahasan, `Slide` unggah PDF/PPTX + konversi otomatis ke PDF).
+   - **BAB & Materi:** Tambah/hapus/urutkan BAB (dengan tombol `Sembunyikan`/`Tampilkan` isi bab), tambah/edit 4 tipe materi (`Video` lokal/YouTube + toggle `Free preview`, `Artikel` editor kanvas ala Notion dengan menu `/`, Callout tip/info/warning, Foto maks. 5 MB, Video YouTube/MP4 maks. 100 MB, Slide PDF/PPT/PPTX maks. 20 MB, dan gambar sampul, `Kuis` bank soal + 4 pilihan + kunci + pembahasan, `Slide` unggah PDF/PPTX + konversi otomatis ke PDF).
 5. **Manajemen Paket (`/admin/paket`, `/tambah`, `/[id]/edit`):**
    - Kelola paket *bundling* (`PKT-YYMM-XXXX`), pilih kelas-kelas di dalam paket, aktifkan penanda `Paling lengkap`, dan pilih 3 metode harga (`Potongan nominal`, `Diskon persen`, atau `Harga tetap`).
 6. **Manajemen Siswa (`/admin/siswa`, `/[id]`, `/[id]/kelas`):**
@@ -183,6 +199,7 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware se
 - **Scheduler (`node-cron`):**
   - Setiap 5 menit: mengecek pesanan `PENDING_PAYMENT` yang telah melewati `expiresAt` (24 jam) dan mengubah statusnya menjadi `EXPIRED`.
   - Setiap hari pukul 02.00 WIB: menghapus data `AuditLog` yang berusia lebih dari 90 hari.
+  - Setiap hari pukul 02.30 WIB: menghapus `ArticleMedia` orphan (`materialId = null`) yang berusia lebih dari 24 jam beserta file storage yang tidak lagi direferensikan, dilindungi advisory lock transaksi.
 - **Email Transaksional (`nodemailer` -> Mailpit di Docker / SMTP di produksi):**
   - Mencatat setiap pengiriman di `EmailLog`. `src/lib/mailer.ts` mendukung template transaksional `order_created`, `access_granted`, `certificate_issued`, dan `password_reset` (template reset tersedia di mailer, alur forgot-password belum terhubung ke endpoint/Better Auth saat ini), serta email operasional admin/refund seperti `admin_invitation`, `admin_account_updated`, `refund_processed`, dan `admin_notification`.
   - Status pengiriman dicatat sebagai `PENDING`, `SENT`, atau `FAILED` dengan pesan galat bila gagal.

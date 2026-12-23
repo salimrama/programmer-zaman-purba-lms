@@ -106,6 +106,12 @@ enum QuizSessionStatus {
   EXPIRED
 }
 
+enum ArticleMediaKind {
+  IMAGE
+  VIDEO
+  SLIDE
+}
+
 ---
 
 ## 3. Entitas & Relasi Database
@@ -136,7 +142,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `lastActiveAt` (`DateTime?`)
   - `createdAt` (`DateTime @default(now())`)
   - `updatedAt` (`DateTime @updatedAt`)
-  - Relasi: `sessions`, `accounts`, `twoFactors`, `orders`, `verifiedOrders`, `processedRefunds`, `enrollments`, `quizAttempts`, `quizSessions`, `certificates`, `forumThreads`, `forumReplies`, `forumLikes`, `notifications`, `supportMessages`, `auditLogs`.
+  - Relasi: `sessions`, `accounts`, `twoFactors`, `orders`, `verifiedOrders`, `processedRefunds`, `enrollments`, `quizAttempts`, `quizSessions`, `certificates`, `forumThreads`, `forumReplies`, `forumLikes`, `notifications`, `supportMessages`, `auditLogs`, `articleMedia`.
 
 ### 3.2 Tabel Inti Better Auth & Sequence
 Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/lib/auth.ts`, `src/lib/sequence.ts`):
@@ -201,13 +207,14 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `durationSeconds` (`Int?`) — Durasi video dalam detik atau estimasi baca artikel
   - `videoSource` (`VideoSource?`)
   - `videoPathOrUrl` (`String?`) — Path di `storage/videos/` atau ID/URL YouTube
-  - `articleContent` (`Json?`) — Dokumen JSON Tiptap
+  - `articleContent` (`Json?`) — Dokumen JSON editor artikel ala Notion (blok Callout tip/info/warning dan referensi path media, tanpa Base64)
   - `articleImagePath` (`String?`) — Path di `storage/articles/` (`1200x630`)
   - `articleTags` (`Json?`) — Array string tag artikel (misal `["React", "Fundamental", "Komponen"]`)
   - `slideOriginalPath` (`String?`) — Path file asli `.pdf` atau `.pptx` di `storage/slides/`
   - `slidePdfPath` (`String?`) — Path file `.pdf` hasil konversi LibreOffice di `storage/slides/`
   - `slidePageCount` (`Int?`)
   - `slideFileSizeBytes` (`Int?`)
+  - Relasi media artikel: `articleMedia` (`ArticleMedia[]`)
 - **`QuizQuestion`**:
   - `id` (`String @id @default(cuid())`)
   - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
@@ -415,6 +422,18 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `createdAt` (`DateTime @default(now())`)
   - `@@index([status, createdAt])`
 
+### 3.8 Media Artikel (Editor Artikel ala Notion)
+- **`ArticleMedia`** (`@@map("article_media")`):
+  - `id` (`String @id @default(cuid())`)
+  - `path` (`String @unique`) — Path relatif file media di `storage/articles/`, `storage/videos/`, atau `storage/slides/`
+  - `kind` (`ArticleMediaKind`) — `IMAGE` | `VIDEO` | `SLIDE`
+  - `materialId` (`String?`) -> relasi `Material` (`onDelete: Cascade`); `null` menandai media sementara/orphan yang belum terikat ke materi
+  - `uploadedById` (`String?`) -> relasi `User` (`onDelete: SetNull`)
+  - `createdAt` (`DateTime @default(now())`)
+  - `updatedAt` (`DateTime @updatedAt`)
+  - Indeks: `@@index([materialId])`, `@@index([materialId, kind])`, `@@index([uploadedById])`, `@@index([createdAt])`
+  - Relasi: `material` (`Material?`), `uploadedBy` (`User?`); `User.articleMedia` dan `Material.articleMedia` adalah sisi balik relasinya.
+
 ---
 
 ## 4. State Machine & Aturan Transaksi
@@ -453,3 +472,12 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
 1. **Pembuatan:** `POST /api/public/contact` memvalidasi kategori `CONTACT_CATEGORIES`, panjang pesan, dan rate limit per IP; menyimpan `SupportMessage` dengan `userId = null` untuk tamu atau ID siswa jika sesi aktif. `isResolved` awalnya `false`.
 2. **Tindak Lanjut Admin:** Admin dapat melihat daftar dengan filter pencarian/kategori/status (`GET /api/admin/support-messages`), lalu mengubah `isResolved` melalui `PATCH /api/admin/support-messages/[id]` (`true` = Selesai, `false` = Buka kembali). Setiap perubahan dan penghapusan menulis `AuditLog`.
 3. **Penghapusan:** Hanya `SUPER_ADMIN` yang dapat memanggil `DELETE /api/admin/support-messages/[id]`, dengan konfirmasi di UI.
+
+### 4.5 Pencegahan Pesanan Ganda Lintas Kelas & Paket
+- Pengecekan `findOrderConflict` (`src/lib/order-conflicts.ts`) dijalankan di dalam transaksi `POST /api/orders` setelah baris `User` dikunci dengan `SELECT ... FOR UPDATE`, serta dipakai oleh halaman `/kelas/[slug]`, `/paket/[slug]`, dan `/checkout`.
+- Cakupan irisan: target kelas satuan memakai `[courseId]`; target paket memakai seluruh `PackageCourse.courseId` milik paket. `Order` dicek melalui `Order.courseId` atau `Order.package.packageCourses`.
+- Pemesanan diblokir bila ditemukan:
+  - `Enrollment` berstatus `ACTIVE` pada salah satu kelas target; atau
+  - `Order` berstatus `PENDING_PAYMENT` dengan `expiresAt > now` atau `PENDING_VERIFICATION` yang beririsan kelas dengan target.
+- Pelanggaran mengembalikan HTTP `409 Conflict` dengan kode `PRODUCT_ALREADY_OWNED`, `PENDING_ORDER_EXISTS`, `ORDER_CONFLICT`, atau `PRODUCT_OWNED_CONFLICT` beserta `redirectUrl`/`continueHref`.
+- Status pesanan di luar dua status aktif tersebut—termasuk `CANCELLED`, `REJECTED`, `EXPIRED`, dan `REFUNDED`—tidak memblokir; akses hasil pesanan `APPROVED` tetap dicek melalui `Enrollment.ACTIVE`.

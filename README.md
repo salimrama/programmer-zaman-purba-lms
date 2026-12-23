@@ -2,6 +2,14 @@
 
 Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan alur belajar berurutan (*sequential learning*), pembelian kelas satuan maupun paket *bundling*, verifikasi pembayaran transfer bank manual, kuis dengan timer server-side, sertifikat kelulusan PNG dengan editor template visual, forum tanya-jawab, serta panel administrasi terpadu.
 
+## Fitur Utama
+
+- **Editor Artikel ala Notion:** kanvas Tiptap terpadu dengan blok **Callout** (`tip`/`info`/`warning`), menu `/` (*slash command*), serta penyisipan **Foto** (maks. 5 MB lewat tombol, paste, atau drag-drop), **Video** (YouTube atau MP4 lokal maks. 100 MB dengan HTTP Range `206` + Vidstack), dan **Slide** (PDF/PPT/PPTX maks. 20 MB dengan konversi LibreOffice headless + `react-pdf`). Media disimpan sebagai referensi path di `ArticleMedia` (tanpa Base64 di JSON) dan media orphan berusia > 24 jam dibersihkan otomatis setiap pukul 02.30 WIB.
+- **Pencegahan Pesanan Ganda Lintas Kelas & Paket:** backend (`409 Conflict`) dan UI (`/kelas/[slug]`, `/paket/[slug]`, `/checkout`) memblokir pemesanan yang beririsan dengan `Enrollment` berstatus `ACTIVE` atau order aktif (`PENDING_PAYMENT` yang belum kedaluwarsa / `PENDING_VERIFICATION`), baik untuk kelas satuan maupun paket bundling.
+- **Pembayaran Manual & Refund:** transfer bank dengan batas bayar 24 jam, verifikasi admin, serta refund berbasis progres belajar.
+- **Sequential Learning, Kuis & Forum:** materi berurutan, kuis dengan timer server-side 5 menit per soal dan batas lulus 85%, serta forum tanya-jawab.
+- **Sertifikat & Panel Admin:** sertifikat PNG dengan editor template visual `react-konva`, katalog kelas/paket, kupon, siswa, laporan pendapatan, audit log, dan inbox pesan kontak.
+
 ## Ringkasan Proyek & Tech Stack
 
 - **Framework:** Next.js 16.5.2 (App Router, `cacheComponents`, `partialPrefetching`) + React 19.3.1 + TypeScript.
@@ -101,6 +109,14 @@ docker compose exec app npx tsx prisma/seed.ts
 # Seed manual dengan mode lewati jika database sudah berisi data
 docker compose exec -e SEED_IF_EMPTY=true app npx tsx prisma/seed.ts
 ```
+
+> **Update dari versi sebelum fitur Editor Artikel ala Notion:** setelah `docker compose up -d --build`, jalankan `docker compose exec app npx prisma db push` agar tabel `ArticleMedia` dan enum `ArticleMediaKind` ikut dibuat. Instalasi fresh dari nol tetap otomatis menjalankan `prisma db push` lewat `AUTO_DB_PUSH=true`.
+
+### Otomasi Latar Belakang (`node-cron`)
+
+- Setiap 5 menit: mengubah pesanan `PENDING_PAYMENT` yang melewati `expiresAt` (24 jam) menjadi `EXPIRED`.
+- Pukul 02.00 WIB: menghapus `AuditLog` berusia lebih dari 90 hari.
+- Pukul 02.30 WIB: membersihkan `ArticleMedia` orphan (`materialId = null`) berusia lebih dari 24 jam beserta file storage yang tidak lagi direferensikan.
 
 ## Reset Total ke Kondisi 0 (Fresh Reset)
 
