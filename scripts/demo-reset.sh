@@ -9,23 +9,34 @@ usage() {
   cat <<'EOF'
 Pemakaian:
   ./scripts/demo-reset.sh [--rebuild] [--yes|-y]
+  ./scripts/demo-reset.sh --clean-only [--rmi] [--yes|-y]
 
 Opsi:
-  --rebuild   Rebuild image Docker sebelum menjalankan stack
-  --yes, -y   Lewati konfirmasi interaktif
-  -h, --help  Tampilkan bantuan ini
+  --rebuild     Rebuild image Docker sebelum menjalankan stack
+  --clean-only  Hentikan stack dan reset data tanpa menyalakan ulang container
+  --rmi         Hapus image Docker lokal proyek ini (dipakai bersama --clean-only)
+  --yes, -y     Lewati konfirmasi interaktif
+  -h, --help    Tampilkan bantuan ini
 
 Script ini khusus lingkungan pengembangan lokal (docker-compose.yml).
 EOF
 }
 
 REBUILD=false
+CLEAN_ONLY=false
+REMOVE_IMAGES=false
 ASSUME_YES=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --rebuild)
       REBUILD=true
+      ;;
+    --clean-only)
+      CLEAN_ONLY=true
+      ;;
+    --rmi)
+      REMOVE_IMAGES=true
       ;;
     --yes|-y)
       ASSUME_YES=true
@@ -42,6 +53,12 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+if [[ "$CLEAN_ONLY" == "true" && "$REBUILD" == "true" ]]; then
+  echo "ERROR: Opsi --clean-only tidak dapat digabungkan dengan --rebuild." >&2
+  echo "Gunakan --clean-only untuk membersihkan data tanpa menyalakan ulang, atau --rebuild untuk reset lalu rebuild." >&2
+  exit 1
+fi
 
 if [[ ! -f "$COMPOSE_FILE" ]]; then
   echo "File docker-compose.yml tidak ditemukan di ${ROOT_DIR}." >&2
@@ -91,7 +108,11 @@ if [[ ! -f ".env" ]]; then
 fi
 
 echo "[demo-reset] Menghentikan stack pengembangan..."
-docker compose -f "$COMPOSE_FILE" down --remove-orphans
+if [[ "$REMOVE_IMAGES" == "true" ]]; then
+  docker compose -f "$COMPOSE_FILE" down --rmi local --remove-orphans
+else
+  docker compose -f "$COMPOSE_FILE" down --remove-orphans
+fi
 
 echo "[demo-reset] Membersihkan data PostgreSQL (docker-data/)..."
 clean_runtime_dir "docker-data"
@@ -100,6 +121,16 @@ echo "[demo-reset] Membersihkan file runtime storage/..."
 for dir in articles avatars certificates proofs slides videos; do
   clean_runtime_dir "storage/${dir}"
 done
+
+if [[ "$CLEAN_ONLY" == "true" ]]; then
+  echo ""
+  echo "[demo-reset] Semua container dan data lokal sudah bersih."
+  echo "Untuk menyalakan kembali aplikasi, jalankan:"
+  echo "  docker compose up -d"
+  echo "atau:"
+  echo "  ./scripts/demo-reset.sh"
+  exit 0
+fi
 
 if [[ "$REBUILD" == "true" ]]; then
   echo "[demo-reset] Menjalankan ulang stack dengan rebuild image..."

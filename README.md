@@ -135,9 +135,15 @@ Khusus lingkungan pengembangan lokal (`docker-compose.yml`), gunakan script beri
 
 # Lewati konfirmasi interaktif
 ./scripts/demo-reset.sh --yes
+
+# Hapus container & reset data tanpa menyalakan ulang
+./scripts/demo-reset.sh --clean-only
+
+# Hapus container, image lokal, & reset data sampai bersih total
+./scripts/demo-reset.sh --clean-only --rmi
 ```
 
-Script akan menghentikan stack dev, mengosongkan `docker-data/` dan subfolder runtime `storage/` (kecuali semua `.gitkeep` dan `storage/templates/certificate-base.pdf`), membuat `.env` dari `.env.example` hanya bila `.env` belum ada, lalu menyalakan ulang `db`, `mailpit`, dan `app` hingga semuanya `healthy`. Setelah sehat, data awal (admin, siswa demo, 5 kelas, 1 paket bundling, dan aset media) dibuat otomatis saat startup.
+Script akan menghentikan stack dev, mengosongkan `docker-data/` dan subfolder runtime `storage/` (kecuali semua `.gitkeep` dan `storage/templates/certificate-base.pdf`), membuat `.env` dari `.env.example` hanya bila `.env` belum ada, lalu menyalakan ulang `db`, `mailpit`, dan `app` hingga semuanya `healthy`. Setelah sehat, data awal (admin, siswa demo, 5 kelas, 1 paket bundling, dan aset media) dibuat otomatis saat startup. Opsi `--clean-only` berhenti setelah pembersihan tanpa menyalakan ulang container, dan `--rmi` ikut menghapus image Docker lokal proyek ini.
 
 ## Backup & Deployment
 
