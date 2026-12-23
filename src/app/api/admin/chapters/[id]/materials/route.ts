@@ -5,6 +5,7 @@ import {
   cleanupStorageFiles,
   prepareMaterialPayload,
 } from "@/app/admin/_lib/material-service";
+import { bindArticleMediaReferences } from "@/app/admin/_lib/article-media";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 
@@ -60,6 +61,15 @@ export async function POST(
             order: question.order,
           })),
         });
+      }
+
+      if (currentPrepared.articleMediaReferences.length > 0) {
+        await bindArticleMediaReferences(
+          tx,
+          created.id,
+          currentPrepared.articleMediaReferences,
+          admin.id,
+        );
       }
 
       await createAuditLog(

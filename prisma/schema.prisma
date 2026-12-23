@@ -102,6 +102,12 @@ enum QuizSessionStatus {
   EXPIRED
 }
 
+enum ArticleMediaKind {
+  IMAGE
+  VIDEO
+  SLIDE
+}
+
 model User {
   id                       String         @id @default(cuid())
   code                     String         @unique
@@ -143,6 +149,7 @@ model User {
   notifications   Notification[]
   supportMessages SupportMessage[]
   auditLogs       AuditLog[]
+  articleMedia    ArticleMedia[]
 
   @@map("user")
 }
@@ -290,6 +297,7 @@ model Material {
   quizAttempts       QuizAttempt[]
   quizSessions       QuizSession[]
   forumThreads       ForumThread[]
+  articleMedia       ArticleMedia[]
 
   @@index([chapterId, order])
   @@map("material")
@@ -643,6 +651,25 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([createdAt])
   @@map("audit_log")
+}
+
+model ArticleMedia {
+  id           String           @id @default(cuid())
+  path         String           @unique
+  kind         ArticleMediaKind
+  materialId   String?
+  uploadedById String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  material   Material? @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  uploadedBy User?     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([materialId])
+  @@index([materialId, kind])
+  @@index([uploadedById])
+  @@index([createdAt])
+  @@map("article_media")
 }
 
 model EmailLog {

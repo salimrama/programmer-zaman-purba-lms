@@ -6,9 +6,10 @@ import { MediaPlayer, MediaProvider } from "@vidstack/react";
 import {
   DefaultVideoLayout,
   defaultLayoutIcons,
-  type DefaultLayoutTranslations,
 } from "@vidstack/react/player/layouts/default";
 import { buildFileUrl } from "@/components/student/utils";
+import { VIDEO_TRANSLATIONS } from "@/components/player/video-config";
+import { extractYouTubeEmbedUrl } from "@/lib/article-media/youtube";
 
 export interface VideoPlayerProps {
   title: string;
@@ -17,130 +18,8 @@ export interface VideoPlayerProps {
   videoPathOrUrl: string | null;
 }
 
-const TRANSLATIONS: Partial<DefaultLayoutTranslations> = {
-  Announcements: "Pengumuman",
-  Accessibility: "Aksesibilitas",
-  Audio: "Audio",
-  Auto: "Otomatis",
-  Boost: "Penguatan",
-  Captions: "Teks",
-  "Caption Styles": "Gaya teks",
-  "Captions look like this": "Teks terlihat seperti ini",
-  Chapters: "Bab",
-  "Closed-Captions Off": "Teks mati",
-  "Closed-Captions On": "Teks nyala",
-  Connected: "Terhubung",
-  Continue: "Lanjutkan",
-  Connecting: "Menghubungkan",
-  Default: "Bawaan",
-  Disabled: "Nonaktif",
-  Disconnected: "Terputus",
-  "Display Background": "Latar tampilan",
-  Download: "Unduh",
-  "Enter Fullscreen": "Masuk layar penuh",
-  "Enter PiP": "Mode gambar dalam gambar",
-  "Exit Fullscreen": "Keluar layar penuh",
-  "Exit PiP": "Keluar mode gambar dalam gambar",
-  Font: "Font",
-  Family: "Keluarga",
-  Fullscreen: "Layar penuh",
-  "Keyboard Animations": "Animasi keyboard",
-  LIVE: "LANGSUNG",
-  Loop: "Ulang",
-  Mute: "Bisukan",
-  Normal: "Normal",
-  Off: "Mati",
-  Pause: "Jeda",
-  Play: "Putar",
-  Playback: "Pemutaran",
-  PiP: "Gambar dalam gambar",
-  Quality: "Kualitas",
-  Replay: "Putar ulang",
-  Reset: "Atur ulang",
-  "Seek Backward": "Mundur",
-  "Seek Forward": "Maju",
-  Seek: "Geser",
-  Settings: "Pengaturan",
-  "Skip To Live": "Ke siaran langsung",
-  Speed: "Kecepatan",
-  Size: "Ukuran",
-  Color: "Warna",
-  Opacity: "Opasitas",
-  Shadow: "Bayangan",
-  Text: "Teks",
-  "Text Background": "Latar teks",
-  Track: "Trek",
-  Unmute: "Nyalakan suara",
-  Volume: "Volume",
-};
 
-function extractYouTubeEmbedSrc(rawValue: string): string | null {
-  const trimmed = rawValue.trim();
-  if (!trimmed) {
-    return null;
-  }
 
-  let candidate = trimmed;
-  const srcMatch = trimmed.match(/src=["']([^"']+)["']/i);
-  if (srcMatch && srcMatch[1]) {
-    candidate = srcMatch[1];
-  }
-
-  const normalized = candidate.startsWith("//")
-    ? `https:${candidate}`
-    : candidate;
-
-  try {
-    const url = new URL(normalized);
-    const host = url.hostname.replace(/^www\./i, "").toLowerCase();
-    let videoId = "";
-
-    if (host === "youtu.be") {
-      videoId = url.pathname.split("/").filter(Boolean)[0] ?? "";
-    } else if (
-      host === "youtube.com" ||
-      host === "m.youtube.com" ||
-      host === "youtube-nocookie.com"
-    ) {
-      if (url.pathname === "/watch") {
-        videoId = url.searchParams.get("v") ?? "";
-      } else {
-        const segments = url.pathname.split("/").filter(Boolean);
-        if (
-          segments[0] === "embed" ||
-          segments[0] === "shorts" ||
-          segments[0] === "live"
-        ) {
-          videoId = segments[1] ?? "";
-        }
-      }
-    }
-
-    if (videoId && /^[A-Za-z0-9_-]{6,}$/.test(videoId)) {
-      return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`;
-    }
-
-    if (
-      (host === "youtube.com" ||
-        host === "m.youtube.com" ||
-        host === "youtube-nocookie.com") &&
-      url.pathname.startsWith("/embed/")
-    ) {
-      return normalized;
-    }
-  } catch {
-    if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) {
-      return `https://www.youtube-nocookie.com/embed/${trimmed}?rel=0`;
-    }
-    return null;
-  }
-
-  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) {
-    return `https://www.youtube-nocookie.com/embed/${trimmed}?rel=0`;
-  }
-
-  return null;
-}
 
 export function VideoPlayer({
   title,
@@ -151,7 +30,7 @@ export function VideoPlayer({
   const isYouTube = videoSource === "YOUTUBE";
   const localUrl = !isYouTube ? buildFileUrl(videoPathOrUrl) : null;
   const youTubeEmbedUrl =
-    isYouTube && videoPathOrUrl ? extractYouTubeEmbedSrc(videoPathOrUrl) : null;
+    isYouTube && videoPathOrUrl ? extractYouTubeEmbedUrl(videoPathOrUrl) : null;
 
   return (
     <div className="overflow-hidden rounded-2xl border-[1.5px] border-ink bg-olive shadow-hard">
@@ -196,7 +75,7 @@ export function VideoPlayer({
             <DefaultVideoLayout
               icons={defaultLayoutIcons}
               colorScheme="dark"
-              translations={TRANSLATIONS}
+              translations={VIDEO_TRANSLATIONS}
             />
           </MediaPlayer>
         </div>

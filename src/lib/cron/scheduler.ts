@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { prisma } from "@/lib/db";
 import { appendTimeline } from "@/app/admin/_lib/format";
+import { cleanupUnreferencedFiles } from "@/app/admin/_lib/article-media";
 
 interface SchedulerGlobal {
   __pzpSchedulerRegistered?: boolean;
@@ -92,6 +93,50 @@ export async function purgeOldAuditLogs() {
   }
 }
 
+export async function purgeOrphanArticleMedia() {
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  try {
+    const orphanRows = await prisma.$transaction(async (tx) => {
+      const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(728393) AS locked
+      `;
+      if (!lock[0]?.locked) {
+        return [] as Array<{ id: string; path: string }>;
+      }
+
+      const rows = await tx.articleMedia.findMany({
+        where: {
+          materialId: null,
+          createdAt: { lt: cutoff },
+        },
+        select: { id: true, path: true },
+        take: 500,
+      });
+      if (rows.length === 0) {
+        return [] as Array<{ id: string; path: string }>;
+      }
+
+      await tx.articleMedia.deleteMany({
+        where: {
+          id: { in: rows.map((row) => row.id) },
+          materialId: null,
+        },
+      });
+      return rows;
+    });
+
+    if (orphanRows.length === 0) {
+      return 0;
+    }
+
+    await cleanupUnreferencedFiles(orphanRows.map((row) => row.path));
+    return orphanRows.length;
+  } catch (error) {
+    console.error("[cron] Gagal membersihkan media artikel sementara:", error);
+    return 0;
+  }
+}
+
 export function registerScheduler() {
   if (schedulerGlobal.__pzpSchedulerRegistered) {
     return false;
@@ -133,8 +178,21 @@ export function registerScheduler() {
     { timezone: "Asia/Jakarta" },
   );
 
+  cron.schedule(
+    "30 2 * * *",
+    async () => {
+      const count = await purgeOrphanArticleMedia();
+      if (count > 0) {
+        console.log(
+          `[cron] ${count} media artikel sementara berusia lebih dari 24 jam dibersihkan.`,
+        );
+      }
+    },
+    { timezone: "Asia/Jakarta" },
+  );
+
   console.log(
-    "[cron] Worker terdaftar: cek pesanan kedaluwarsa tiap 5 menit dan bersihkan AuditLog pukul 02.00 WIB.",
+    "[cron] Worker terdaftar: cek pesanan kedaluwarsa tiap 5 menit, bersihkan AuditLog pukul 02.00 WIB, dan media artikel sementara pukul 02.30 WIB.",
   );
 
   return true;

@@ -1,246 +1,21 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Modal } from "@/components/ui";
+import { ArticleDocument } from "@/components/player/ArticleDocument";
 import {
   buildPublicFileUrl,
   type PreviewMaterialData,
 } from "../../_lib/course-detail";
 import { getMaterialTypeLabel } from "../../_lib/theme";
-
-interface TiptapMark {
-  type?: string;
-  attrs?: Record<string, unknown>;
-}
-
-interface TiptapNode {
-  type?: string;
-  text?: string;
-  attrs?: Record<string, unknown>;
-  marks?: TiptapMark[];
-  content?: TiptapNode[];
-}
-
-function isSafeHref(href: string) {
-  if (!href || href.startsWith("//") || href.includes("\\")) {
-    return false;
-  }
-  return (
-    href.startsWith("http://") ||
-    href.startsWith("https://") ||
-    href.startsWith("mailto:") ||
-    (href.startsWith("/") && !href.startsWith("//"))
-  );
-}
-
-function renderTextNode(node: TiptapNode, key: string): ReactNode {
-  let content: ReactNode = node.text ?? "";
-  const marks = Array.isArray(node.marks) ? node.marks : [];
-
-  for (const mark of marks) {
-    switch (mark.type) {
-      case "bold":
-        content = <strong>{content}</strong>;
-        break;
-      case "italic":
-        content = <em>{content}</em>;
-        break;
-      case "strike":
-        content = <s>{content}</s>;
-        break;
-      case "underline":
-        content = <u>{content}</u>;
-        break;
-      case "code":
-        content = (
-          <code className="rounded bg-sand px-1 py-0.5 text-xs">{content}</code>
-        );
-        break;
-      case "link": {
-        const href =
-          typeof mark.attrs?.href === "string" ? mark.attrs.href : undefined;
-        content =
-          href && isSafeHref(href) ? (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2"
-            >
-              {content}
-            </a>
-          ) : (
-            content
-          );
-        break;
-      }
-      default:
-        break;
-    }
-  }
-
-  return <Fragment key={key}>{content}</Fragment>;
-}
-
-function renderTiptapNode(node: TiptapNode, key: string): ReactNode {
-  if (!node || typeof node !== "object") {
-    return null;
-  }
-
-  if (node.type === "text") {
-    return renderTextNode(node, key);
-  }
-
-  const children = Array.isArray(node.content)
-    ? node.content.map((child, index) =>
-        renderTiptapNode(child, `${key}-${index}`),
-      )
-    : null;
-
-  switch (node.type) {
-    case "doc":
-      return <Fragment key={key}>{children}</Fragment>;
-    case "paragraph":
-      return (
-        <p key={key} className="leading-relaxed">
-          {children}
-        </p>
-      );
-    case "heading": {
-      const level = typeof node.attrs?.level === "number" ? node.attrs.level : 2;
-      if (level <= 2) {
-        return (
-          <h3
-            key={key}
-            className="pt-2 font-serif text-xl font-semibold tracking-tight text-ink"
-          >
-            {children}
-          </h3>
-        );
-      }
-      return (
-        <h4
-          key={key}
-          className="pt-1 text-base font-semibold text-ink"
-        >
-          {children}
-        </h4>
-      );
-    }
-    case "bulletList":
-      return (
-        <ul key={key} className="list-disc space-y-1 pl-5">
-          {children}
-        </ul>
-      );
-    case "orderedList":
-      return (
-        <ol key={key} className="list-decimal space-y-1 pl-5">
-          {children}
-        </ol>
-      );
-    case "listItem":
-      return <li key={key}>{children}</li>;
-    case "blockquote":
-      return (
-        <blockquote
-          key={key}
-          className="border-l-2 border-ink pl-3 italic text-muted"
-        >
-          {children}
-        </blockquote>
-      );
-    case "codeBlock":
-      return (
-        <pre
-          key={key}
-          className="overflow-x-auto rounded-xl border border-ink bg-olive p-4 text-xs leading-relaxed text-surface"
-        >
-          <code>{children}</code>
-        </pre>
-      );
-    case "hardBreak":
-      return <br key={key} />;
-    case "horizontalRule":
-      return <hr key={key} className="border-subtle" />;
-    case "image": {
-      const src =
-        typeof node.attrs?.src === "string"
-          ? buildPublicFileUrl(node.attrs.src)
-          : null;
-      const alt =
-        typeof node.attrs?.alt === "string" ? node.attrs.alt : "Gambar artikel";
-      return src ? (
-        <Image
-          key={key}
-          src={src}
-          alt={alt}
-          width={1200}
-          height={675}
-          unoptimized
-          className="aspect-video w-full rounded-xl border border-ink object-cover"
-        />
-      ) : null;
-    }
-    default:
-      return children ? <Fragment key={key}>{children}</Fragment> : null;
-  }
-}
-
-function ArticleContent({ content }: { content: unknown }) {
-  if (!content || typeof content !== "object") {
-    return (
-      <p className="text-sm text-muted">
-        Konten artikel belum tersedia untuk materi ini.
-      </p>
-    );
-  }
-  const document = content as TiptapNode;
-  return (
-    <div className="space-y-3 text-sm text-ink">
-      {renderTiptapNode(document, "article-root")}
-    </div>
-  );
-}
-
-function getYouTubeEmbedUrl(value: string) {
-  const trimmed = value.trim();
-  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) {
-    return `https://www.youtube.com/embed/${trimmed}`;
-  }
-  try {
-    const url = new URL(trimmed);
-    if (url.hostname === "youtu.be") {
-      const id = url.pathname.replace(/^\/+/, "").split("/")[0];
-      return id ? `https://www.youtube.com/embed/${id}` : null;
-    }
-    if (
-      url.hostname === "youtube.com" ||
-      url.hostname === "www.youtube.com" ||
-      url.hostname === "m.youtube.com"
-    ) {
-      const videoId = url.searchParams.get("v");
-      if (videoId) {
-        return `https://www.youtube.com/embed/${videoId}`;
-      }
-      const embedMatch = url.pathname.match(/\/embed\/([^/?]+)/);
-      if (embedMatch?.[1]) {
-        return `https://www.youtube.com/embed/${embedMatch[1]}`;
-      }
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
+import { extractYouTubeEmbedUrl } from "@/lib/article-media/youtube";
 
 function MaterialPreviewBody({ material }: { material: PreviewMaterialData }) {
   if (material.type === "VIDEO") {
     if (material.videoSource === "YOUTUBE") {
       const embedUrl = material.videoPathOrUrl
-        ? getYouTubeEmbedUrl(material.videoPathOrUrl)
+        ? extractYouTubeEmbedUrl(material.videoPathOrUrl)
         : null;
       if (!embedUrl) {
         return (
@@ -256,9 +31,11 @@ function MaterialPreviewBody({ material }: { material: PreviewMaterialData }) {
             title={`Video preview: ${material.title}`}
             width={960}
             height={540}
+            loading="lazy"
             className="h-full w-full"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
           />
         </div>
       );
@@ -315,7 +92,13 @@ function MaterialPreviewBody({ material }: { material: PreviewMaterialData }) {
             ))}
           </div>
         ) : null}
-        <ArticleContent content={material.articleContent} />
+        {material.articleContent ? (
+          <ArticleDocument content={material.articleContent} />
+        ) : (
+          <p className="text-sm text-muted">
+            Konten artikel belum tersedia untuk materi ini.
+          </p>
+        )}
       </div>
     );
   }

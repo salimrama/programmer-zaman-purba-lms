@@ -5,7 +5,10 @@ import {
   parseJsonBody,
 } from "@/app/admin/_lib/api";
 import { requireAdminApi } from "@/app/admin/_lib/auth";
-import { cleanupStorageFiles } from "@/app/admin/_lib/material-service";
+import {
+  cleanupUnreferencedFiles,
+} from "@/app/admin/_lib/article-media";
+import { collectArticleMediaPaths } from "@/lib/article-media/document";
 import { chapterUpdateSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
@@ -92,9 +95,11 @@ export async function DELETE(
           materials: {
             select: {
               videoPathOrUrl: true,
+              articleContent: true,
               articleImagePath: true,
               slideOriginalPath: true,
               slidePdfPath: true,
+              articleMedia: { select: { path: true } },
             },
           },
         },
@@ -110,6 +115,14 @@ export async function DELETE(
         }
         if (material.articleImagePath) {
           filePaths.push(material.articleImagePath);
+        }
+        for (const mediaPath of collectArticleMediaPaths(
+          material.articleContent,
+        )) {
+          filePaths.push(mediaPath);
+        }
+        for (const media of material.articleMedia) {
+          filePaths.push(media.path);
         }
         if (material.slideOriginalPath) {
           filePaths.push(material.slideOriginalPath);
@@ -132,7 +145,7 @@ export async function DELETE(
       return filePaths;
     });
 
-    await cleanupStorageFiles(files);
+    await cleanupUnreferencedFiles(files);
     return NextResponse.json({
       message: "Bab beserta materinya berhasil dihapus.",
     });
