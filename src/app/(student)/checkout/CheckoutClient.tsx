@@ -53,6 +53,7 @@ interface CreateOrderResponse {
   code?: string;
   existingOrderId?: string;
   existingOrderHref?: string;
+  redirectUrl?: string;
   continueHref?: string;
   order?: {
     invoiceNumber?: string;
@@ -208,12 +209,21 @@ export function CheckoutClient({
         const message =
           payload?.error ?? "Pesanan gagal dibuat. Silakan coba lagi.";
         const continueHref =
-          payload?.continueHref ?? payload?.existingOrderHref ?? null;
+          payload?.redirectUrl ??
+          payload?.continueHref ??
+          payload?.existingOrderHref ??
+          null;
 
         if (response.status === 409 && continueHref) {
-          toast.info("Pesanan untuk produk ini sudah ada", {
-            description: message,
-          });
+          const isConflict =
+            payload?.code === "ORDER_CONFLICT" ||
+            payload?.code === "PRODUCT_OWNED_CONFLICT";
+          toast.info(
+            isConflict
+              ? "Pesanan bentrok dengan pesanan aktif"
+              : "Pesanan untuk produk ini sudah ada",
+            { description: message },
+          );
           router.push(continueHref);
           return;
         }

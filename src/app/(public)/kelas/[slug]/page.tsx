@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { ArrowLeft, Award, CheckCircle2 } from "lucide-react";
 import { Badge, buttonVariants } from "@/components/ui";
 import { checkProductAccess, type ProductAccessResult } from "@/lib/payment/access";
+import { findOrderConflict, type OrderConflict } from "@/lib/order-conflicts";
 import { prisma } from "@/lib/db";
 import { formatRupiah } from "@/lib/utils";
 import { CERTIFICATE_MIN_QUIZ_SCORE_PERCENT } from "@/lib/learning-rules";
@@ -114,6 +115,7 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
 
   const sessionUser = await getPublicSessionUser();
   let access: ProductAccessResult = { owned: false, pendingOrder: null };
+  let activeConflict: OrderConflict | null = null;
   if (sessionUser?.id) {
     access = await checkProductAccess(sessionUser.id, {
       productType: "course",
@@ -122,6 +124,15 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
       title: course.title,
       courseIds: [course.id],
     });
+    if (!access.owned && !access.pendingOrder) {
+      activeConflict = await findOrderConflict(sessionUser.id, {
+        productType: "course",
+        productId: course.id,
+        slug: course.slug,
+        title: course.title,
+        courseIds: [course.id],
+      });
+    }
   }
   const pendingOrder = access.owned ? null : access.pendingOrder;
 
@@ -211,12 +222,21 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
     ? `/belajar/${course.slug}`
     : pendingOrder
       ? pendingOrder.href
-      : `/checkout?course=${encodeURIComponent(course.slug)}`;
+      : activeConflict
+        ? activeConflict.redirectUrl
+        : `/checkout?course=${encodeURIComponent(course.slug)}`;
+  const conflictInPackage =
+    activeConflict?.kind === "pending_order" &&
+    activeConflict.productType === "package";
   const enrollLabel = access.owned
     ? "Buka kelas"
     : pendingOrder
       ? pendingOrder.ctaLabel
-      : "Beli kelas";
+      : activeConflict
+        ? conflictInPackage
+          ? "Lihat pesanan paket"
+          : activeConflict.ctaLabel
+        : "Beli kelas";
   const statusBadge: {
     label: string;
     variant: "success" | "warning";
@@ -224,14 +244,23 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
     ? { label: "Sudah dimiliki", variant: "success" }
     : pendingOrder
       ? { label: pendingOrder.statusLabel, variant: "warning" }
-      : null;
+      : activeConflict
+        ? {
+            label: conflictInPackage
+              ? "Sudah di pesanan paket"
+              : activeConflict.statusLabel,
+            variant: "warning",
+          }
+        : null;
   const purchaseNote = access.owned
     ? "Kamu sudah memiliki akses aktif ke kelas ini."
     : pendingOrder
       ? pendingOrder.status === "PENDING_PAYMENT"
         ? `Pesanan ${pendingOrder.invoiceNumber} masih menunggu pembayaran. Lanjutkan pembayaran sebelum batas waktu.`
         : `Pesanan ${pendingOrder.invoiceNumber} sedang menunggu verifikasi admin.`
-      : "Akses semua materi kelas ini, berlaku selamanya.";
+      : activeConflict
+        ? activeConflict.message
+        : "Akses semua materi kelas ini, berlaku selamanya.";
 
   return (
     <div className="animate-page-enter mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">

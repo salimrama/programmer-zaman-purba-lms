@@ -14,6 +14,7 @@ import { getPublishedPackageBySlug } from "../../_lib/package-queries";
 import { getPublicSessionUser } from "../../_lib/session";
 import { getCardBgClass } from "../../_lib/theme";
 import { checkProductAccess, type ProductAccessResult } from "@/lib/payment/access";
+import { findOrderConflict, type OrderConflict } from "@/lib/order-conflicts";
 
 export const metadata = {
   title: "Detail paket",
@@ -33,9 +34,11 @@ const PACKAGE_HERO_BULLETS = [
 function DetailHero({
   pkg,
   access,
+  activeConflict,
 }: {
   pkg: PackageView;
   access: ProductAccessResult;
+  activeConflict: OrderConflict | null;
 }) {
   const pricing = computePackagePricing({
     pricingMode: pkg.pricingMode,
@@ -44,28 +47,47 @@ function DetailHero({
     courses: pkg.courses,
   });
   const pendingOrder = access.owned ? null : access.pendingOrder;
+  const conflict = access.owned || pendingOrder ? null : activeConflict;
   const ctaHref = access.owned
     ? "/kelas-saya"
     : pendingOrder
       ? pendingOrder.href
-      : `/checkout?package=${encodeURIComponent(pkg.slug)}`;
+      : conflict
+        ? conflict.redirectUrl
+        : `/checkout?package=${encodeURIComponent(pkg.slug)}`;
   const ctaLabel = access.owned
     ? "Buka kelas"
     : pendingOrder
       ? pendingOrder.ctaLabel
-      : "Beli paket";
+      : conflict
+        ? conflict.kind === "pending_order"
+          ? conflict.productType === "package"
+            ? "Lihat pesanan paket"
+            : "Lihat pesanan kelas"
+          : "Buka kelas saya"
+        : "Beli paket";
   const badge = access.owned
     ? { label: "Sudah dimiliki", variant: "success" as const }
     : pendingOrder
       ? { label: pendingOrder.statusLabel, variant: "warning" as const }
-      : null;
+      : conflict
+        ? {
+            label:
+              conflict.kind === "pending_order"
+                ? "Bentrok dengan pesanan aktif"
+                : "Sebagian sudah dimiliki",
+            variant: "warning" as const,
+          }
+        : null;
   const note = access.owned
     ? "Kamu sudah memiliki akses aktif ke semua kelas di paket ini."
     : pendingOrder
       ? pendingOrder.status === "PENDING_PAYMENT"
         ? `Pesanan ${pendingOrder.invoiceNumber} masih menunggu pembayaran. Lanjutkan pembayaran sebelum batas waktu.`
         : `Pesanan ${pendingOrder.invoiceNumber} sedang menunggu verifikasi admin.`
-      : "Akses semua kelas di paket ini, berlaku selamanya.";
+      : conflict
+        ? conflict.message
+        : "Akses semua kelas di paket ini, berlaku selamanya.";
 
   return (
     <section
@@ -122,14 +144,19 @@ async function PaketDetailContent({ params }: PaketDetailPageProps) {
   }
 
   let access: ProductAccessResult = { owned: false, pendingOrder: null };
+  let activeConflict: OrderConflict | null = null;
   if (sessionUser?.id) {
-    access = await checkProductAccess(sessionUser.id, {
-      productType: "package",
+    const target = {
+      productType: "package" as const,
       productId: pkg.id,
       slug: pkg.slug,
       title: pkg.title,
       courseIds: pkg.courses.map((course) => course.id),
-    });
+    };
+    access = await checkProductAccess(sessionUser.id, target);
+    if (!access.owned && !access.pendingOrder) {
+      activeConflict = await findOrderConflict(sessionUser.id, target);
+    }
   }
 
   return (
@@ -150,7 +177,7 @@ async function PaketDetailContent({ params }: PaketDetailPageProps) {
       </header>
 
       <div className="mt-8">
-        <DetailHero pkg={pkg} access={access} />
+        <DetailHero pkg={pkg} access={access} activeConflict={activeConflict} />
       </div>
 
       <div className="mt-6 grid grid-cols-1 items-start gap-6 md:grid-cols-2">

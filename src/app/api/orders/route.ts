@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { createNotification } from "@/lib/notify";
 import { getPaymentGateway } from "@/lib/payment";
 import { checkProductAccess } from "@/lib/payment/access";
+import { findOrderConflict } from "@/lib/order-conflicts";
 import { validateCouponForProduct } from "@/lib/payment/coupon";
 import { jsonError, readJsonBody } from "@/lib/payment/http";
 import { sendOrderCreatedEmail } from "@/lib/payment/notifications";
@@ -190,9 +191,38 @@ export async function POST(request: Request) {
             existingOrderInvoiceNumber: pendingOrder.invoiceNumber,
             existingOrderStatus: pendingOrder.status,
             existingOrderHref: pendingOrder.href,
+            existingInvoice: pendingOrder.invoiceNumber,
+            redirectUrl: pendingOrder.href,
             continueHref: pendingOrder.href,
           },
         );
+      }
+
+      const conflict = await findOrderConflict(
+        student.id,
+        product,
+        tx,
+        now,
+      );
+      if (conflict) {
+        throw new OrderError(conflict.message, 409, {
+          code:
+            conflict.kind === "pending_order"
+              ? "ORDER_CONFLICT"
+              : "PRODUCT_OWNED_CONFLICT",
+          conflictType: conflict.conflictType,
+          productType: product.productType,
+          slug: product.slug,
+          existingInvoice: conflict.invoiceNumber,
+          existingOrderInvoiceNumber: conflict.invoiceNumber,
+          existingOrderStatus: conflict.status,
+          existingProductTitle: conflict.productTitle,
+          conflictingCourseIds: conflict.conflictingCourseIds,
+          conflictingCourseTitles: conflict.conflictingCourseTitles,
+          redirectUrl: conflict.redirectUrl,
+          existingOrderHref: conflict.redirectUrl,
+          continueHref: conflict.redirectUrl,
+        });
       }
 
       let couponId: string | null = null;

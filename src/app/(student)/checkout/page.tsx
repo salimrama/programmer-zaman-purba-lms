@@ -4,9 +4,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { PublicNavbar } from "@/components/layout/PublicNavbar";
+import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buttonVariants } from "@/components/ui/Button";
 import { prisma } from "@/lib/db";
+import { findOrderConflict, type OrderConflict } from "@/lib/order-conflicts";
 import { checkProductAccess } from "@/lib/payment/access";
 import {
   loadCourseProduct,
@@ -38,6 +40,95 @@ function CheckoutShell({
       </main>
       <PublicFooter />
     </div>
+  );
+}
+
+function CheckoutConflict({
+  navbarUser,
+  conflict,
+  productTitle,
+  backHref,
+  backLabel,
+}: {
+  navbarUser: Awaited<ReturnType<typeof getNavbarUser>>;
+  conflict: OrderConflict;
+  productTitle: string;
+  backHref: string;
+  backLabel: string;
+}) {
+  const isPackageOrderConflict =
+    conflict.kind === "pending_order" && conflict.productType === "package";
+  const heading =
+    conflict.kind === "active_enrollment"
+      ? "Produk bentrok dengan kelas yang sudah dimiliki"
+      : isPackageOrderConflict
+        ? "Kelas ini sudah ada di pesanan paket"
+        : "Produk ini bentrok dengan pesanan aktif";
+
+  return (
+    <CheckoutShell navbarUser={navbarUser}>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+        PEMBAYARAN
+      </p>
+      <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl">
+        Pesanan belum bisa dibuat
+      </h1>
+      <section
+        aria-labelledby="checkout-conflict-heading"
+        className="mt-8 rounded-2xl border-[1.5px] border-ink bg-surface p-6 shadow-hard sm:p-8"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="warning">
+            {conflict.kind === "pending_order"
+              ? "Pesanan aktif ditemukan"
+              : "Kelas sudah dimiliki"}
+          </Badge>
+          <span className="text-xs font-medium text-muted">{productTitle}</span>
+        </div>
+        <h2
+          id="checkout-conflict-heading"
+          className="mt-4 font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+        >
+          {heading}
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink">
+          {conflict.message}
+        </p>
+
+        {conflict.conflictingCourseTitles.length > 0 ? (
+          <div className="mt-5 rounded-xl border border-subtle bg-cream p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+              Kelas yang bentrok
+            </p>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {conflict.conflictingCourseTitles.map((title) => (
+                <li
+                  key={title}
+                  className="rounded-full border border-ink bg-sand px-3 py-1 text-xs font-semibold text-ink"
+                >
+                  {title}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            href={conflict.redirectUrl}
+            className={buttonVariants({ variant: "primary", size: "md" })}
+          >
+            {conflict.ctaLabel}
+          </Link>
+          <Link
+            href={backHref}
+            className={buttonVariants({ variant: "secondary", size: "md" })}
+          >
+            {backLabel}
+          </Link>
+        </div>
+      </section>
+    </CheckoutShell>
   );
 }
 
@@ -144,6 +235,28 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     redirect(access.pendingOrder.href);
   }
 
+  const backHref =
+    product.productType === "course"
+      ? `/kelas/${product.slug}`
+      : `/paket/${product.slug}`;
+  const backLabel =
+    product.productType === "course"
+      ? "Kembali ke halaman kelas"
+      : "Kembali ke halaman paket";
+
+  const conflict = await findOrderConflict(student.id, product);
+  if (conflict) {
+    return (
+      <CheckoutConflict
+        navbarUser={navbarUser}
+        conflict={conflict}
+        productTitle={product.title}
+        backHref={backHref}
+        backLabel={backLabel}
+      />
+    );
+  }
+
   const bankAccounts = await prisma.bankAccount.findMany({
     where: { isActive: true },
     orderBy: { createdAt: "asc" },
@@ -181,12 +294,6 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
       </CheckoutShell>
     );
   }
-
-  const isCourse = product.productType === "course";
-  const backHref = isCourse ? `/kelas/${product.slug}` : `/paket/${product.slug}`;
-  const backLabel = isCourse
-    ? "Kembali ke halaman kelas"
-    : "Kembali ke halaman paket";
 
   return (
     <CheckoutShell navbarUser={navbarUser}>
