@@ -1,15 +1,31 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { readStorageFile } from "@/lib/storage";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 interface SlidePreviewRouteContext {
   params: Promise<{ materialId: string }>;
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: SlidePreviewRouteContext,
 ) {
+  const rate = checkRateLimit({
+    key: `slide-preview:${getClientIp(request)}`,
+    limit: 60,
+    windowMs: 60 * 1000,
+  });
+  if (!rate.allowed) {
+    const limited = rateLimitResponse(rate.retryAfterSeconds);
+    limited.headers.set("Cache-Control", "private, no-store");
+    return limited;
+  }
+
   const { materialId } = await context.params;
 
   const material = await prisma.material.findUnique({

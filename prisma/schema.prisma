@@ -249,6 +249,7 @@ model Course {
   certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
   chapters       Chapter[]
   orders         Order[]
+  orderCourses   OrderCourse[]
   packageCourses PackageCourse[]
   enrollments    Enrollment[]
   certificates   Certificate[]
@@ -279,6 +280,7 @@ model Material {
   title             String
   type              MaterialType
   order             Int
+  quizVersion       Int          @default(1)
   isFreePreview     Boolean      @default(false)
   durationSeconds   Int?
   videoSource       VideoSource?
@@ -419,6 +421,7 @@ model Order {
   package       BundlePackage? @relation(fields: [packageId], references: [id], onDelete: SetNull)
   bankAccount   BankAccount    @relation(fields: [bankAccountId], references: [id])
   coupon        Coupon?        @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  orderCourses  OrderCourse[]
   enrollments   Enrollment[]
   refundRequest RefundRequest?
 
@@ -428,6 +431,22 @@ model Order {
   @@index([courseId])
   @@index([packageId])
   @@map("order")
+}
+
+model OrderCourse {
+  orderId       String
+  courseId      String
+  orderIndex    Int      @default(1)
+  titleSnapshot String   @default("")
+  priceSnapshot Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@id([orderId, courseId])
+  @@index([courseId])
+  @@map("order_course")
 }
 
 model RefundRequest {
@@ -493,6 +512,7 @@ model QuizAttempt {
   id           String   @id @default(cuid())
   userId       String
   materialId   String
+  quizVersion  Int      @default(1)
   scorePercent Int
   passed       Boolean
   answers      Json
@@ -510,11 +530,14 @@ model QuizSession {
   id            String            @id @default(cuid())
   userId        String
   materialId    String
-  startedAt     DateTime          @default(now())
-  expiresAt     DateTime
-  questionOrder Json
-  submittedAt   DateTime?
-  status        QuizSessionStatus @default(IN_PROGRESS)
+  startedAt       DateTime          @default(now())
+  expiresAt       DateTime
+  quizVersion     Int               @default(1)
+  questionOrder   Json
+  questionSnapshot Json?
+  activeKey       String?           @unique
+  submittedAt     DateTime?
+  status          QuizSessionStatus @default(IN_PROGRESS)
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
@@ -533,11 +556,13 @@ model Certificate {
   imagePath       String?
   mimeType        String?
   issuedAt        DateTime @default(now())
+  revokedAt       DateTime?
+  activeKey       String?  @unique
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, courseId])
+  @@index([userId, courseId])
   @@index([courseId])
   @@map("certificate")
 }

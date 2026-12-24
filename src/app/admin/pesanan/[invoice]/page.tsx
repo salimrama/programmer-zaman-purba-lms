@@ -383,7 +383,7 @@ export default async function AdminOrderDetailPage({
                   {order.status === "PENDING_PAYMENT"
                     ? "Pesanan masih menunggu pembayaran dan belum bisa diverifikasi."
                     : order.status === "REJECTED"
-                      ? "Pembayaran pesanan ini sudah ditolak. Siswa dapat mengunggah ulang bukti transfer."
+                      ? "Pembayaran pesanan ini sudah ditolak (final). Siswa perlu membuat pesanan baru untuk mencoba lagi."
                       : "Tidak ada tindakan verifikasi yang diperlukan untuk status pesanan ini."}
                 </p>
               </>

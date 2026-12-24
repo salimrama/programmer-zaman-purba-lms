@@ -36,6 +36,7 @@ export interface MaterialChapterOption {
 }
 
 export interface MaterialQuizInitial {
+  id?: string;
   questionText: string;
   options: string[];
   correctIndex: number;
@@ -71,6 +72,7 @@ export interface MaterialFormProps {
 }
 
 interface QuizDraft {
+  id?: string;
   questionText: string;
   options: [string, string, string, string];
   correctIndex: number;
@@ -174,6 +176,7 @@ export function MaterialForm({
   const [questions, setQuestions] = useState<QuizDraft[]>(
     initial?.quizQuestions && initial.quizQuestions.length > 0
       ? initial.quizQuestions.map((question) => ({
+          id: question.id,
           questionText: question.questionText,
           options: [
             question.options[0] ?? "",
@@ -275,6 +278,7 @@ export function MaterialForm({
           "quizQuestions",
           JSON.stringify(
             questions.map((question) => ({
+              ...(question.id ? { id: question.id } : {}),
               questionText: question.questionText.trim(),
               options: question.options.map((option) => option.trim()),
               correctIndex: question.correctIndex,

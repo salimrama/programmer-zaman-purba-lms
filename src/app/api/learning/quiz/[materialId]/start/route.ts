@@ -7,19 +7,23 @@ import {
   createQuizSession,
   expireQuizSession,
   findActiveQuizSession,
+  invalidateQuizSession,
   isSessionPastGrace,
   loadQuizQuestions,
 } from "../../../_lib/quiz-session";
-import {
-  getQuizDurationSeconds,
-  QUIZ_SECONDS_PER_QUESTION,
-} from "@/lib/quiz-config";
+import { QUIZ_SECONDS_PER_QUESTION } from "@/lib/quiz-config";
+import { requireSameOrigin } from "@/lib/security/http";
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ materialId: string }> },
 ) {
   try {
+    const originError = requireSameOrigin(request);
+    if (originError) {
+      return originError;
+    }
+
     const user = await requireApiSession();
     const { materialId } = await context.params;
     if (!materialId) {
@@ -40,7 +44,9 @@ export async function POST(
     const activeSession = await findActiveQuizSession(user.id, materialId);
 
     if (activeSession) {
-      if (!isSessionPastGrace(activeSession.expiresAt, now)) {
+      if (activeSession.quizVersion !== access.material.quizVersion) {
+        await invalidateQuizSession(activeSession.id);
+      } else if (!isSessionPastGrace(activeSession.expiresAt, now)) {
         const sessionPayload = buildQuizSessionPayload(
           activeSession,
           questions,
@@ -58,16 +64,12 @@ export async function POST(
           secondsPerQuestion: QUIZ_SECONDS_PER_QUESTION,
           session: sessionPayload,
         });
+      } else {
+        await expireQuizSession(activeSession, questions);
       }
-
-      await expireQuizSession(activeSession, questions);
     }
 
-    const createdSession = await createQuizSession(
-      user.id,
-      materialId,
-      questions,
-    );
+    const createdSession = await createQuizSession(user.id, materialId);
     const sessionPayload = buildQuizSessionPayload(
       createdSession,
       questions,
@@ -78,7 +80,11 @@ export async function POST(
       materialId,
       title: access.material.title,
       totalQuestions: sessionPayload.questions.length,
-      durationSeconds: getQuizDurationSeconds(questions.length),
+      durationSeconds: Math.round(
+        (createdSession.expiresAt.getTime() -
+          createdSession.startedAt.getTime()) /
+          1000,
+      ),
       secondsPerQuestion: QUIZ_SECONDS_PER_QUESTION,
       session: sessionPayload,
     });

@@ -11,6 +11,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-programmer_zaman_purba}?schema=public
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
+      ALLOW_LOCAL_SMTP: "true"
       STORAGE_ROOT: /app/storage
       SEED_DEMO: ${SEED_DEMO:-false}
       AUTO_DB_PUSH: "true"

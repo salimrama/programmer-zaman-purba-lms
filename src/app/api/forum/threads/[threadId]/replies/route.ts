@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiSession } from "@/app/api/learning/_lib/auth";
+import { requireSameOrigin } from "@/lib/security/http";
 import {
   ApiError,
   apiErrorResponse,
@@ -25,6 +26,11 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ threadId: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   try {
     const user = await requireApiSession();
     const { threadId } = await context.params;

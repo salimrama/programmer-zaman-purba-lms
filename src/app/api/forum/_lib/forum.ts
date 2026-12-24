@@ -33,7 +33,7 @@ export async function assertForumMaterialAccess(
         select: {
           courseId: true,
           course: {
-            select: { slug: true },
+            select: { slug: true, status: true },
           },
         },
       },
@@ -45,7 +45,10 @@ export async function assertForumMaterialAccess(
   }
 
   const isAdmin = user ? isAdminRole(user.role) : false;
-  let canAccess = material.isFreePreview || isAdmin;
+  const isPublishedFreePreview =
+    material.isFreePreview &&
+    material.chapter.course.status === "PUBLISHED";
+  let canAccess = isPublishedFreePreview || isAdmin;
 
   if (!canAccess) {
     if (!user) {

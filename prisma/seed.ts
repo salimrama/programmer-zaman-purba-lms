@@ -104,6 +104,74 @@ const CERT_COORD_CONFIG = {
   code: { x: 420, y: 370, size: 12 },
 };
 
+function isLocalAuthUrl(value: string | undefined) {
+  if (!value) {
+    return false;
+  }
+  try {
+    const hostname = new URL(value).hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, "");
+    return (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname.endsWith(".localhost")
+    );
+  } catch {
+    return false;
+  }
+}
+
+const WEAK_ADMIN_PASSWORD_BLACKLIST = new Set(
+  [
+    "AdminPassword123!",
+    "password",
+    "password123",
+    "password123!",
+    "admin",
+    "admin123",
+    "admin123!",
+    "Admin123!",
+    "12345678",
+    "123456789",
+    "1234567890",
+    "qwerty123",
+    "SiswaDemo123!",
+  ].map((value) => value.toLowerCase()),
+);
+
+const ADMIN_PASSWORD_PLACEHOLDER_PATTERN =
+  /ganti[-_ ]?(dengan|password|ini)|change[-_ ]?me|changeme|placeholder|contoh|example|dummy|your[-_ ]?(password|secret)|secret[-_ ]?here|password[-_ ]?(anda|awal|baru|kuat|default)|admin[-_ ]?password|minimal[-_ ]?(12|32)|\[.*\]/i;
+
+function getAdminPasswordIssue(
+  password: string,
+  minimumLength = 12,
+): string | null {
+  if (password.length < minimumLength) {
+    return `kurang dari ${minimumLength} karakter`;
+  }
+  if (password.length > 128) {
+    return "melebihi 128 karakter";
+  }
+  if (/[<>]/.test(password)) {
+    return "masih berupa placeholder (<...>)";
+  }
+  if (ADMIN_PASSWORD_PLACEHOLDER_PATTERN.test(password)) {
+    return "masih memakai pola placeholder/contoh";
+  }
+  if (WEAK_ADMIN_PASSWORD_BLACKLIST.has(password.trim().toLowerCase())) {
+    return "masih memakai kata sandi default yang mudah ditebak";
+  }
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return "harus memuat kombinasi huruf dan angka";
+  }
+  if (new Set(password).size < 8) {
+    return "terlalu sederhana atau berulang";
+  }
+  return null;
+}
+
 const SEED_ASSET_ROOT = fileURLToPath(new URL("./seed-assets/", import.meta.url));
 const SEED_ASSET_PATHS = [
   "articles/image.png",
@@ -803,15 +871,21 @@ async function main() {
     );
   }
 
-  const allowInsecureSeed = process.env.SEED_DEMO === "true";
-  if (
-    process.env.NODE_ENV === "production" &&
-    !allowInsecureSeed &&
-    (adminPassword.length < 12 ||
-      ["AdminPassword123!", "password", "admin"].includes(adminPassword))
-  ) {
+  const isProduction = process.env.NODE_ENV === "production";
+  const isLocalDevDocker = isLocalAuthUrl(process.env.BETTER_AUTH_URL);
+  const adminPasswordMinimumLength = isLocalDevDocker ? 10 : 12;
+  const passwordIssue = getAdminPasswordIssue(
+    adminPassword,
+    adminPasswordMinimumLength,
+  );
+  if (isProduction && passwordIssue) {
     throw new Error(
-      "ADMIN_DEFAULT_PASSWORD masih memakai nilai default atau terlalu lemah. Gunakan password kuat sebelum seeding produksi.",
+      `ADMIN_DEFAULT_PASSWORD tidak memenuhi kebijakan keamanan: ${passwordIssue}. Gunakan kata sandi kuat minimal ${adminPasswordMinimumLength} karakter yang memuat huruf dan angka serta bukan placeholder sebelum seeding produksi.`,
+    );
+  }
+  if (!isProduction && passwordIssue) {
+    console.warn(
+      `[seed] Peringatan: ADMIN_DEFAULT_PASSWORD ${passwordIssue}. Untuk produksi, gunakan kata sandi kuat dan jangan memakai placeholder.`,
     );
   }
 
@@ -827,6 +901,11 @@ async function main() {
   }
 
   const shouldSeedDemo = process.env.SEED_DEMO === "true";
+  if (isProduction && shouldSeedDemo) {
+    console.warn(
+      "[seed] PERINGATAN: SEED_DEMO=true aktif di NODE_ENV=production. Data demo termasuk akun siswa dengan kata sandi umum hanya untuk pengembangan lokal; jangan aktifkan di server produksi dan set SEED_DEMO=false.",
+    );
+  }
   if (shouldSeedDemo) {
     await ensureSeedAssets();
   }

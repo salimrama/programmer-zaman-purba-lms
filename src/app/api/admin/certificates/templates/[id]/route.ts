@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@/generated/prisma/client";
 import {
   actionErrorResponse,
   AdminActionError,
@@ -9,12 +10,17 @@ import { saveCertificateTemplateWithAssignments } from "@/app/admin/_lib/certifi
 import { verifyTemplateBackground } from "@/app/admin/_lib/certificate-template";
 import { cleanupStorageFiles } from "@/app/admin/_lib/material-service";
 import { certificateTemplateSchema } from "@/app/admin/_lib/validation";
-import { createAuditLog } from "@/lib/audit";
 import {
   evaluateCertificateTemplateDeletion,
   parseCertificateLayoutConfig,
 } from "@/lib/certificate-template";
+import { requireSameOrigin } from "@/lib/security/http";
 import { prisma } from "@/lib/db";
+
+const TEMPLATE_DELETE_TX_OPTIONS = {
+  timeout: 20_000,
+  maxWait: 5_000,
+} as const;
 
 async function handleUpdate(
   request: Request,
@@ -77,9 +83,14 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;
@@ -88,86 +99,90 @@ export async function DELETE(
   const { id } = await context.params;
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
-      const template = await tx.certificateTemplate.findUnique({
-        where: { id },
-        include: {
-          courses: {
-            select: { id: true },
-          },
-        },
-      });
-      if (!template) {
-        throw new AdminActionError("Template sertifikat tidak ditemukan", 404);
-      }
-
-      const initialLinkedIds = template.courses
-        .map((course) => course.id)
-        .sort();
-      for (const courseId of initialLinkedIds) {
-        await tx.$queryRaw`
-          SELECT id FROM "course" WHERE id = ${courseId} FOR UPDATE
-        `;
-      }
-
-      const linkedCourses =
-        initialLinkedIds.length > 0
-          ? await tx.course.findMany({
-              where: { id: { in: initialLinkedIds } },
-              select: {
-                id: true,
-                code: true,
-                title: true,
-                status: true,
-                certificateTemplateId: true,
-              },
-            })
-          : [];
-      const currentlyLinkedCourses = linkedCourses.filter(
-        (course) => course.certificateTemplateId === id,
-      );
-      const linkedCourseIds = currentlyLinkedCourses.map((course) => course.id);
-      const usedByCertificates =
-        linkedCourseIds.length > 0
-          ? await tx.certificate.count({
-              where: {
-                courseId: { in: linkedCourseIds },
-              },
-            })
-          : 0;
-      const deletion = evaluateCertificateTemplateDeletion({
-        templateName: template.name,
-        linkedCourses: currentlyLinkedCourses,
-        certificateCount: usedByCertificates,
-      });
-      if (!deletion.ok) {
-        throw new AdminActionError(deletion.message, deletion.status);
-      }
-
-      if (linkedCourseIds.length > 0) {
-        await tx.course.updateMany({
-          where: { id: { in: linkedCourseIds } },
-          data: {
-            certificateTemplateId: null,
-            hasCertificateTemplate: false,
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const template = await tx.certificateTemplate.findUnique({
+          where: { id },
+          include: {
+            courses: {
+              select: { id: true },
+            },
           },
         });
-        for (const course of deletion.draftCourses) {
-          await createAuditLog(
-            {
+        if (!template) {
+          throw new AdminActionError("Template sertifikat tidak ditemukan", 404);
+        }
+
+        const initialLinkedIds = template.courses
+          .map((course) => course.id)
+          .sort();
+        if (initialLinkedIds.length > 0) {
+          await tx.$queryRaw`
+            SELECT id FROM "course"
+            WHERE id IN (${Prisma.join(initialLinkedIds)})
+            ORDER BY id
+            FOR UPDATE
+          `;
+        }
+
+        const linkedCourses =
+          initialLinkedIds.length > 0
+            ? await tx.course.findMany({
+                where: { id: { in: initialLinkedIds } },
+                select: {
+                  id: true,
+                  code: true,
+                  title: true,
+                  status: true,
+                  certificateTemplateId: true,
+                },
+              })
+            : [];
+        const currentlyLinkedCourses = linkedCourses.filter(
+          (course) => course.certificateTemplateId === id,
+        );
+        const linkedCourseIds = currentlyLinkedCourses.map(
+          (course) => course.id,
+        );
+        const usedByCertificates =
+          linkedCourseIds.length > 0
+            ? await tx.certificate.count({
+                where: {
+                  courseId: { in: linkedCourseIds },
+                },
+              })
+            : 0;
+        const deletion = evaluateCertificateTemplateDeletion({
+          templateName: template.name,
+          linkedCourses: currentlyLinkedCourses,
+          certificateCount: usedByCertificates,
+        });
+        if (!deletion.ok) {
+          throw new AdminActionError(deletion.message, deletion.status);
+        }
+
+        const auditEntries: Prisma.AuditLogCreateManyInput[] = [];
+
+        if (linkedCourseIds.length > 0) {
+          await tx.course.updateMany({
+            where: { id: { in: linkedCourseIds } },
+            data: {
+              certificateTemplateId: null,
+              hasCertificateTemplate: false,
+            },
+          });
+          for (const course of deletion.draftCourses) {
+            auditEntries.push({
               actorId: admin.id,
               action: "Melepas template sertifikat dari kelas",
               target: course.title,
               detail: `Kelas ${course.title} (${course.code}) dilepas dari template "${template.name}" karena template dihapus`,
-            },
-            tx,
-          );
+            });
+          }
         }
-      }
 
-      await tx.certificateTemplate.delete({ where: { id } });
-      await createAuditLog(
-        {
+        await tx.certificateTemplate.delete({ where: { id } });
+        auditEntries.push({
           actorId: admin.id,
           action: "Menghapus template sertifikat",
           target: template.name,
@@ -178,19 +193,20 @@ export async function DELETE(
                   .join(", ")}`
               : ""
           }`,
-        },
-        tx,
-      );
+        });
+        await tx.auditLog.createMany({ data: auditEntries });
 
-      const otherReferences = await tx.certificateTemplate.count({
-        where: { bgImagePath: template.bgImagePath },
-      });
-      return {
-        name: template.name,
-        bgImagePath:
-          otherReferences === 0 ? template.bgImagePath : null,
-      };
-    });
+        const otherReferences = await tx.certificateTemplate.count({
+          where: { bgImagePath: template.bgImagePath },
+        });
+        return {
+          name: template.name,
+          bgImagePath:
+            otherReferences === 0 ? template.bgImagePath : null,
+        };
+      },
+      TEMPLATE_DELETE_TX_OPTIONS,
+    );
 
     if (result.bgImagePath?.startsWith("templates/")) {
       await cleanupStorageFiles([result.bgImagePath]);

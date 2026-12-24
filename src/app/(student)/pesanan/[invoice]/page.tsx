@@ -51,7 +51,7 @@ function detailSubtitle(status: string) {
     case "APPROVED":
       return "Pembayaran sudah terverifikasi. Rincian transaksi dan akses kelas ada di bawah ini.";
     case "REJECTED":
-      return "Pembayaran sebelumnya ditolak. Unggah ulang bukti transfer agar pesanan bisa diverifikasi.";
+      return "Pembayaran ditolak dan pesanan ini sudah final. Buat pesanan baru untuk mencoba lagi.";
     case "EXPIRED":
       return "Pesanan ini sudah kedaluwarsa karena melewati batas pembayaran 24 jam.";
     case "CANCELLED":
@@ -385,8 +385,8 @@ export default async function OrderDetailPage({
               </div>
 
               {(effectiveStatus === "PENDING_PAYMENT" ||
-                order.status === "REJECTED" ||
-                ((effectiveStatus === "EXPIRED" ||
+                ((order.status === "REJECTED" ||
+                  effectiveStatus === "EXPIRED" ||
                   effectiveStatus === "CANCELLED") &&
                   reorderHref)) && (
                 <div className="mt-5 flex flex-wrap gap-3 border-t border-subtle pt-5">
@@ -403,16 +403,16 @@ export default async function OrderDetailPage({
                       <ArrowRight aria-hidden="true" className="h-4 w-4" />
                     </Link>
                   )}
-                  {order.status === "REJECTED" && (
+                  {order.status === "REJECTED" && reorderHref && (
                     <Link
-                      href={`/pesanan/${order.invoiceNumber}/bayar`}
+                      href={reorderHref}
                       className={buttonVariants({
                         variant: "primary",
                         size: "sm",
                         className: "px-5",
                       })}
                     >
-                      Unggah ulang bukti
+                      Buat pesanan baru
                       <ArrowRight aria-hidden="true" className="h-4 w-4" />
                     </Link>
                   )}
@@ -570,13 +570,13 @@ export default async function OrderDetailPage({
                     Belum ada bukti pembayaran
                   </p>
                   <p className="mt-1 text-xs text-muted">
-                    {effectiveStatus === "PENDING_PAYMENT" ||
-                    order.status === "REJECTED"
+                    {effectiveStatus === "PENDING_PAYMENT"
                       ? "Unggah foto bukti transfer agar pesanan bisa diverifikasi admin."
-                      : "Bukti transfer tidak tersedia untuk pesanan ini."}
+                      : order.status === "REJECTED"
+                        ? "Pembayaran ditolak dan pesanan ini sudah final. Buat pesanan baru untuk mencoba lagi."
+                        : "Bukti transfer tidak tersedia untuk pesanan ini."}
                   </p>
-                  {(effectiveStatus === "PENDING_PAYMENT" ||
-                    order.status === "REJECTED") && (
+                  {effectiveStatus === "PENDING_PAYMENT" && (
                     <Link
                       href={`/pesanan/${order.invoiceNumber}/bayar`}
                       className={buttonVariants({
@@ -586,6 +586,18 @@ export default async function OrderDetailPage({
                       })}
                     >
                       Unggah bukti
+                    </Link>
+                  )}
+                  {order.status === "REJECTED" && reorderHref && (
+                    <Link
+                      href={reorderHref}
+                      className={buttonVariants({
+                        variant: "primary",
+                        size: "sm",
+                        className: "mt-4 px-5",
+                      })}
+                    >
+                      Buat pesanan baru
                     </Link>
                   )}
                 </div>

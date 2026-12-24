@@ -9,6 +9,12 @@ import {
   getClientIp,
   rateLimitResponse,
 } from "@/lib/security/rate-limit";
+import {
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
+
+const CONTACT_REQUEST_MAX_BYTES = 32 * 1024;
 
 const contactSchema = z.object({
   senderName: z
@@ -30,6 +36,11 @@ const contactSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const rate = checkRateLimit({
     key: `contact:${getClientIp(request)}`,
     limit: 10,
@@ -39,25 +50,12 @@ export async function POST(request: Request) {
     return rateLimitResponse(rate.retryAfterSeconds);
   }
 
-  const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(contentLength) && contentLength > 32 * 1024) {
-    return NextResponse.json(
-      { error: "Pesan terlalu besar. Maksimal 5000 karakter." },
-      { status: 413 },
-    );
+  const body = await readJsonBodyLimited(request, CONTACT_REQUEST_MAX_BYTES);
+  if (!body.ok) {
+    return body.response;
   }
 
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Format permintaan tidak valid." },
-      { status: 400 },
-    );
-  }
-
-  const parsed = contactSchema.safeParse(payload);
+  const parsed = contactSchema.safeParse(body.data);
   if (!parsed.success) {
     return NextResponse.json(
       {

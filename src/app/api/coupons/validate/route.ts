@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { validateCouponForProduct } from "@/lib/payment/coupon";
-import { jsonError, readJsonBody } from "@/lib/payment/http";
+import { jsonError } from "@/lib/payment/http";
+import {
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
 import { loadCourseProduct, loadPackageProduct } from "@/lib/payment/products";
 import { getRequestStudent } from "@/lib/payment/student";
 import {
@@ -33,6 +37,11 @@ const validateCouponSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const rate = checkRateLimit({
     key: `coupon:${getClientIp(request)}`,
     limit: 30,
@@ -50,8 +59,12 @@ export async function POST(request: Request) {
     return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
   }
 
-  const body = await readJsonBody(request);
-  if (!body) {
+  const bodyResult = await readJsonBodyLimited(request, 16 * 1024);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.data;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return jsonError("Data permintaan tidak valid.", 400);
   }
 

@@ -11,6 +11,7 @@ import { sendOperationalEmail } from "@/app/admin/_lib/email";
 import { prisma } from "@/lib/db";
 import { createAuditLog } from "@/lib/audit";
 import { createNotification } from "@/lib/notify";
+import { resolveOrderCourseIds } from "@/lib/payment/order-courses";
 import { formatRupiah } from "@/lib/utils";
 
 export async function PATCH(
@@ -57,7 +58,34 @@ export async function PATCH(
               totalAmount: true,
               status: true,
               userId: true,
+              courseId: true,
+              couponId: true,
               timelineLogs: true,
+              course: { select: { id: true, title: true } },
+              package: {
+                select: {
+                  id: true,
+                  title: true,
+                  packageCourses: {
+                    orderBy: { order: "asc" },
+                    select: {
+                      courseId: true,
+                      order: true,
+                      course: { select: { title: true } },
+                    },
+                  },
+                },
+              },
+              orderCourses: {
+                orderBy: { orderIndex: "asc" },
+                select: {
+                  courseId: true,
+                  orderIndex: true,
+                  titleSnapshot: true,
+                  priceSnapshot: true,
+                  course: { select: { title: true } },
+                },
+              },
               user: { select: { name: true, email: true } },
             },
           },
@@ -220,6 +248,61 @@ export async function PATCH(
         return { invoice, status: "PROCESSING" as const, refundedAmount, finalPercent };
       }
 
+      await tx.$queryRaw`
+        SELECT id FROM "user" WHERE id = ${refund.order.userId} FOR UPDATE
+      `;
+
+      const snapshotCourseIds = resolveOrderCourseIds(refund.order);
+      const enrollmentsToRevoke = await tx.enrollment.findMany({
+        where: {
+          userId: refund.order.userId,
+          OR: [
+            { orderId: refund.order.id },
+            ...(snapshotCourseIds.length > 0
+              ? [
+                  {
+                    orderId: null,
+                    courseId: { in: snapshotCourseIds },
+                  },
+                ]
+              : []),
+          ],
+        },
+        select: { id: true, courseId: true },
+      });
+
+      if (enrollmentsToRevoke.length > 0) {
+        await tx.enrollment.updateMany({
+          where: {
+            id: { in: enrollmentsToRevoke.map((enrollment) => enrollment.id) },
+          },
+          data: { status: "REVOKED" },
+        });
+      }
+
+      const revokedCourseIds = Array.from(
+        new Set(enrollmentsToRevoke.map((enrollment) => enrollment.courseId)),
+      );
+      if (revokedCourseIds.length > 0) {
+        await tx.certificate.updateMany({
+          where: {
+            userId: refund.order.userId,
+            courseId: { in: revokedCourseIds },
+          },
+          data: { revokedAt: now, activeKey: null },
+        });
+      }
+
+      if (refund.order.couponId) {
+        await tx.coupon.updateMany({
+          where: {
+            id: refund.order.couponId,
+            usedCount: { gt: 0 },
+          },
+          data: { usedCount: { decrement: 1 } },
+        });
+      }
+
       await tx.refundRequest.update({
         where: { id: refund.id },
         data: {
@@ -242,11 +325,6 @@ export async function PATCH(
             `Dana dikembalikan ${finalPercent}% (${formatRupiah(refundedAmount)})`,
           ),
         },
-      });
-
-      await tx.enrollment.updateMany({
-        where: { orderId: refund.order.id },
-        data: { status: "REVOKED" },
       });
 
       await createNotification(

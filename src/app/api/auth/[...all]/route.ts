@@ -6,12 +6,24 @@ import {
   getClientIp,
   rateLimitResponse,
 } from "@/lib/security/rate-limit";
+import { ensureRequestBodyWithinLimit } from "@/lib/security/http";
 
 const handlers = toNextJsHandler(auth);
-const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d).{8,128}$/;
+const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)[\s\S]{8,128}$/;
+const PASSWORD_POLICY_MESSAGE =
+  "Password minimal 8 karakter serta harus memuat huruf dan angka.";
 
-function isBlockedAuthPath(pathname: string) {
-  return pathname === "/api/auth/admin" || pathname.startsWith("/api/auth/admin/");
+function normalizedPath(pathname: string) {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+}
+
+function isBlockedAdminAuthPath(pathname: string) {
+  const path = normalizedPath(pathname);
+  return path === "/api/auth/admin" || path.startsWith("/api/auth/admin/");
+}
+
+function isBlockedUserUpdatePath(pathname: string) {
+  return normalizedPath(pathname) === "/api/auth/update-user";
 }
 
 function shouldSkipRateLimit(pathname: string) {
@@ -26,9 +38,10 @@ function limitAuthRequest(request: Request, pathname: string) {
   if (shouldSkipRateLimit(pathname)) {
     return { allowed: true, remaining: 120, retryAfterSeconds: 0 };
   }
-  const isCredentialEndpoint = /sign-in|sign-up|two-factor|forget|reset/i.test(
-    pathname,
-  );
+  const isCredentialEndpoint =
+    /sign-in|sign-up|two-factor|forget|reset|change-password|verify-password/i.test(
+      pathname,
+    );
   const ip = getClientIp(request);
   return checkRateLimit({
     key: `auth:${isCredentialEndpoint ? "credential" : "general"}:${ip}`,
@@ -37,19 +50,31 @@ function limitAuthRequest(request: Request, pathname: string) {
   });
 }
 
-async function validateSignUpPassword(request: Request) {
-  if (!new URL(request.url).pathname.endsWith("/sign-up/email")) {
+function passwordFieldForPath(pathname: string): "password" | "newPassword" | null {
+  const path = normalizedPath(pathname);
+  if (path.endsWith("/sign-up/email")) {
+    return "password";
+  }
+  if (path.endsWith("/change-password") || path.endsWith("/reset-password")) {
+    return "newPassword";
+  }
+  return null;
+}
+
+async function validatePasswordPolicy(request: Request) {
+  const pathname = new URL(request.url).pathname;
+  const field = passwordFieldForPath(pathname);
+  if (!field) {
     return null;
   }
   try {
-    const payload = (await request.clone().json()) as { password?: unknown };
-    const password = payload?.password;
+    const payload = (await request.clone().json()) as Record<string, unknown>;
+    const password = payload?.[field];
     if (typeof password !== "string" || !PASSWORD_PATTERN.test(password)) {
       return NextResponse.json(
         {
           code: "INVALID_PASSWORD",
-          message:
-            "Password minimal 8 karakter serta harus memuat huruf dan angka.",
+          message: PASSWORD_POLICY_MESSAGE,
         },
         { status: 400 },
       );
@@ -68,9 +93,18 @@ async function handleAuthRequest(
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
 ) {
   const pathname = new URL(request.url).pathname;
-  if (isBlockedAuthPath(pathname)) {
+  if (isBlockedAdminAuthPath(pathname)) {
     return NextResponse.json(
       { error: "Endpoint admin bawaan tidak tersedia." },
+      { status: 403 },
+    );
+  }
+  if (isBlockedUserUpdatePath(pathname)) {
+    return NextResponse.json(
+      {
+        error:
+          "Endpoint ubah profil ini tidak tersedia. Gunakan halaman profil untuk mengubah data akun.",
+      },
       { status: 403 },
     );
   }
@@ -80,8 +114,18 @@ async function handleAuthRequest(
     return rateLimitResponse(rate.retryAfterSeconds);
   }
 
+  if (method === "POST" || method === "PATCH" || method === "PUT") {
+    const bodyLimitError = await ensureRequestBodyWithinLimit(
+      request,
+      64 * 1024,
+    );
+    if (bodyLimitError) {
+      return bodyLimitError;
+    }
+  }
+
   if (method === "POST") {
-    const invalidPassword = await validateSignUpPassword(request);
+    const invalidPassword = await validatePasswordPolicy(request);
     if (invalidPassword) {
       return invalidPassword;
     }

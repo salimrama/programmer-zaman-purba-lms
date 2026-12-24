@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import {
   deleteStorageFile,
   MAX_IMAGE_SIZE_BYTES,
+  normalizeStoragePath,
   saveUploadedFile,
   validateFileUpload,
 } from "@/lib/storage";
@@ -17,6 +18,12 @@ import {
   getClientIp,
   rateLimitResponse,
 } from "@/lib/security/rate-limit";
+import {
+  readFormDataBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
+
+const AVATAR_REQUEST_MAX_BYTES = 3 * 1024 * 1024;
 
 const MIME_EXTENSIONS: Record<string, string[]> = {
   "image/jpeg": ["jpg", "jpeg"],
@@ -26,6 +33,11 @@ const MIME_EXTENSIONS: Record<string, string[]> = {
 
 export async function POST(request: Request) {
   try {
+    const originError = requireSameOrigin(request);
+    if (originError) {
+      return originError;
+    }
+
     const rate = checkRateLimit({
       key: `avatar:${getClientIp(request)}`,
       limit: 20,
@@ -35,19 +47,19 @@ export async function POST(request: Request) {
       return rateLimitResponse(rate.retryAfterSeconds);
     }
 
-    const contentLength = Number(request.headers.get("content-length") ?? "0");
-    if (Number.isFinite(contentLength) && contentLength > 3 * 1024 * 1024) {
-      throw new ApiError("Ukuran unggahan terlalu besar. Maksimal 2 MB", 413);
-    }
-
     const user = await requireApiSession();
 
-    let formData: FormData;
-    try {
-      formData = await request.formData();
-    } catch {
+    const bodyResult = await readFormDataBodyLimited(
+      request,
+      AVATAR_REQUEST_MAX_BYTES,
+    );
+    if (!bodyResult.ok) {
+      if (bodyResult.response.status === 413) {
+        throw new ApiError("Ukuran unggahan terlalu besar. Maksimal 2 MB", 413);
+      }
       throw new ApiError("Format unggahan tidak valid", 400);
     }
+    const formData = bodyResult.formData;
 
     const file = formData.get("avatar");
     if (!(file instanceof File)) {
@@ -115,15 +127,34 @@ export async function POST(request: Request) {
     });
 
     const previousImage = current?.image;
-    if (
-      previousImage &&
-      previousImage.startsWith("avatars/") &&
-      previousImage !== storedPath
-    ) {
+    if (previousImage && previousImage !== storedPath) {
+      let safePreviousImage: string | null = null;
       try {
-        await deleteStorageFile(previousImage);
+        const normalizedPrevious = normalizeStoragePath(previousImage);
+        if (
+          normalizedPrevious === previousImage &&
+          normalizedPrevious.startsWith("avatars/")
+        ) {
+          safePreviousImage = normalizedPrevious;
+        }
       } catch {
-        // Berkas lama yang gagal dihapus tidak menghalangi pembaruan avatar.
+        safePreviousImage = null;
+      }
+
+      if (safePreviousImage) {
+        try {
+          const otherReferences = await prisma.user.count({
+            where: {
+              image: safePreviousImage,
+              id: { not: user.id },
+            },
+          });
+          if (otherReferences === 0) {
+            await deleteStorageFile(safePreviousImage);
+          }
+        } catch {
+          // Berkas lama yang gagal dihapus tidak menghalangi pembaruan avatar.
+        }
       }
     }
 

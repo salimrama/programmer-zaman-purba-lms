@@ -230,6 +230,9 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
   const [twoFactorStep, setTwoFactorStep] = useState<
     "password" | "verify" | "disable"
   >("password");
+  const [twoFactorDisableMethod, setTwoFactorDisableMethod] = useState<
+    "totp" | "backup"
+  >("totp");
   const [twoFactorPassword, setTwoFactorPassword] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [totpData, setTotpData] = useState<{
@@ -289,6 +292,7 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
 
   function resetTwoFactorState() {
     setTwoFactorStep("password");
+    setTwoFactorDisableMethod("totp");
     setTwoFactorPassword("");
     setTwoFactorCode("");
     setTotpData(null);
@@ -509,12 +513,61 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
       setTwoFactorError("Kata sandi wajib diisi");
       return;
     }
+    if (twoFactorStep === "disable") {
+      const codeValue = twoFactorCode.trim();
+      if (twoFactorDisableMethod === "totp" && !/^\d{6}$/.test(codeValue)) {
+        setTwoFactorError("Kode verifikasi harus 6 digit angka");
+        return;
+      }
+      if (
+        twoFactorDisableMethod === "backup" &&
+        !/^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/.test(codeValue)
+      ) {
+        setTwoFactorError("Masukkan kode cadangan dengan format xxxxx-xxxxx");
+        return;
+      }
+    }
 
     setTwoFactorBusy(true);
     setTwoFactorError(null);
 
     try {
       if (twoFactorStep === "disable") {
+        const verifyEndpoint =
+          twoFactorDisableMethod === "totp"
+            ? "/api/auth/two-factor/verify-totp"
+            : "/api/auth/two-factor/verify-backup-code";
+        const verifyResponse = await fetch(verifyEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ code: twoFactorCode.trim() }),
+        });
+        const verifyPayload: unknown = await verifyResponse
+          .json()
+          .catch(() => null);
+        if (!verifyResponse.ok) {
+          const message = getAuthResponseMessage(verifyPayload);
+          const lowerMessage = message.toLowerCase();
+          if (
+            verifyResponse.status === 429 ||
+            lowerMessage.includes("locked") ||
+            lowerMessage.includes("too many")
+          ) {
+            throw new Error(
+              "Terlalu banyak percobaan. Tunggu beberapa saat, lalu coba lagi.",
+            );
+          }
+          if (twoFactorDisableMethod === "backup") {
+            throw new Error(
+              "Kode cadangan tidak valid atau sudah pernah dipakai",
+            );
+          }
+          throw new Error(
+            "Kode verifikasi tidak valid. Periksa kembali kode di aplikasi autentikator",
+          );
+        }
+
         const response = await fetch("/api/auth/two-factor/disable", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -527,7 +580,9 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
           if (message.toLowerCase().includes("invalid password")) {
             throw new Error("Kata sandi saat ini tidak sesuai");
           }
-          throw new Error(message || "Gagal menonaktifkan verifikasi dua langkah");
+          throw new Error(
+            message || "Gagal menonaktifkan verifikasi dua langkah",
+          );
         }
         setProfile((current) => ({
           ...current,
@@ -1193,7 +1248,7 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
           twoFactorStep === "verify"
             ? "Masukkan 6 digit kode dari aplikasi autentikator."
             : twoFactorStep === "disable"
-              ? "Masukkan kata sandi akunmu untuk mematikan verifikasi dua langkah."
+              ? "Masukkan kata sandi dan kode verifikasi untuk mematikan verifikasi dua langkah."
               : "Masukkan kata sandi akunmu untuk melanjutkan."
         }
       >
@@ -1350,6 +1405,118 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
               </Button>
             </div>
           </form>
+        ) : twoFactorStep === "disable" ? (
+          <form
+            onSubmit={(event) => void handleTwoFactorPasswordSubmit(event)}
+            noValidate
+          >
+            <div className="space-y-4">
+              <PasswordInput
+                id="two-factor-password"
+                label="Kata sandi saat ini"
+                value={twoFactorPassword}
+                onChange={(value) => {
+                  setTwoFactorPassword(value);
+                  if (twoFactorError) {
+                    setTwoFactorError(null);
+                  }
+                }}
+                autoComplete="current-password"
+              />
+
+              {twoFactorDisableMethod === "totp" ? (
+                <Input
+                  id="two-factor-disable-code"
+                  label="Kode verifikasi 6 digit"
+                  value={twoFactorCode}
+                  onChange={(event) => {
+                    setTwoFactorCode(
+                      event.target.value.replace(/\D/g, "").slice(0, 6),
+                    );
+                    if (twoFactorError) {
+                      setTwoFactorError(null);
+                    }
+                  }}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="000000"
+                />
+              ) : (
+                <Input
+                  id="two-factor-disable-backup-code"
+                  label="Kode cadangan"
+                  value={twoFactorCode}
+                  onChange={(event) => {
+                    setTwoFactorCode(
+                      event.target.value
+                        .replace(/[^A-Za-z0-9-]/g, "")
+                        .slice(0, 11),
+                    );
+                    if (twoFactorError) {
+                      setTwoFactorError(null);
+                    }
+                  }}
+                  autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="xxxxx-xxxxx"
+                  className="font-mono tracking-[0.15em]"
+                />
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTwoFactorDisableMethod(
+                    twoFactorDisableMethod === "totp" ? "backup" : "totp",
+                  );
+                  setTwoFactorCode("");
+                  setTwoFactorError(null);
+                }}
+                className="inline-flex min-h-11 items-center text-xs font-semibold text-ink underline underline-offset-2"
+              >
+                {twoFactorDisableMethod === "totp"
+                  ? "Gunakan kode cadangan"
+                  : "Gunakan kode autentikator"}
+              </button>
+
+              {twoFactorError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-[#a6261e] bg-[#f7dcd8] px-4 py-2.5 text-xs text-[#a6261e]"
+                >
+                  {twoFactorError}
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap justify-end gap-3">
+              <Button
+                variant="secondary"
+                onClick={() => handleTwoFactorOpenChange(false)}
+                disabled={twoFactorBusy}
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={twoFactorBusy}
+              >
+                {twoFactorBusy ? (
+                  <>
+                    <Loader2
+                      aria-hidden="true"
+                      className="h-4 w-4 animate-spin"
+                    />
+                    Memproses...
+                  </>
+                ) : (
+                  "Nonaktifkan"
+                )}
+              </Button>
+            </div>
+          </form>
         ) : (
           <form
             onSubmit={(event) => void handleTwoFactorPasswordSubmit(event)}
@@ -1369,12 +1536,10 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
               autoComplete="current-password"
             />
 
-            {twoFactorStep === "password" && (
-              <p className="mt-4 rounded-xl bg-[#eae7df] px-4 py-2.5 text-xs text-muted">
-                Setelah kata sandi benar, kamu akan menerima kode manual
-                autentikator dan kode cadangan untuk menyelesaikan aktivasi.
-              </p>
-            )}
+            <p className="mt-4 rounded-xl bg-[#eae7df] px-4 py-2.5 text-xs text-muted">
+              Setelah kata sandi benar, kamu akan menerima kode manual
+              autentikator dan kode cadangan untuk menyelesaikan aktivasi.
+            </p>
 
             <div className="mt-5 flex flex-wrap justify-end gap-3">
               <Button
@@ -1384,11 +1549,7 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
               >
                 Batal
               </Button>
-              <Button
-                type="submit"
-                variant={twoFactorStep === "disable" ? "danger" : "primary"}
-                disabled={twoFactorBusy}
-              >
+              <Button type="submit" disabled={twoFactorBusy}>
                 {twoFactorBusy ? (
                   <>
                     <Loader2
@@ -1397,8 +1558,6 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
                     />
                     Memproses...
                   </>
-                ) : twoFactorStep === "disable" ? (
-                  "Nonaktifkan"
                 ) : (
                   "Lanjutkan"
                 )}

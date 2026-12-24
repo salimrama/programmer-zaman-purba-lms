@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { jsonError, readJsonBody } from "@/lib/payment/http";
+import { jsonError } from "@/lib/payment/http";
+import {
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
 import { getPaymentGateway } from "@/lib/payment";
 import { notifyActiveAdmins } from "@/lib/payment/notifications";
+import { resolveOrderCourseIds } from "@/lib/payment/order-courses";
 import {
   appendTimelineLog,
   calculateRecommendedRefundPercent,
@@ -39,6 +44,11 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ invoice: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const { invoice } = await context.params;
   const student = await getRequestStudent(request);
 
@@ -49,8 +59,12 @@ export async function POST(
     return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
   }
 
-  const body = await readJsonBody(request);
-  if (!body) {
+  const bodyResult = await readJsonBodyLimited(request, 16 * 1024);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.data;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return jsonError("Data permintaan tidak valid.", 400);
   }
 
@@ -76,7 +90,31 @@ export async function POST(
       const order = await tx.order.findUnique({
         where: { invoiceNumber: invoice },
         include: {
-          enrollments: { select: { progressPercent: true } },
+          course: { select: { id: true, title: true } },
+          package: {
+            select: {
+              id: true,
+              title: true,
+              packageCourses: {
+                orderBy: { order: "asc" },
+                select: {
+                  courseId: true,
+                  order: true,
+                  course: { select: { title: true } },
+                },
+              },
+            },
+          },
+          orderCourses: {
+            orderBy: { orderIndex: "asc" },
+            select: {
+              courseId: true,
+              orderIndex: true,
+              titleSnapshot: true,
+              priceSnapshot: true,
+              course: { select: { title: true } },
+            },
+          },
           refundRequest: { select: { id: true } },
         },
       });
@@ -121,12 +159,23 @@ export async function POST(
         );
       }
 
+      const courseIds = resolveOrderCourseIds(order);
+      const progressEnrollments =
+        courseIds.length > 0
+          ? await tx.enrollment.findMany({
+              where: {
+                userId: order.userId,
+                courseId: { in: courseIds },
+              },
+              select: { progressPercent: true },
+            })
+          : [];
       const averageProgress =
-        order.enrollments.length > 0
-          ? order.enrollments.reduce(
+        progressEnrollments.length > 0
+          ? progressEnrollments.reduce(
               (total, enrollment) => total + enrollment.progressPercent,
               0,
-            ) / order.enrollments.length
+            ) / progressEnrollments.length
           : 0;
       const progressAtRequest =
         Math.round(Math.max(0, Math.min(100, averageProgress)) * 100) / 100;

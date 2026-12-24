@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { jsonError } from "@/lib/payment/http";
 import { appendTimelineLog, getOrderStatusMeta } from "@/lib/payment/order-utils";
 import { getRequestStudent } from "@/lib/payment/student";
+import { requireSameOrigin } from "@/lib/security/http";
 
 const CANCELLABLE_STATUSES = new Set(["PENDING_PAYMENT", "PENDING_VERIFICATION"]);
 
@@ -20,6 +21,11 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ invoice: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const { invoice } = await context.params;
   const student = await getRequestStudent(request);
 

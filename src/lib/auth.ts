@@ -5,6 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { admin, twoFactor } from "better-auth/plugins";
 import { adminAc, defaultAc, userAc } from "better-auth/plugins/admin/access";
 import { prisma } from "@/lib/db";
+import { sendTemplateEmail } from "@/lib/mailer";
 import { generateCode } from "@/lib/sequence";
 
 const adminRoles = ["ADMIN", "SUPER_ADMIN"];
@@ -17,29 +18,146 @@ const adminRestrictedAc = defaultAc.newRole({
 const isBuildPhase =
   process.env.NEXT_PHASE === "phase-production-build" ||
   process.env.npm_lifecycle_event === "build";
-const configuredAuthSecret = process.env.BETTER_AUTH_SECRET;
-if (configuredAuthSecret && configuredAuthSecret.length < 32) {
-  console.warn(
-    "[auth] Peringatan: BETTER_AUTH_SECRET kurang dari 32 karakter. Gunakan hasil `openssl rand -base64 32` untuk setup yang aman.",
+const isProductionRuntime =
+  process.env.NODE_ENV === "production" && !isBuildPhase;
+const configuredAuthSecret = process.env.BETTER_AUTH_SECRET?.trim() || undefined;
+const configuredAuthUrl = process.env.BETTER_AUTH_URL?.trim() || undefined;
+
+function parseHttpUrl(value: string | undefined): URL | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalHostname(hostname: string) {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized.endsWith(".localhost")
   );
 }
+
+function isWeakOrPlaceholderSecret(value: string) {
+  const lower = value.toLowerCase();
+  return (
+    value.length < 32 ||
+    /[<>]/.test(value) ||
+    /ganti[-_ ]?(dengan|secret|password)|change[-_ ]?me|changeme|placeholder|contoh|example|dummy|secret[-_ ]?here|your[-_ ]?secret|minimal[-_ ]?32|acak[-_ ]?minimal/.test(
+      lower,
+    ) ||
+    new Set(value).size < 8
+  );
+}
+
+const parsedAuthUrl = parseHttpUrl(configuredAuthUrl);
+
+if (isProductionRuntime) {
+  if (!configuredAuthSecret) {
+    throw new Error(
+      "BETTER_AUTH_SECRET wajib diisi di .env untuk produksi. Gunakan secret acak minimal 32 karakter (openssl rand -base64 32).",
+    );
+  }
+  if (isWeakOrPlaceholderSecret(configuredAuthSecret)) {
+    throw new Error(
+      "BETTER_AUTH_SECRET masih memakai placeholder atau terlalu lemah. Gunakan secret acak minimal 32 karakter (openssl rand -base64 32).",
+    );
+  }
+  if (configuredAuthUrl) {
+    if (!parsedAuthUrl) {
+      throw new Error(
+        "BETTER_AUTH_URL tidak valid. Gunakan URL lengkap http(s)://host tanpa slash akhir.",
+      );
+    }
+    if (
+      !isLocalHostname(parsedAuthUrl.hostname) &&
+      parsedAuthUrl.protocol !== "https:"
+    ) {
+      throw new Error(
+        "BETTER_AUTH_URL untuk host non-local di produksi wajib memakai https://.",
+      );
+    }
+  }
+} else if (configuredAuthSecret && isWeakOrPlaceholderSecret(configuredAuthSecret)) {
+  console.warn(
+    "[auth] Peringatan: BETTER_AUTH_SECRET masih lemah/placeholder atau kurang dari 32 karakter. Gunakan hasil `openssl rand -base64 32` untuk setup yang aman.",
+  );
+}
+
+const useSecureCookies = parsedAuthUrl
+  ? parsedAuthUrl.protocol === "https:" ||
+    (process.env.NODE_ENV === "production" &&
+      !isLocalHostname(parsedAuthUrl.hostname))
+  : process.env.NODE_ENV === "production" && !isBuildPhase;
+
 const authSecret =
   configuredAuthSecret ||
   (isBuildPhase
     ? "build-phase-only-placeholder-secret-32-chars"
     : undefined);
 
+function getAppBaseUrl(request?: Request) {
+  if (configuredAuthUrl) {
+    return configuredAuthUrl.replace(/\/+$/, "");
+  }
+  if (request) {
+    try {
+      return new URL(request.url).origin;
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
   secret: authSecret,
-  baseURL: process.env.BETTER_AUTH_URL,
+  baseURL: configuredAuthUrl,
+  advanced: {
+    useSecureCookies,
+  },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
     maxPasswordLength: 128,
     requireEmailVerification: false,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, token }, request) => {
+      const baseUrl = getAppBaseUrl(request);
+      const resetUrl = baseUrl
+        ? `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`
+        : `/reset-password?token=${encodeURIComponent(token)}`;
+      try {
+        const result = await sendTemplateEmail("password_reset", user.email, {
+          email: user.email,
+          name: user.name ?? "",
+          resetUrl,
+        });
+        if (!result.success) {
+          console.error(
+            "[auth] Gagal mengantrekan email reset kata sandi.",
+          );
+        }
+      } catch (error) {
+        console.error(
+          "[auth] Gagal memproses email reset kata sandi:",
+          error instanceof Error ? error.message : "kesalahan tidak diketahui",
+        );
+      }
+    },
   },
   user: {
     additionalFields: {
@@ -51,12 +169,12 @@ export const auth = betterAuth({
       phone: {
         type: "string",
         required: false,
-        input: true,
+        input: false,
       },
       city: {
         type: "string",
         required: false,
-        input: true,
+        input: false,
       },
       status: {
         type: "string",
@@ -72,31 +190,31 @@ export const auth = betterAuth({
       prefWeeklySummary: {
         type: "boolean",
         required: false,
-        input: true,
+        input: false,
         defaultValue: true,
       },
       prefPromo: {
         type: "boolean",
         required: false,
-        input: true,
+        input: false,
         defaultValue: false,
       },
       prefAdminNewOrder: {
         type: "boolean",
         required: false,
-        input: true,
+        input: false,
         defaultValue: true,
       },
       prefAdminPaymentReceived: {
         type: "boolean",
         required: false,
-        input: true,
+        input: false,
         defaultValue: true,
       },
       prefAdminDailySummary: {
         type: "boolean",
         required: false,
-        input: true,
+        input: false,
         defaultValue: false,
       },
       lastActiveAt: {

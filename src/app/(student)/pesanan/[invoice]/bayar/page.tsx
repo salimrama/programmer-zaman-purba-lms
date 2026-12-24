@@ -179,7 +179,69 @@ export default async function PayOrderPage({ params }: PayOrderPageProps) {
     if (effectiveStatus === "PENDING_PAYMENT") {
       content = <PaymentClient mode="pay" payment={paymentData} />;
     } else if (order.status === "REJECTED") {
-      content = <PaymentClient mode="reupload" payment={paymentData} />;
+      content = (
+        <>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+            PEMBAYARAN
+          </p>
+          <h1 className="mt-2 font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-ink sm:text-5xl">
+            Pembayaran ditolak
+          </h1>
+          <div className="mt-8">
+            <Card className="p-6 sm:p-8">
+              <h2 className="font-serif text-2xl font-semibold tracking-tight text-ink">
+                {formatProductLabel(productType, productTitle)}
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                Pesanan {order.invoiceNumber} sudah ditolak admin dan tidak
+                dapat menerima unggah bukti transfer lagi. Silakan buat
+                pesanan baru untuk mencoba lagi.
+              </p>
+              {order.rejectionReason ? (
+                <div className="mt-4 rounded-xl border border-subtle bg-cream p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    Alasan penolakan
+                  </p>
+                  <p className="mt-1 text-sm text-ink">
+                    {order.rejectionReason}
+                  </p>
+                </div>
+              ) : null}
+              <div className="mt-5 flex flex-wrap gap-3">
+                {reorderHref ? (
+                  <Link
+                    href={reorderHref}
+                    className={buttonVariants({
+                      variant: "primary",
+                      size: "md",
+                    })}
+                  >
+                    Buat pesanan baru
+                  </Link>
+                ) : null}
+                <Link
+                  href={`/pesanan/${order.invoiceNumber}`}
+                  className={buttonVariants({
+                    variant: "secondary",
+                    size: "md",
+                  })}
+                >
+                  Lihat detail pesanan
+                </Link>
+                <Link
+                  href={backHref}
+                  className={buttonVariants({
+                    variant: "secondary",
+                    size: "md",
+                  })}
+                >
+                  {backLabel}
+                </Link>
+              </div>
+            </Card>
+          </div>
+        </>
+      );
     } else if (order.status === "PENDING_VERIFICATION") {
       content = <PaymentConfirmation payment={paymentData} />;
     } else if (

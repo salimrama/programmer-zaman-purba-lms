@@ -7,6 +7,7 @@ import {
 import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { bankAccountSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
+import { requireSameOrigin } from "@/lib/security/http";
 import { prisma } from "@/lib/db";
 
 export async function PATCH(
@@ -73,9 +74,14 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;

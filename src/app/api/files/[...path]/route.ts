@@ -9,6 +9,15 @@ import {
   statStorageFile,
   type StorageDir,
 } from "@/lib/storage";
+import { Prisma } from "@/generated/prisma/client";
+import { collectArticleMediaPaths } from "@/lib/article-media/document";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
+
+const FILE_REQUEST_LIMIT_PER_MINUTE = 300;
 
 const MIME_TYPES: Record<string, string> = {
   mp4: "video/mp4",
@@ -172,27 +181,36 @@ async function authorizeFile(
   const activeSession = isActiveUser(user) ? user : null;
 
   if (dir === "articles") {
-    const candidates = pathCandidates(relativePath);
-    const [mediaRows, legacyMaterials] = await Promise.all([
-      prisma.articleMedia.findMany({
-        where: { path: { in: candidates } },
-        select: { material: { select: materialAccessSelect } },
-      }),
-      prisma.material.findMany({
-        where: { articleImagePath: { in: candidates } },
-        select: materialAccessSelect,
-      }),
-    ]);
-    if (mediaRows.length === 0 && legacyMaterials.length === 0) {
-      return { allowed: true, isPublic: true };
-    }
     if (admin) {
       return { allowed: true, isPublic: false };
     }
+    const candidates = pathCandidates(relativePath);
+    const [mediaRows, legacyMaterials, articleContentMaterials] =
+      await Promise.all([
+        prisma.articleMedia.findMany({
+          where: { path: { in: candidates } },
+          select: { material: { select: materialAccessSelect } },
+        }),
+        prisma.material.findMany({
+          where: { articleImagePath: { in: candidates } },
+          select: materialAccessSelect,
+        }),
+        prisma.material.findMany({
+          where: { articleContent: { not: Prisma.DbNull } },
+          select: { ...materialAccessSelect, articleContent: true },
+        }),
+      ]);
+    const contentMaterials = articleContentMaterials.filter((material) =>
+      collectArticleMediaPaths(material.articleContent).includes(relativePath),
+    );
     const materials: Array<MaterialAccessRow | null> = [
       ...legacyMaterials,
       ...mediaRows.map((row) => row.material),
+      ...contentMaterials,
     ];
+    if (materials.length === 0) {
+      return { allowed: false, isPublic: false };
+    }
     if (materials.some((material) => isPublishedFreePreview(material))) {
       return { allowed: true, isPublic: false };
     }
@@ -260,11 +278,29 @@ async function authorizeFile(
           { imagePath: { in: candidates } },
         ],
       },
-      select: { userId: true },
+      select: { userId: true, courseId: true, revokedAt: true },
+    });
+
+    if (
+      !certificate ||
+      certificate.userId !== activeSession.id ||
+      certificate.revokedAt !== null
+    ) {
+      return { allowed: false, isPublic: false };
+    }
+
+    const enrollment = await prisma.enrollment.findUnique({
+      where: {
+        userId_courseId: {
+          userId: activeSession.id,
+          courseId: certificate.courseId,
+        },
+      },
+      select: { status: true },
     });
 
     return {
-      allowed: certificate?.userId === activeSession.id,
+      allowed: enrollment?.status === "ACTIVE",
       isPublic: false,
     };
   }
@@ -374,6 +410,17 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
 ) {
+  const rate = checkRateLimit({
+    key: `files:${getClientIp(request)}`,
+    limit: FILE_REQUEST_LIMIT_PER_MINUTE,
+    windowMs: 60 * 1000,
+  });
+  if (!rate.allowed) {
+    const limited = rateLimitResponse(rate.retryAfterSeconds);
+    limited.headers.set("Cache-Control", "no-store");
+    return limited;
+  }
+
   const { path: rawSegments } = await context.params;
   const joinedPath = rawSegments.join("/");
 

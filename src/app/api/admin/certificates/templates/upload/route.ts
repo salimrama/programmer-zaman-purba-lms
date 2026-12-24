@@ -12,8 +12,19 @@ import {
   parseImageDimensions,
 } from "@/lib/image-dimensions";
 import { saveUploadedFile } from "@/lib/storage";
+import {
+  readFormDataBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
+
+const TEMPLATE_BACKGROUND_REQUEST_MAX_BYTES = 6 * 1024 * 1024;
 
 export async function POST(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;
@@ -21,7 +32,17 @@ export async function POST(request: Request) {
   const admin = authResult.admin;
 
   try {
-    const formData = await request.formData();
+    const bodyResult = await readFormDataBodyLimited(
+      request,
+      TEMPLATE_BACKGROUND_REQUEST_MAX_BYTES,
+    );
+    if (!bodyResult.ok) {
+      if (bodyResult.response.status === 413) {
+        throw new AdminActionError("Ukuran gambar background maksimal 5 MB", 413);
+      }
+      throw new AdminActionError("Format unggahan tidak valid", 400);
+    }
+    const formData = bodyResult.formData;
     const value = formData.get("file");
     if (
       typeof File === "undefined" ||

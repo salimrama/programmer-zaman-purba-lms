@@ -8,6 +8,7 @@ import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { toSupportMessageRow } from "@/app/admin/_lib/support-messages";
 import { supportMessageUpdateSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
+import { requireSameOrigin } from "@/lib/security/http";
 import { prisma } from "@/lib/db";
 
 const USER_SUMMARY_SELECT = {
@@ -96,9 +97,14 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;

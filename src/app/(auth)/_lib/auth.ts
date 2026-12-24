@@ -1,8 +1,9 @@
 export const PASSWORD_REQUIREMENT =
   "Minimal 8 karakter, campur huruf dan angka.";
 
-const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
+const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)[\s\S]{8,128}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BACKUP_CODE_PATTERN = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
 
 export function isValidPassword(value: string) {
   return PASSWORD_PATTERN.test(value);
@@ -10,6 +11,14 @@ export function isValidPassword(value: string) {
 
 export function isValidEmail(value: string) {
   return EMAIL_PATTERN.test(value.trim());
+}
+
+export function isValidBackupCode(value: string) {
+  return BACKUP_CODE_PATTERN.test(value.trim());
+}
+
+export function sanitizeBackupCodeInput(value: string) {
+  return value.replace(/[^A-Za-z0-9-]/g, "").slice(0, 11);
 }
 
 export function getSafeNextPath(value: string | null | undefined) {

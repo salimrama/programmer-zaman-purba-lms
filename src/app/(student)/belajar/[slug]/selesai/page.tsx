@@ -175,13 +175,13 @@ export default async function BelajarSelesaiPage({
     enrollmentId: enrollment.id,
   });
 
-  let certificate = await prisma.certificate.findUnique({
+  let certificate = await prisma.certificate.findFirst({
     where: {
-      userId_courseId: {
-        userId: user.id,
-        courseId: course.id,
-      },
+      userId: user.id,
+      courseId: course.id,
+      revokedAt: null,
     },
+    orderBy: { issuedAt: "desc" },
     select: {
       id: true,
       certificateCode: true,

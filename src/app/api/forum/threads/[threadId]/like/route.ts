@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiSession } from "@/app/api/learning/_lib/auth";
+import { requireSameOrigin } from "@/lib/security/http";
 import {
   ApiError,
   apiErrorResponse,
@@ -8,9 +9,14 @@ import {
 import { assertForumMaterialAccess } from "../../../_lib/forum";
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ threadId: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   try {
     const user = await requireApiSession();
     const { threadId } = await context.params;

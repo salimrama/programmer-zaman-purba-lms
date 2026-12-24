@@ -1,7 +1,9 @@
 import cron from "node-cron";
 import { prisma } from "@/lib/db";
-import { appendTimeline } from "@/app/admin/_lib/format";
 import { cleanupUnreferencedFiles } from "@/app/admin/_lib/article-media";
+import { appendTimelineLog } from "@/lib/payment/order-utils";
+
+const AUDIT_PURGE_BATCH_SIZE = 1000;
 
 interface SchedulerGlobal {
   __pzpSchedulerRegistered?: boolean;
@@ -12,60 +14,56 @@ const schedulerGlobal = globalThis as unknown as SchedulerGlobal;
 export async function expireOverdueOrders() {
   const now = new Date();
   try {
-    const overdueOrders = await prisma.order.findMany({
-      where: {
-        status: "PENDING_PAYMENT",
-        expiresAt: { lt: now },
-      },
-      select: { id: true, timelineLogs: true },
-    });
+    return await prisma.$transaction(
+      async (tx) => {
+        const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
+          SELECT pg_try_advisory_xact_lock(728391) AS locked
+        `;
+        if (!lock[0]?.locked) {
+          return 0;
+        }
 
-    if (overdueOrders.length === 0) {
-      return 0;
-    }
-
-    return await prisma.$transaction(async (tx) => {
-      const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
-        SELECT pg_try_advisory_xact_lock(728391) AS locked
-      `;
-      if (!lock[0]?.locked) {
-        return 0;
-      }
-
-      let updatedCount = 0;
-      for (const order of overdueOrders) {
-        const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM "order"
-          WHERE id = ${order.id}
-            AND status = 'PENDING_PAYMENT'
+        const overdueOrders = await tx.$queryRaw<
+          Array<{ id: string; timelineLogs: unknown }>
+        >`
+          SELECT id, "timelineLogs" FROM "order"
+          WHERE status = 'PENDING_PAYMENT'
+            AND "paymentProofPath" IS NULL
             AND "expiresAt" < ${now}
+          ORDER BY "expiresAt" ASC
+          LIMIT 50
           FOR UPDATE SKIP LOCKED
         `;
-        if (lockedRows.length === 0) {
-          continue;
+
+        if (overdueOrders.length === 0) {
+          return 0;
         }
-        const current = await tx.order.findUnique({
-          where: { id: order.id },
-          select: { timelineLogs: true },
-        });
-        if (!current) {
-          continue;
+
+        const freshNow = new Date();
+        let updatedCount = 0;
+        for (const order of overdueOrders) {
+          const updated = await tx.order.updateMany({
+            where: {
+              id: order.id,
+              status: "PENDING_PAYMENT",
+              paymentProofPath: null,
+              expiresAt: { lt: freshNow },
+            },
+            data: {
+              status: "EXPIRED",
+              timelineLogs: appendTimelineLog(order.timelineLogs, {
+                event: "Pesanan kedaluwarsa",
+                timestamp: freshNow.toISOString(),
+                note: "Batas waktu pembayaran 24 jam telah terlewati",
+              }),
+            },
+          });
+          updatedCount += updated.count;
         }
-        await tx.order.update({
-          where: { id: order.id },
-          data: {
-            status: "EXPIRED",
-            timelineLogs: appendTimeline(
-              current.timelineLogs,
-              "Pesanan kedaluwarsa",
-              "Batas waktu pembayaran 24 jam telah terlewati",
-            ),
-          },
-        });
-        updatedCount += 1;
-      }
-      return updatedCount;
-    });
+        return updatedCount;
+      },
+      { timeout: 15_000 },
+    );
   } catch (error) {
     console.error("[cron] Gagal memperbarui pesanan kedaluwarsa:", error);
     return 0;
@@ -75,18 +73,30 @@ export async function expireOverdueOrders() {
 export async function purgeOldAuditLogs() {
   const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
   try {
-    return await prisma.$transaction(async (tx) => {
-      const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
-        SELECT pg_try_advisory_xact_lock(728392) AS locked
-      `;
-      if (!lock[0]?.locked) {
-        return 0;
-      }
-      const result = await tx.auditLog.deleteMany({
-        where: { createdAt: { lt: cutoff } },
-      });
-      return result.count;
-    });
+    return await prisma.$transaction(
+      async (tx) => {
+        const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
+          SELECT pg_try_advisory_xact_lock(728392) AS locked
+        `;
+        if (!lock[0]?.locked) {
+          return 0;
+        }
+        const batch = await tx.auditLog.findMany({
+          where: { createdAt: { lt: cutoff } },
+          select: { id: true },
+          orderBy: { createdAt: "asc" },
+          take: AUDIT_PURGE_BATCH_SIZE,
+        });
+        if (batch.length === 0) {
+          return 0;
+        }
+        const result = await tx.auditLog.deleteMany({
+          where: { id: { in: batch.map((row) => row.id) } },
+        });
+        return result.count;
+      },
+      { timeout: 15_000 },
+    );
   } catch (error) {
     console.error("[cron] Gagal menghapus audit log lama:", error);
     return 0;

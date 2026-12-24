@@ -43,6 +43,7 @@ export default async function AdminEditMaterialPage({
         quizQuestions: {
           orderBy: { order: "asc" },
           select: {
+            id: true,
             questionText: true,
             options: true,
             correctIndex: true,
@@ -95,6 +96,7 @@ export default async function AdminEditMaterialPage({
           slidePageCount: material.slidePageCount,
           slideFileSizeBytes: material.slideFileSizeBytes,
           quizQuestions: material.quizQuestions.map((question) => ({
+            id: question.id,
             questionText: question.questionText,
             options: (() => {
               const options = parseStringArray(question.options);

@@ -21,8 +21,14 @@ import {
 import {
   articleMediaKindForPath,
 } from "@/lib/article-media/document";
+import {
+  readFormDataBodyLimited,
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
 
 const MAX_REQUEST_BYTES = 105 * 1024 * 1024;
+const DELETE_REQUEST_MAX_BYTES = 64 * 1024;
 const ENDPOINT_LABEL = "media artikel";
 
 function maxFileBytesForKind(kind: string) {
@@ -39,6 +45,11 @@ function maxFileBytesForKind(kind: string) {
 }
 
 export async function POST(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;
@@ -56,23 +67,20 @@ export async function POST(request: Request) {
 
   let createdPaths: string[] = [];
   try {
-    const contentLength = Number(request.headers.get("content-length") ?? "0");
-    if (
-      Number.isFinite(contentLength) &&
-      contentLength > MAX_REQUEST_BYTES
-    ) {
-      throw new AdminActionError(
-        "Ukuran unggahan terlalu besar. Maksimal 100 MB untuk video, 20 MB untuk slide, dan 5 MB untuk foto.",
-        413,
-      );
-    }
-
-    let formData: FormData;
-    try {
-      formData = await request.formData();
-    } catch {
+    const bodyResult = await readFormDataBodyLimited(
+      request,
+      MAX_REQUEST_BYTES,
+    );
+    if (!bodyResult.ok) {
+      if (bodyResult.response.status === 413) {
+        throw new AdminActionError(
+          "Ukuran unggahan terlalu besar. Maksimal 100 MB untuk video, 20 MB untuk slide, dan 5 MB untuk foto.",
+          413,
+        );
+      }
       throw new AdminActionError("Format unggahan tidak valid", 400);
     }
+    const formData = bodyResult.formData;
 
     const kindValue = formData.get("kind");
     const kind = typeof kindValue === "string" ? kindValue.trim() : "";
@@ -147,18 +155,28 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;
   }
 
   try {
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
+    const jsonResult = await readJsonBodyLimited(
+      request,
+      DELETE_REQUEST_MAX_BYTES,
+    );
+    if (!jsonResult.ok) {
+      if (jsonResult.response.status === 413) {
+        throw new AdminActionError("Ukuran permintaan terlalu besar", 413);
+      }
       throw new AdminActionError("Permintaan tidak valid", 400);
     }
+    const body = jsonResult.data;
 
     if (
       !body ||

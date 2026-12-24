@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { resolveOrderCourses } from "@/lib/payment/order-courses";
 import { formatProductLabel } from "@/lib/payment/order-utils";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -66,12 +67,18 @@ function getPendingStatusLabel(status: BlockingPendingOrderStatus) {
     : "Menunggu verifikasi";
 }
 
+export interface OrderConflictQueryOptions {
+  excludeOrderId?: string;
+}
+
 export async function findOrderConflict(
   userId: string,
   target: OrderConflictTarget,
   client: DbClient = prisma,
   now: Date = new Date(),
+  options: OrderConflictQueryOptions = {},
 ): Promise<OrderConflict | null> {
+  const excludeOrderId = options.excludeOrderId;
   const targetCourseIds = Array.from(
     new Set(target.courseIds.filter((courseId) => courseId.trim().length > 0)),
   );
@@ -85,6 +92,9 @@ export async function findOrderConflict(
       userId,
       status: "ACTIVE",
       courseId: { in: targetCourseIds },
+      ...(excludeOrderId
+        ? { OR: [{ orderId: null }, { orderId: { not: excludeOrderId } }] }
+        : {}),
     },
     orderBy: { createdAt: "desc" },
     select: {
@@ -131,6 +141,7 @@ export async function findOrderConflict(
   const activeOrders = await client.order.findMany({
     where: {
       userId,
+      ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}),
       OR: [
         { status: "PENDING_PAYMENT", expiresAt: { gt: now } },
         { status: "PENDING_VERIFICATION" },
@@ -153,9 +164,20 @@ export async function findOrderConflict(
             orderBy: { order: "asc" },
             select: {
               courseId: true,
+              order: true,
               course: { select: { id: true, slug: true, title: true } },
             },
           },
+        },
+      },
+      orderCourses: {
+        orderBy: { orderIndex: "asc" },
+        select: {
+          courseId: true,
+          orderIndex: true,
+          titleSnapshot: true,
+          priceSnapshot: true,
+          course: { select: { id: true, slug: true, title: true } },
         },
       },
     },
@@ -164,17 +186,10 @@ export async function findOrderConflict(
   const targetCourseSet = new Set(targetCourseIds);
 
   for (const order of activeOrders) {
-    const orderCourseEntries = order.course
-      ? [
-          {
-            id: order.course.id,
-            title: order.course.title,
-          },
-        ]
-      : (order.package?.packageCourses.map((item) => ({
-          id: item.courseId,
-          title: item.course.title,
-        })) ?? []);
+    const orderCourseEntries = resolveOrderCourses(order).map((course) => ({
+      id: course.courseId,
+      title: course.title,
+    }));
 
     const uniqueOrderCourses = Array.from(
       new Map(orderCourseEntries.map((course) => [course.id, course])).values(),
@@ -188,7 +203,7 @@ export async function findOrderConflict(
     }
 
     const orderStatus = order.status as BlockingPendingOrderStatus;
-    const orderProductType: "course" | "package" = order.package
+    const orderProductType: "course" | "package" = order.packageId
       ? "package"
       : "course";
     const orderProductTitle =

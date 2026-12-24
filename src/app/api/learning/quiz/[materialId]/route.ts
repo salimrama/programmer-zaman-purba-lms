@@ -5,20 +5,19 @@ import { ApiError, apiErrorResponse, readJsonBody } from "../../_lib/errors";
 import { assertMaterialAccessible } from "../../_lib/learning";
 import {
   buildQuizSessionPayload,
-  expireQuizSession,
   findActiveQuizSession,
+  findQuizSessionById,
+  invalidateQuizSession,
   isSessionPastGrace,
   loadQuizQuestions,
+  recoverQuizSessionResult,
   submitQuizSessionAttempt,
 } from "../../_lib/quiz-session";
 import {
   getQuizDurationSeconds,
   QUIZ_SECONDS_PER_QUESTION,
 } from "@/lib/quiz-config";
-import type {
-  QuizSessionPayload,
-  QuizSubmitResult,
-} from "@/components/player/types";
+import type { QuizSessionPayload } from "@/components/player/types";
 
 const submitSchema = z.object({
   sessionId: z.string().min(1, "Sesi kuis tidak valid").optional(),
@@ -53,27 +52,21 @@ export async function GET(
     const activeSession = await findActiveQuizSession(user.id, materialId);
 
     let sessionPayload: QuizSessionPayload | null = null;
-    let expiredResult: QuizSubmitResult | null = null;
-
-    if (activeSession) {
-      if (isSessionPastGrace(activeSession.expiresAt, now)) {
-        expiredResult = await expireQuizSession(activeSession, questions);
-      } else {
-        sessionPayload = buildQuizSessionPayload(
-          activeSession,
-          questions,
-          now,
-        );
-      }
+    if (
+      activeSession &&
+      activeSession.quizVersion === access.material.quizVersion
+    ) {
+      sessionPayload = buildQuizSessionPayload(activeSession, questions, now);
     }
 
-    const activeDurationSeconds = activeSession
-      ? Math.round(
-          (activeSession.expiresAt.getTime() -
-            activeSession.startedAt.getTime()) /
-            1000,
-        )
-      : getQuizDurationSeconds(questions.length);
+    const activeDurationSeconds =
+      activeSession && sessionPayload
+        ? Math.round(
+            (activeSession.expiresAt.getTime() -
+              activeSession.startedAt.getTime()) /
+              1000,
+          )
+        : getQuizDurationSeconds(questions.length);
     const totalQuestions = sessionPayload
       ? sessionPayload.questions.length
       : questions.length;
@@ -85,7 +78,7 @@ export async function GET(
       durationSeconds: activeDurationSeconds,
       secondsPerQuestion: QUIZ_SECONDS_PER_QUESTION,
       session: sessionPayload,
-      result: expiredResult,
+      result: null,
     });
   } catch (error) {
     return apiErrorResponse(error);
@@ -126,6 +119,22 @@ export async function POST(
 
     const session = await findActiveQuizSession(user.id, materialId);
     if (!session) {
+      if (parsed.data.sessionId) {
+        const previousSession = await findQuizSessionById(
+          parsed.data.sessionId,
+        );
+        if (
+          previousSession &&
+          previousSession.userId === user.id &&
+          previousSession.materialId === materialId &&
+          previousSession.status !== "IN_PROGRESS"
+        ) {
+          const recovered = await recoverQuizSessionResult(previousSession);
+          if (recovered) {
+            return NextResponse.json(recovered);
+          }
+        }
+      }
       throw new ApiError(
         "Sesi kuis tidak aktif atau sudah berakhir. Mulai ulang kuis untuk mencoba lagi.",
         409,
@@ -134,6 +143,13 @@ export async function POST(
     if (parsed.data.sessionId && parsed.data.sessionId !== session.id) {
       throw new ApiError(
         "Sesi kuis sudah tidak berlaku. Muat ulang halaman lalu coba lagi.",
+        409,
+      );
+    }
+    if (session.quizVersion !== access.material.quizVersion) {
+      await invalidateQuizSession(session.id);
+      throw new ApiError(
+        "Soal kuis telah diperbarui. Mulai ulang kuis untuk mencoba lagi.",
         409,
       );
     }

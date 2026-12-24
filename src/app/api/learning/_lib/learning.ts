@@ -15,6 +15,7 @@ export interface MaterialAccessContext {
     id: string;
     title: string;
     type: "VIDEO" | "ARTICLE" | "QUIZ" | "SLIDE";
+    quizVersion: number;
     chapterId: string;
     chapterTitle: string;
     courseId: string;
@@ -103,6 +104,7 @@ export async function getCertificateEligibility(
       id: true,
       title: true,
       order: true,
+      quizVersion: true,
       chapter: {
         select: {
           order: true,
@@ -122,11 +124,22 @@ export async function getCertificateEligibility(
     select: {
       materialId: true,
       scorePercent: true,
+      quizVersion: true,
     },
   });
 
+  const quizVersionByMaterial = new Map(
+    quizMaterials.map((material) => [material.id, material.quizVersion]),
+  );
   const bestScoreByMaterial = new Map<string, number>();
   for (const attempt of attempts) {
+    const currentVersion = quizVersionByMaterial.get(attempt.materialId);
+    if (
+      currentVersion === undefined ||
+      attempt.quizVersion !== currentVersion
+    ) {
+      continue;
+    }
     const previousBest = bestScoreByMaterial.get(attempt.materialId);
     if (previousBest === undefined || attempt.scorePercent > previousBest) {
       bestScoreByMaterial.set(attempt.materialId, attempt.scorePercent);
@@ -186,6 +199,7 @@ export async function assertMaterialAccessible(
       id: true,
       title: true,
       type: true,
+      quizVersion: true,
       chapterId: true,
       chapter: {
         select: {
@@ -268,6 +282,7 @@ export async function assertMaterialAccessible(
       id: material.id,
       title: material.title,
       type: material.type,
+      quizVersion: material.quizVersion,
       chapterId: material.chapterId,
       chapterTitle: material.chapter.title,
       courseId,
@@ -353,15 +368,42 @@ export async function recalculateEnrollmentProgress(
   };
 }
 
-interface CertificateRecord {
-  id: string;
-  certificateCode: string;
-  pdfPath: string;
-  imagePath: string | null;
-  mimeType: string | null;
-  issuedAt: Date;
-  userId: string;
-  courseId: string;
+const CERTIFICATE_RECORD_SELECT = {
+  id: true,
+  certificateCode: true,
+  pdfPath: true,
+  imagePath: true,
+  mimeType: true,
+  issuedAt: true,
+  userId: true,
+  courseId: true,
+} satisfies Prisma.CertificateSelect;
+
+type CertificateRecord = Prisma.CertificateGetPayload<{
+  select: typeof CERTIFICATE_RECORD_SELECT;
+}>;
+
+type LearningDbClient = Prisma.TransactionClient | typeof prisma;
+
+const CERTIFICATE_TX_OPTIONS = {
+  timeout: 15_000,
+  maxWait: 5_000,
+} as const;
+
+async function findActiveCertificate(
+  client: LearningDbClient,
+  userId: string,
+  courseId: string,
+) {
+  return client.certificate.findFirst({
+    where: {
+      userId,
+      courseId,
+      revokedAt: null,
+    },
+    orderBy: { issuedAt: "desc" },
+    select: CERTIFICATE_RECORD_SELECT,
+  });
 }
 
 async function sendCertificateEmailSafe(input: {
@@ -389,44 +431,42 @@ export async function issueCertificateIfMissing(
   issued: boolean;
   certificate: CertificateRecord;
 }> {
-  let savedFilePath: string | null = null;
-  const run = () =>
-    prisma.$transaction(async (tx) => {
+  const prepared = await prisma.$transaction(
+    async (tx) => {
       await tx.$queryRaw`
         SELECT id FROM "enrollment" WHERE id = ${enrollmentId} FOR UPDATE
       `;
-
-      const existing = await tx.certificate.findUnique({
-        where: {
-          userId_courseId: {
-            userId,
-            courseId,
-          },
-        },
-        select: {
-          id: true,
-          certificateCode: true,
-          pdfPath: true,
-          imagePath: true,
-          mimeType: true,
-          issuedAt: true,
-          userId: true,
-          courseId: true,
-        },
-      });
-
-      if (existing) {
-        return { issued: false, certificate: existing, email: null };
-      }
 
       const enrollment = await tx.enrollment.findUnique({
         where: { id: enrollmentId },
         select: {
           id: true,
-          progressPercent: true,
+          userId: true,
+          courseId: true,
+          status: true,
           completedAt: true,
         },
       });
+
+      if (
+        !enrollment ||
+        enrollment.userId !== userId ||
+        enrollment.courseId !== courseId
+      ) {
+        throw new ApiError("Data kelulusan tidak ditemukan", 404);
+      }
+      if (enrollment.status !== "ACTIVE") {
+        throw new ApiError(
+          "Kamu tidak memiliki akses aktif ke kelas ini",
+          403,
+        );
+      }
+
+      const existing = await findActiveCertificate(tx, userId, courseId);
+      if (existing) {
+        return { kind: "existing" as const, certificate: existing };
+      }
+
       const course = await tx.course.findUnique({
         where: { id: courseId },
         select: {
@@ -454,7 +494,7 @@ export async function issueCertificateIfMissing(
         },
       });
 
-      if (!enrollment || !course || !user) {
+      if (!course || !user) {
         throw new ApiError("Data kelulusan tidak ditemukan", 404);
       }
 
@@ -495,71 +535,131 @@ export async function issueCertificateIfMissing(
       const issuedAt = new Date();
       const certPrefix = course.certPrefix.trim() || "PZP-KLS";
       const certificateCode = await generateCertificateCode(certPrefix, { tx });
-      const saved = await saveCertificateImagePng({
-        studentName: user.name,
-        courseTitle: course.title,
-        certificateCode,
-        issuedAt,
-        template: course.certificateTemplate ?? null,
-      });
-      savedFilePath = saved.imagePath;
-
-      const certificate = await tx.certificate.create({
-        data: {
-          certificateCode,
-          userId,
-          courseId,
-          pdfPath: saved.pdfPath,
-          imagePath: saved.imagePath,
-          mimeType: saved.mimeType,
-          issuedAt,
-        },
-        select: {
-          id: true,
-          certificateCode: true,
-          pdfPath: true,
-          imagePath: true,
-          mimeType: true,
-          issuedAt: true,
-          userId: true,
-          courseId: true,
-        },
-      });
-
-      if (!enrollment.completedAt) {
-        await tx.enrollment.update({
-          where: { id: enrollment.id },
-          data: { completedAt: issuedAt },
-        });
-      }
-
-      await tx.notification.create({
-        data: {
-          userId,
-          title: "Sertifikat kelulusan sudah terbit",
-          message: `Selamat! Sertifikat untuk kelas ${course.title} sudah bisa diunduh.`,
-          link: `/belajar/${course.slug}/selesai`,
-        },
-      });
 
       return {
-        issued: true,
-        certificate,
-        email: {
-          recipient: user.email,
-          studentName: user.name,
+        kind: "ready" as const,
+        issuedAt,
+        certificateCode,
+        certificateTemplate: course.certificateTemplate ?? null,
+        completionSnapshot: {
+          userId,
+          courseId,
+          enrollmentId: enrollment.id,
           courseTitle: course.title,
-          certificateCode,
+          courseSlug: course.slug,
+          studentName: user.name,
+          studentEmail: user.email,
         },
       };
-    });
+    },
+    CERTIFICATE_TX_OPTIONS,
+  );
 
+  if (prepared.kind === "existing") {
+    return { issued: false, certificate: prepared.certificate };
+  }
+
+  let savedFilePath: string | null = null;
   try {
-    const result = await run();
-    if (result.email) {
-      await sendCertificateEmailSafe(result.email);
+    const saved = await saveCertificateImagePng({
+      studentName: prepared.completionSnapshot.studentName,
+      courseTitle: prepared.completionSnapshot.courseTitle,
+      certificateCode: prepared.certificateCode,
+      issuedAt: prepared.issuedAt,
+      template: prepared.certificateTemplate,
+    });
+    savedFilePath = saved.imagePath;
+
+    const result = await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM "enrollment" WHERE id = ${enrollmentId} FOR UPDATE
+        `;
+
+        const enrollment = await tx.enrollment.findUnique({
+          where: { id: enrollmentId },
+          select: {
+            id: true,
+            userId: true,
+            courseId: true,
+            status: true,
+            completedAt: true,
+          },
+        });
+
+        if (
+          !enrollment ||
+          enrollment.userId !== userId ||
+          enrollment.courseId !== courseId
+        ) {
+          throw new ApiError("Data kelulusan tidak ditemukan", 404);
+        }
+        if (enrollment.status !== "ACTIVE") {
+          throw new ApiError(
+            "Kamu tidak memiliki akses aktif ke kelas ini",
+            403,
+          );
+        }
+
+        const existing = await findActiveCertificate(tx, userId, courseId);
+        if (existing) {
+          return { kind: "existing" as const, certificate: existing };
+        }
+
+        const certificate = await tx.certificate.create({
+          data: {
+            certificateCode: prepared.certificateCode,
+            userId,
+            courseId,
+            pdfPath: saved.pdfPath,
+            imagePath: saved.imagePath,
+            mimeType: saved.mimeType,
+            issuedAt: prepared.issuedAt,
+            activeKey: `${userId}:${courseId}`,
+          },
+          select: CERTIFICATE_RECORD_SELECT,
+        });
+
+        if (!enrollment.completedAt) {
+          await tx.enrollment.update({
+            where: { id: enrollment.id },
+            data: { completedAt: prepared.issuedAt },
+          });
+        }
+
+        await tx.notification.create({
+          data: {
+            userId,
+            title: "Sertifikat kelulusan sudah terbit",
+            message: `Selamat! Sertifikat untuk kelas ${prepared.completionSnapshot.courseTitle} sudah bisa diunduh.`,
+            link: `/belajar/${prepared.completionSnapshot.courseSlug}/selesai`,
+          },
+        });
+
+        return { kind: "created" as const, certificate };
+      },
+      CERTIFICATE_TX_OPTIONS,
+    );
+
+    if (result.kind === "existing") {
+      await deleteStorageFile(savedFilePath).catch((cleanupError) => {
+        console.error(
+          "Gagal membersihkan berkas sertifikat yatim:",
+          cleanupError,
+        );
+      });
+      savedFilePath = null;
+      return { issued: false, certificate: result.certificate };
     }
-    return { issued: result.issued, certificate: result.certificate };
+
+    savedFilePath = null;
+    await sendCertificateEmailSafe({
+      recipient: prepared.completionSnapshot.studentEmail,
+      studentName: prepared.completionSnapshot.studentName,
+      courseTitle: prepared.completionSnapshot.courseTitle,
+      certificateCode: prepared.certificateCode,
+    });
+    return { issued: true, certificate: result.certificate };
   } catch (error) {
     if (savedFilePath) {
       await deleteStorageFile(savedFilePath).catch((cleanupError) => {
@@ -570,26 +670,107 @@ export async function issueCertificateIfMissing(
       });
     }
     if (isUniqueConstraintError(error)) {
-      const existing = await prisma.certificate.findUnique({
-        where: {
-          userId_courseId: { userId, courseId },
-        },
-        select: {
-          id: true,
-          certificateCode: true,
-          pdfPath: true,
-          imagePath: true,
-          mimeType: true,
-          issuedAt: true,
-          userId: true,
-          courseId: true,
-        },
-      });
+      const existing = await findActiveCertificate(prisma, userId, courseId);
       if (existing) {
         return { issued: false, certificate: existing };
       }
     }
     throw error;
+  }
+}
+
+export interface MaterialCompletionProgress {
+  newlyCompleted: boolean;
+  progressPercent: number;
+  completedMaterials: number;
+  totalMaterials: number;
+  completedAt: Date | null;
+}
+
+export async function completeMaterialProgressInTransaction(
+  tx: Prisma.TransactionClient,
+  enrollmentId: string,
+  materialId: string,
+): Promise<MaterialCompletionProgress> {
+  await tx.$queryRaw`
+    SELECT id FROM "enrollment" WHERE id = ${enrollmentId} FOR UPDATE
+  `;
+
+  const existingProgress = await tx.materialProgress.findUnique({
+    where: {
+      enrollmentId_materialId: {
+        enrollmentId,
+        materialId,
+      },
+    },
+    select: { isCompleted: true },
+  });
+
+  let newlyCompleted = false;
+  if (!existingProgress?.isCompleted) {
+    const completedAt = new Date();
+    await tx.materialProgress.upsert({
+      where: {
+        enrollmentId_materialId: {
+          enrollmentId,
+          materialId,
+        },
+      },
+      create: {
+        enrollmentId,
+        materialId,
+        isCompleted: true,
+        completedAt,
+      },
+      update: {
+        isCompleted: true,
+        completedAt,
+      },
+    });
+    newlyCompleted = true;
+  }
+
+  const progress = await recalculateEnrollmentProgress(tx, enrollmentId);
+
+  return {
+    newlyCompleted,
+    ...progress,
+  };
+}
+
+export async function resolveCompletionCertificate(input: {
+  userId: string;
+  courseId: string;
+  enrollmentId: string;
+  progressPercent: number;
+}): Promise<{
+  certificate: CompleteMaterialResult["certificate"];
+  certificateWarning: string | null;
+}> {
+  if (input.progressPercent !== 100) {
+    return { certificate: null, certificateWarning: null };
+  }
+
+  try {
+    const result = await issueCertificateIfMissing(
+      input.userId,
+      input.courseId,
+      input.enrollmentId,
+    );
+    return {
+      certificate: {
+        certificateCode: result.certificate.certificateCode,
+        pdfPath: result.certificate.pdfPath,
+      },
+      certificateWarning: null,
+    };
+  } catch (error) {
+    const certificateWarning =
+      error instanceof Error
+        ? error.message
+        : "Sertifikat belum dapat dibuat. Coba lagi nanti.";
+    console.error("Gagal menerbitkan sertifikat:", error);
+    return { certificate: null, certificateWarning };
   }
 }
 
@@ -607,77 +788,23 @@ export async function completeMaterial(
     );
   }
 
-  const progressResult = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`
-      SELECT id FROM "enrollment" WHERE id = ${context.enrollment.id} FOR UPDATE
-    `;
-
-    const existingProgress = await tx.materialProgress.findUnique({
-      where: {
-        enrollmentId_materialId: {
-          enrollmentId: context.enrollment.id,
-          materialId,
-        },
-      },
-      select: { isCompleted: true },
-    });
-
-    let newlyCompleted = false;
-    if (!existingProgress?.isCompleted) {
-      await tx.materialProgress.upsert({
-        where: {
-          enrollmentId_materialId: {
-            enrollmentId: context.enrollment.id,
-            materialId,
-          },
-        },
-        create: {
-          enrollmentId: context.enrollment.id,
-          materialId,
-          isCompleted: true,
-          completedAt: new Date(),
-        },
-        update: {
-          isCompleted: true,
-          completedAt: new Date(),
-        },
-      });
-      newlyCompleted = true;
-    }
-
-    const progress = await recalculateEnrollmentProgress(
-      tx,
-      context.enrollment.id,
-    );
-
-    return {
-      newlyCompleted,
-      ...progress,
-    };
-  });
-
-  let certificate: CompleteMaterialResult["certificate"] = null;
-  let certificateWarning: string | null = null;
-
-  if (progressResult.progressPercent === 100) {
-    try {
-      const result = await issueCertificateIfMissing(
-        userId,
-        context.material.courseId,
+  const progressResult = await prisma.$transaction(
+    (tx) =>
+      completeMaterialProgressInTransaction(
+        tx,
         context.enrollment.id,
-      );
-      certificate = {
-        certificateCode: result.certificate.certificateCode,
-        pdfPath: result.certificate.pdfPath,
-      };
-    } catch (error) {
-      certificateWarning =
-        error instanceof Error
-          ? error.message
-          : "Sertifikat belum dapat dibuat. Coba lagi nanti.";
-      console.error("Gagal menerbitkan sertifikat:", error);
-    }
-  }
+        materialId,
+      ),
+    CERTIFICATE_TX_OPTIONS,
+  );
+
+  const { certificate, certificateWarning } =
+    await resolveCompletionCertificate({
+      userId,
+      courseId: context.material.courseId,
+      enrollmentId: context.enrollment.id,
+      progressPercent: progressResult.progressPercent,
+    });
 
   return {
     materialId,

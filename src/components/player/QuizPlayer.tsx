@@ -242,6 +242,15 @@ export function QuizPlayer({
           | (QuizSubmitResult & { error?: string })
           | null;
 
+        if (response.status === 409) {
+          const message =
+            payload?.error ??
+            "Sesi kuis sudah berakhir. Mulai ulang kuis untuk mencoba lagi.";
+          resetSessionState();
+          toast.info("Sesi kuis berakhir", { description: message });
+          return;
+        }
+
         if (!response.ok || !payload) {
           throw new Error(payload?.error ?? "Gagal mengirim jawaban kuis");
         }
@@ -287,7 +296,7 @@ export function QuizPlayer({
         setSubmitting(false);
       }
     },
-    [answers, materialId, questions, router, sessionId],
+    [answers, materialId, questions, resetSessionState, router, sessionId],
   );
 
   useEffect(() => {

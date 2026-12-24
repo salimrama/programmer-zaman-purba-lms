@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 
 interface RateLimitEntry {
@@ -9,12 +10,49 @@ interface RateLimitStore {
 }
 
 const storeGlobal = globalThis as unknown as RateLimitStore;
+const MAX_STORE_ENTRIES = 5000;
+const STALE_ENTRY_MS = 24 * 60 * 60 * 1000;
+const TRUST_X_REAL_IP = process.env.TRUST_X_REAL_IP === "true";
 
 function getStore() {
   if (!storeGlobal.__pzpRateLimitStore) {
     storeGlobal.__pzpRateLimitStore = new Map();
   }
   return storeGlobal.__pzpRateLimitStore;
+}
+
+function normalizeIp(rawValue: string | null | undefined): string | null {
+  if (!rawValue) {
+    return null;
+  }
+  const trimmed = rawValue.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const withoutBrackets =
+    trimmed.startsWith("[") && trimmed.endsWith("]")
+      ? trimmed.slice(1, -1)
+      : trimmed;
+  return isIP(withoutBrackets) ? withoutBrackets.toLowerCase() : null;
+}
+
+function pruneStore(store: Map<string, RateLimitEntry>, now: number) {
+  const staleCutoff = now - STALE_ENTRY_MS;
+  for (const [entryKey, entry] of store.entries()) {
+    const latest = entry.timestamps[entry.timestamps.length - 1] ?? 0;
+    if (latest <= staleCutoff) {
+      store.delete(entryKey);
+    }
+  }
+
+  if (store.size > MAX_STORE_ENTRIES) {
+    for (const entryKey of store.keys()) {
+      if (store.size <= MAX_STORE_ENTRIES - 500) {
+        break;
+      }
+      store.delete(entryKey);
+    }
+  }
 }
 
 export interface RateLimitOptions {
@@ -29,21 +67,31 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+/**
+ * Hanya header X-Forwarded-For yang dibaca default. Header X-Real-IP dapat
+ * berasal dari klien bila reverse proxy tidak menimpanya, sehingga hanya
+ * dipakai bila TRUST_X_REAL_IP=true secara eksplisit. Nilai selalu divalidasi
+ * sebagai alamat IP sebelum dijadikan bagian dari kunci rate limit.
+ */
 export function getClientIp(request: Request) {
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) {
-    return realIp;
-  }
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    const parts = forwarded
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-    if (parts.length > 0) {
-      return parts[parts.length - 1];
+    const candidates = forwarded.split(",");
+    for (let index = candidates.length - 1; index >= 0; index -= 1) {
+      const ip = normalizeIp(candidates[index]);
+      if (ip) {
+        return ip;
+      }
     }
   }
+
+  if (TRUST_X_REAL_IP) {
+    const realIp = normalizeIp(request.headers.get("x-real-ip"));
+    if (realIp) {
+      return realIp;
+    }
+  }
+
   return "unknown";
 }
 
@@ -56,19 +104,18 @@ export function checkRateLimit({
   const now = Date.now();
   const cutoff = now - windowMs;
 
-  if (store.size > 5000) {
-    for (const entryKey of store.keys()) {
-      if (store.size <= 4000) {
-        break;
-      }
-      store.delete(entryKey);
-    }
+  if (store.size > MAX_STORE_ENTRIES) {
+    pruneStore(store, now);
   }
 
   const existing = store.get(key);
   const timestamps = existing
     ? existing.timestamps.filter((time) => time > cutoff)
     : [];
+
+  if (timestamps.length === 0) {
+    store.delete(key);
+  }
 
   if (timestamps.length >= limit) {
     const oldest = timestamps[0] ?? now;
@@ -88,6 +135,10 @@ export function checkRateLimit({
     remaining: Math.max(0, limit - timestamps.length),
     retryAfterSeconds: 0,
   };
+}
+
+export function resetRateLimitStoreForTests() {
+  storeGlobal.__pzpRateLimitStore?.clear();
 }
 
 export function rateLimitResponse(retryAfterSeconds: number) {

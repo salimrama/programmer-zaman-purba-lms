@@ -5,6 +5,13 @@ type DbClient = Prisma.TransactionClient | typeof prisma;
 
 export type ProductType = "course" | "package";
 
+export interface ProductCourseSnapshot {
+  courseId: string;
+  title: string;
+  price: number;
+  effectivePrice: number;
+}
+
 export interface ProductSummary {
   productType: ProductType;
   productId: string;
@@ -16,6 +23,7 @@ export interface ProductSummary {
   basePrice: number;
   discountLabel: string;
   courseIds: string[];
+  courses: ProductCourseSnapshot[];
 }
 
 export interface CourseProductLookup {
@@ -26,6 +34,18 @@ export interface CourseProductLookup {
 export interface PackageProductLookup {
   id?: string;
   slug?: string;
+}
+
+function resolveEffectivePrice(price: number, discountPrice: number | null) {
+  const regularPrice = Math.max(price, 0);
+  const hasDiscount =
+    discountPrice !== null &&
+    discountPrice >= 0 &&
+    discountPrice < regularPrice;
+  return {
+    regularPrice,
+    effectivePrice: hasDiscount ? (discountPrice as number) : regularPrice,
+  };
 }
 
 export async function loadCourseProduct(
@@ -68,12 +88,18 @@ export async function loadCourseProduct(
     (total, chapter) => total + chapter._count.materials,
     0,
   );
-  const regularPrice = Math.max(course.price, 0);
-  const hasDiscount =
-    course.discountPrice !== null &&
-    course.discountPrice >= 0 &&
-    course.discountPrice < regularPrice;
-  const basePrice = hasDiscount ? (course.discountPrice as number) : regularPrice;
+  const { regularPrice, effectivePrice } = resolveEffectivePrice(
+    course.price,
+    course.discountPrice,
+  );
+  const courses: ProductCourseSnapshot[] = [
+    {
+      courseId: course.id,
+      title: course.title,
+      price: regularPrice,
+      effectivePrice,
+    },
+  ];
 
   return {
     productType: "course",
@@ -82,10 +108,11 @@ export async function loadCourseProduct(
     title: course.title,
     meta: `${materialCount} materi · akses selamanya`,
     regularPrice,
-    productDiscount: regularPrice - basePrice,
-    basePrice,
+    productDiscount: regularPrice - effectivePrice,
+    basePrice: effectivePrice,
     discountLabel: "Diskon kelas",
     courseIds: [course.id],
+    courses,
   };
 }
 
@@ -116,7 +143,14 @@ export async function loadPackageProduct(
         orderBy: { order: "asc" },
         select: {
           courseId: true,
-          course: { select: { price: true } },
+          course: {
+            select: {
+              id: true,
+              title: true,
+              price: true,
+              discountPrice: true,
+            },
+          },
         },
       },
     },
@@ -126,7 +160,24 @@ export async function loadPackageProduct(
     return null;
   }
 
-  const courseIds = bundlePackage.packageCourses.map((item) => item.courseId);
+  const courseMap = new Map<string, ProductCourseSnapshot>();
+  for (const item of bundlePackage.packageCourses) {
+    if (!item.courseId || courseMap.has(item.courseId)) {
+      continue;
+    }
+    const { regularPrice, effectivePrice } = resolveEffectivePrice(
+      item.course.price,
+      item.course.discountPrice,
+    );
+    courseMap.set(item.courseId, {
+      courseId: item.courseId,
+      title: item.course.title,
+      price: regularPrice,
+      effectivePrice,
+    });
+  }
+  const courses = Array.from(courseMap.values());
+  const courseIds = courses.map((course) => course.courseId);
   const basePrice = Math.max(bundlePackage.finalPrice, 0);
   const sumRegularPrice = bundlePackage.packageCourses.reduce(
     (total, item) => total + Math.max(item.course.price, 0),
@@ -145,5 +196,6 @@ export async function loadPackageProduct(
     basePrice,
     discountLabel: "Diskon paket",
     courseIds,
+    courses,
   };
 }

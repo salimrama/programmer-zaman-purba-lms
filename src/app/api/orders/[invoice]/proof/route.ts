@@ -15,8 +15,12 @@ import {
   getClientIp,
   rateLimitResponse,
 } from "@/lib/security/rate-limit";
+import {
+  readFormDataBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
 
-const ALLOWED_UPLOAD_STATUSES = new Set(["PENDING_PAYMENT", "REJECTED"]);
+const ALLOWED_UPLOAD_STATUSES = new Set(["PENDING_PAYMENT"]);
 
 class ProofUploadError extends Error {
   status: number;
@@ -38,6 +42,8 @@ function statusErrorMessage(status: string) {
       return "Pesanan ini sudah dibatalkan dan tidak dapat menerima bukti pembayaran.";
     case "EXPIRED":
       return "Pesanan ini sudah kedaluwarsa dan tidak dapat menerima bukti pembayaran.";
+    case "REJECTED":
+      return "Pesanan ini sudah ditolak dan tidak dapat menerima unggahan bukti pembayaran lagi. Silakan buat pesanan baru.";
     default:
       return "Status pesanan ini tidak dapat menerima unggahan bukti pembayaran.";
   }
@@ -47,6 +53,11 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ invoice: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const rate = checkRateLimit({
     key: `proof:${getClientIp(request)}`,
     limit: 10,
@@ -78,9 +89,7 @@ export async function POST(
       invoiceNumber: true,
       userId: true,
       status: true,
-      expiresAt: true,
       totalAmount: true,
-      paymentProofPath: true,
     },
   });
 
@@ -91,47 +100,17 @@ export async function POST(
     return jsonError("Kamu tidak memiliki akses ke pesanan ini.", 403);
   }
 
-  const now = new Date();
-  if (
-    initialOrder.status === "PENDING_PAYMENT" &&
-    initialOrder.expiresAt.getTime() < now.getTime()
-  ) {
-    await prisma.$transaction(async (tx) => {
-      const current = await tx.order.findUnique({
-        where: { id: initialOrder.id },
-        select: { status: true, timelineLogs: true },
-      });
-      if (current?.status === "PENDING_PAYMENT") {
-        await tx.order.update({
-          where: { id: initialOrder.id },
-          data: {
-            status: "EXPIRED",
-            timelineLogs: appendTimelineLog(current.timelineLogs, {
-              event: "Pesanan kedaluwarsa",
-              timestamp: now.toISOString(),
-              note: "Batas waktu pembayaran 24 jam sudah lewat.",
-            }),
-          },
-        });
-      }
-    });
-
-    return jsonError(
-      "Pesanan sudah kedaluwarsa karena melewati batas pembayaran 24 jam.",
-      400,
-    );
-  }
-
   if (!ALLOWED_UPLOAD_STATUSES.has(initialOrder.status)) {
     return jsonError(statusErrorMessage(initialOrder.status), 400);
   }
 
-  let formData: FormData;
-  try {
-    formData = await request.formData();
-  } catch {
-    return jsonError("Data unggahan tidak valid.", 400);
+  const now = new Date();
+
+  const formDataResult = await readFormDataBodyLimited(request, 3 * 1024 * 1024);
+  if (!formDataResult.ok) {
+    return formDataResult.response;
   }
+  const formData = formDataResult.formData;
 
   const fileEntry = formData.get("proof");
   if (!(fileEntry instanceof File)) {
@@ -201,20 +180,29 @@ export async function POST(
     transferredAt,
   });
 
-  let updatedOrder: {
-    invoiceNumber: string;
-    status: string;
-    paymentProofPath: string | null;
-    paymentProofName: string | null;
-    paymentProofSize: number | null;
-    transferredAt: Date | null;
-  };
+  let transactionResult:
+    | { kind: "expired" }
+    | {
+        kind: "updated";
+        updatedOrder: {
+          invoiceNumber: string;
+          status: string;
+          paymentProofPath: string | null;
+          paymentProofName: string | null;
+          paymentProofSize: number | null;
+          transferredAt: Date | null;
+        };
+        previousProofPath: string | null;
+      };
 
   try {
-    updatedOrder = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
+    transactionResult = await prisma.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "order" WHERE id = ${initialOrder.id} FOR UPDATE
       `;
+      if (lockedRows.length === 0) {
+        throw new ProofUploadError("Pesanan tidak ditemukan.", 404);
+      }
 
       const current = await tx.order.findUnique({
         where: { id: initialOrder.id },
@@ -238,14 +226,24 @@ export async function POST(
           403,
         );
       }
+
+      const freshNow = new Date();
       if (
         current.status === "PENDING_PAYMENT" &&
-        current.expiresAt.getTime() < now.getTime()
+        current.expiresAt.getTime() < freshNow.getTime()
       ) {
-        throw new ProofUploadError(
-          "Pesanan sudah kedaluwarsa karena melewati batas pembayaran 24 jam.",
-          400,
-        );
+        await tx.order.update({
+          where: { id: current.id },
+          data: {
+            status: "EXPIRED",
+            timelineLogs: appendTimelineLog(current.timelineLogs, {
+              event: "Pesanan kedaluwarsa",
+              timestamp: freshNow.toISOString(),
+              note: "Batas waktu pembayaran 24 jam sudah lewat.",
+            }),
+          },
+        });
+        return { kind: "expired" as const };
       }
       if (!ALLOWED_UPLOAD_STATUSES.has(current.status)) {
         throw new ProofUploadError(statusErrorMessage(current.status), 400);
@@ -262,7 +260,7 @@ export async function POST(
           rejectionReason: null,
           timelineLogs: appendTimelineLog(current.timelineLogs, {
             event: "Bukti transfer diunggah",
-            timestamp: now.toISOString(),
+            timestamp: freshNow.toISOString(),
             note: verification.note,
           }),
         },
@@ -294,7 +292,11 @@ export async function POST(
         tx,
       );
 
-      return updated;
+      return {
+        kind: "updated" as const,
+        updatedOrder: updated,
+        previousProofPath: current.paymentProofPath,
+      };
     });
   } catch (error) {
     await deleteStorageFile(savedProofPath).catch((cleanupError) => {
@@ -310,15 +312,21 @@ export async function POST(
     );
   }
 
-  if (
-    initialOrder.paymentProofPath &&
-    initialOrder.paymentProofPath !== savedProofPath
-  ) {
-    await deleteStorageFile(initialOrder.paymentProofPath).catch(
-      (cleanupError) => {
-        console.error("Gagal menghapus bukti pembayaran lama:", cleanupError);
-      },
+  if (transactionResult.kind === "expired") {
+    await deleteStorageFile(savedProofPath).catch((cleanupError) => {
+      console.error("Gagal menghapus berkas bukti sementara:", cleanupError);
+    });
+    return jsonError(
+      "Pesanan sudah kedaluwarsa karena melewati batas pembayaran 24 jam.",
+      400,
     );
+  }
+
+  const { updatedOrder, previousProofPath } = transactionResult;
+  if (previousProofPath && previousProofPath !== savedProofPath) {
+    await deleteStorageFile(previousProofPath).catch((cleanupError) => {
+      console.error("Gagal menghapus bukti pembayaran lama:", cleanupError);
+    });
   }
 
   return NextResponse.json({

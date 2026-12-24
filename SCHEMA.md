@@ -278,22 +278,17 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `packageId` (`String?`) -> relasi `BundlePackage`
   - `bankAccountId` (`String`) -> relasi `BankAccount`
   - `couponId` (`String?`) -> relasi `Coupon`
-  - `subtotal` (`Int`)
-  - `productDiscount` (`Int @default(0)`)
-  - `couponDiscount` (`Int @default(0)`)
-  - `totalAmount` (`Int`)
-  - `status` (`OrderStatus @default(PENDING_PAYMENT)`)
-  - `paymentProofPath` (`String?`) — Path di `storage/proofs/`
-  - `paymentProofName` (`String?`)
-  - `paymentProofSize` (`Int?`)
-  - `transferredAt` (`DateTime?`)
-  - `rejectionReason` (`String?`)
-  - `expiresAt` (`DateTime`) — Otomatis `createdAt + 24 jam`
-  - `verifiedAt` (`DateTime?`)
-  - `verifiedById` (`String?`)
-  - `timelineLogs` (`Json`) — Array `{ event: string, timestamp: string, note?: string }`
-  - `createdAt` (`DateTime @default(now())`)
-  - `updatedAt` (`DateTime @updatedAt`)
+  - `subtotal` (`Int`), `productDiscount` (`Int @default(0)`), `couponDiscount` (`Int @default(0)`), `totalAmount` (`Int`)
+  - `status` (`OrderStatus @default(PENDING_PAYMENT)`) — `REJECTED` bersifat final; siswa wajib membuat pesanan baru dan tidak dapat mengunggah ulang bukti
+  - `paymentProofPath` (`String?`), `paymentProofName` (`String?`), `paymentProofSize` (`Int?`), `transferredAt` (`DateTime?`), `rejectionReason` (`String?`)
+  - `expiresAt` (`DateTime`) — `createdAt + 24 jam`
+  - `verifiedAt` (`DateTime?`), `verifiedById` (`String?`)
+  - `timelineLogs` (`Json`), `createdAt`, `updatedAt`
+  - Relasi tambahan: `orderCourses` (`OrderCourse[]`) menyimpan snapshot kelas yang dibeli untuk approve/refund yang konsisten
+- **`OrderCourse`** (`@@map("order_course")`):
+  - `orderId` + `courseId` (`@@id([orderId, courseId])`) -> relasi `Order` (`onDelete: Cascade`) dan `Course` (`onDelete: Restrict`)
+  - `orderIndex` (`Int`), `titleSnapshot` (`String`), `priceSnapshot` (`Int`), `createdAt` (`DateTime`)
+  - `@@index([courseId])`; menjadi snapshot resmi daftar kelas per pesanan, dengan fallback `courseId`/`package.packageCourses` untuk data lama
 - **`RefundRequest`**:
   - `id` (`String @id @default(cuid())`)
   - `orderId` (`String @unique`) -> relasi `Order`
@@ -332,6 +327,7 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `id` (`String @id @default(cuid())`)
   - `userId` (`String`) -> relasi `User`
   - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
+  - `quizVersion` (`Int @default(1)`) — Versi bank soal saat attempt dibuat; eligibility hanya memakai attempt dengan versi yang sama dengan `Material.quizVersion`
   - `scorePercent` (`Int`)
   - `passed` (`Boolean`) — `true` jika `scorePercent >= 85`
   - `answers` (`Json`)
@@ -342,21 +338,19 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
   - `startedAt` (`DateTime @default(now())`)
   - `expiresAt` (`DateTime`) — `startedAt + (jumlahSoal * 5 menit)`
-  - `questionOrder` (`Json`) — Urutan soal dan opsi teracak agar konsisten saat halaman dimuat ulang
+  - `quizVersion` (`Int @default(1)`) — Versi bank soal sesi
+  - `questionOrder` (`Json`) — Urutan soal dan opsi teracak
+  - `questionSnapshot` (`Json?`) — Snapshot teks soal, opsi teracak, kunci jawaban, dan pembahasan agar evaluasi tidak berubah saat admin mengedit bank soal
+  - `activeKey` (`String? @unique`) — `${userId}:${materialId}` hanya selama `IN_PROGRESS`, menjamin satu sesi aktif per user+materi
   - `submittedAt` (`DateTime?`)
   - `status` (`QuizSessionStatus @default(IN_PROGRESS)`) — `IN_PROGRESS` | `SUBMITTED` | `EXPIRED`
-  - Relasi: `user` (`User`, `onDelete: Cascade`), `material` (`Material`, `onDelete: Cascade`)
-  - Indeks: `@@index([userId, materialId, status])`, `@@index([status, expiresAt])`
+  - Relasi: `user`, `material`; `@@index([userId, materialId, status])`, `@@index([status, expiresAt])`
 - **`Certificate`**:
-  - `id` (`String @id @default(cuid())`)
-  - `certificateCode` (`String @unique`) — Format: `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`)
-  - `userId` (`String`) -> relasi `User`
-  - `courseId` (`String`) -> relasi `Course`
-  - `pdfPath` (`String`) — Path berkas di `storage/certificates/` (untuk sertifikat PNG baru berisi path PNG yang sama dengan `imagePath`; record lama tetap path PDF)
-  - `imagePath` (`String?`) — Path PNG di `storage/certificates/` untuk sertifikat baru
-  - `mimeType` (`String?`) — `image/png` untuk sertifikat baru; `null` untuk record lama
-  - `issuedAt` (`DateTime @default(now())`)
-  - `@@unique([userId, courseId])`
+  - `id`, `certificateCode @unique`, `userId`, `courseId`, `pdfPath`, `imagePath?`, `mimeType?`, `issuedAt`
+  - `revokedAt` (`DateTime?`) — diisi saat akses sertifikat dicabut (mis. refund `COMPLETED`); record dipertahankan sebagai riwayat
+  - `activeKey` (`String? @unique`) — `${userId}:${courseId}` untuk sertifikat aktif; `null` setelah dicabut
+  - `@@index([userId, courseId])`, `@@index([courseId])`; beberapa record riwayat diperbolehkan untuk user+course yang sama, dengan satu aktif (`activeKey`)
+  - `pdfPath` berisi path PNG yang sama dengan `imagePath` untuk sertifikat baru; record lama tetap PDF
 - **`CertificateTemplate`** (tabel baru, additive):
   - `id` (`String @id @default(cuid())`)
   - `name` (`String`)
@@ -443,29 +437,28 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
 2. **Kedaluwarsa otomatis:** Worker `node-cron` memeriksa pesanan `PENDING_PAYMENT` dengan `expiresAt < now` setiap 5 menit dan mengubahnya menjadi `EXPIRED`.
 3. **Unggah bukti transfer:** Siswa mengunggah bukti bayar -> `status = PENDING_VERIFICATION`.
 4. **Verifikasi Admin:**
-   - **Disetujui (`APPROVED`):** Dalam 1 transaksi database, sistem mengaktifkan `Enrollment` (`status = ACTIVE`) untuk kelas satuan atau seluruh kelas dalam `BundlePackage`, menambah `Coupon.usedCount`, mengirim notifikasi dalam aplikasi + email `access_granted`, dan mencatat `AuditLog`.
-   - **Ditolak (`REJECTED`):** Menyimpan `rejectionReason` dan memberi notifikasi agar siswa dapat mengunggah ulang bukti transfer baru.
+   - **Disetujui (`APPROVED`):** Dalam 1 transaksi database, mengunci order dan user, memvalidasi ulang konflik/kepemilikan (tanpa order saat ini), mengaktifkan `Enrollment` untuk kelas satuan atau seluruh kelas paket berdasarkan snapshot `OrderCourse`, menambah `Coupon.usedCount` dengan cek kuota, mengirim notifikasi + email `access_granted`, dan mencatat `AuditLog`.
+   - **Ditolak (`REJECTED`):** Menyimpan `rejectionReason`, memberi notifikasi, dan status bersifat final; siswa tidak dapat mengunggah ulang bukti dan harus membuat pesanan baru.
 
 ### 4.2 Siklus Hidup Refund (`RefundRequest`)
 1. **Syarat Pengajuan:** Pesanan berstatus `APPROVED`, waktu saat ini <= 24 jam sejak `Order.verifiedAt`, dan belum ada `RefundRequest` sebelumnya.
 2. **Perhitungan Rekomendasi Otomatis:**
-   - Sistem menghitung rata-rata `progressPercent` dari `Enrollment` terkait pesanan tersebut:
+   - Sistem menghitung rata-rata `progressPercent` dari `Enrollment` milik siswa pada seluruh course snapshot pesanan (`OrderCourse`, fallback data lama):
      - `progress == 0%` -> `recommendedPercent = 100`
      - `0% < progress <= 20%` -> `recommendedPercent = 50`
      - `progress > 20%` -> `recommendedPercent = 0`
 3. **Keputusan Admin:**
    - Admin memasukkan `approvedPercent` (`0`–`100`), sistem menghitung `refundedAmount = Math.round(Order.totalAmount * approvedPercent / 100)`.
-   - Jika disetujui hingga selesai (`COMPLETED`): `Order.status = REFUNDED` dan seluruh `Enrollment` terkait `orderId` tersebut otomatis diubah menjadi `EnrollmentStatus.REVOKED`.
+   - Jika disetujui hingga selesai (`COMPLETED`): `Order.status = REFUNDED`, `Enrollment` terkait `orderId`/snapshot dicabut menjadi `REVOKED`, `Certificate` pada course yang dicabut ditandai `revokedAt` + `activeKey = null` (record dipertahankan), dan `Coupon.usedCount` dikembalikan atomik dengan pagar `GREATEST(usedCount - 1, 0)`.
 
 ### 4.3 Sequential Learning, Kuis & Sertifikat
 1. **Penguncian Berurutan:** Urutan seluruh materi dalam satu `Course` diratakan berdasarkan `(Chapter.order ASC, Material.order ASC)`. Materi pada indeks `i` hanya dapat diakses jika `i === 0` atau materi pada indeks `i - 1` sudah memiliki `MaterialProgress.isCompleted = true`.
 2. **Evaluasi Kuis Berbasis Sesi (`QuizSession`):**
-   - Saat siswa menekan `Mulai kuis` (`POST /api/learning/quiz/[materialId]/start`), server membuat `QuizSession` dengan `status = IN_PROGRESS`, `startedAt = now`, `expiresAt = startedAt + (jumlahSoal × 5 menit)`, serta `questionOrder` berisi urutan soal dan opsi jawaban yang diacak. Jika masih ada sesi aktif yang belum melewati masa tenggang, sesi yang sama dikembalikan sehingga urutan tetap konsisten saat halaman dimuat ulang. Membuat sesi baru otomatis mengubah sesi lama menjadi `EXPIRED`.
-   - Jawaban diterima selama sesi aktif, dengan masa tenggang kirim 10 detik setelah `expiresAt`; setelah melewati masa tenggang jawaban diabaikan dan sesi kedaluwarsa dicatat `EXPIRED`. Timer habis memicu pengiriman otomatis dari UI dan attempt tersimpan.
-   - Kuis lulus jika `scorePercent >= 85`. Setiap pengiriman (termasuk kedaluwarsa) menyimpan `QuizAttempt`, menandai `MaterialProgress.isCompleted = true` (membuka materi berikutnya) meskipun skor di bawah 85%, dan review jawaban + pembahasan hanya dikembalikan untuk percobaan lulus. `GET /api/learning/quiz/[materialId]` tidak pernah mengirim `correctIndex` atau `explanation`.
+   - Saat siswa menekan `Mulai kuis` (`POST /api/learning/quiz/[materialId]/start`), server membuat `QuizSession` dengan `status = IN_PROGRESS`, `activeKey = ${userId}:${materialId}`, `quizVersion` mengikuti `Material.quizVersion`, `expiresAt = startedAt + (jumlahSoal × 5 menit)`, `questionOrder` berisi urutan soal/opsi teracak, dan `questionSnapshot` berisi teks soal+opsi+kunci+pembahasan. Jika masih ada sesi aktif yang belum melewati masa tenggang dan versinya sama, sesi yang sama dikembalikan; membuat sesi baru meng-expire sesi lama. Edit soal admin melakukan diff/upsert berdasarkan `id` (bukan hapus-buat ulang), menaikkan `Material.quizVersion`, dan men-expire sesi aktif lama.
+   - Jawaban diterima selama sesi aktif, dengan masa tenggang kirim 10 detik setelah `expiresAt`; setelah melewati masa tenggang jawaban diabaikan dan sesi dicatat `EXPIRED`. Evaluasi memakai snapshot sesi; `GET` kuis bersifat read-only (tidak membuat attempt/progres/sertifikat). Setiap submit mencatat `QuizAttempt` (`quizVersion` sesi) dan progres materi dalam transaksi yang sama. Kuis lulus jika `scorePercent >= 85`, review/pembahasan hanya dikembalikan untuk percobaan lulus, dan `correctIndex`/`explanation` tidak pernah dikirim di payload sesi.
 3. **Penerbitan Sertifikat:**
    - Sertifikat hanya boleh diterbitkan atau diklaim jika seluruh materi selesai (`progressPercent == 100`) dan skor terbaik (`MAX(QuizAttempt.scorePercent)`) setiap materi `QUIZ` pada kelas tersebut minimal 85%. Kelas tanpa kuis tidak memerlukan syarat skor kuis. Validasi ini ditegakkan di server pada alur penerbitan/klaim sertifikat.
-   - Setelah syarat terpenuhi, sistem menghasilkan nomor urut `{certPrefix}-XXXX`, merender gambar PNG menggunakan Playwright/Chromium pada viewport `bgWidth × bgHeight` dari `CertificateTemplate` kelas (background `storage/templates/...` + overlays teks `layoutConfig`), atau fallback desain default `1123 × 794` bila kelas belum punya template kustom, menyimpannya ke `storage/certificates/{safeCode}.png`, lalu membuat record `Certificate` dengan `imagePath`, `mimeType = image/png`, dan `pdfPath` mengarah ke PNG yang sama. File PDF lama tetap dipertahankan dan dapat diunduh.
+   - Setelah syarat terpenuhi, sistem menghasilkan nomor urut `{certPrefix}-XXXX`, merender gambar PNG menggunakan Playwright/Chromium pada viewport `bgWidth × bgHeight` dari `CertificateTemplate` kelas (background `storage/templates/...` + overlays teks `layoutConfig`), atau fallback desain default `1123 × 794` bila kelas belum punya template kustom. Render PNG dan I/O file dijalankan di luar transaksi lock enrollment; transaksi pendek dipakai untuk cek eligibility + generate kode dan untuk insert `Certificate` (`imagePath`, `mimeType = image/png`, `pdfPath` path PNG yang sama, `activeKey = ${userId}:${courseId}`). File PDF lama tetap dipertahankan dan dapat diunduh.
    - Perubahan template/penugasan kelas tidak menimpa sertifikat yang sudah terbit; hanya aksi admin `Regenerate` (per sertifikat atau massal) yang merender ulang record menjadi PNG dengan template terbaru kelas.
 
 ### 4.4 Inbox Pesan Kontak (`SupportMessage`)
@@ -480,4 +473,4 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `Enrollment` berstatus `ACTIVE` pada salah satu kelas target; atau
   - `Order` berstatus `PENDING_PAYMENT` dengan `expiresAt > now` atau `PENDING_VERIFICATION` yang beririsan kelas dengan target.
 - Pelanggaran mengembalikan HTTP `409 Conflict` dengan kode `PRODUCT_ALREADY_OWNED`, `PENDING_ORDER_EXISTS`, `ORDER_CONFLICT`, atau `PRODUCT_OWNED_CONFLICT` beserta `redirectUrl`/`continueHref`.
-- Status pesanan di luar dua status aktif tersebut—termasuk `CANCELLED`, `REJECTED`, `EXPIRED`, dan `REFUNDED`—tidak memblokir; akses hasil pesanan `APPROVED` tetap dicek melalui `Enrollment.ACTIVE`.
+- Status pesanan di luar dua status aktif tersebut—termasuk `CANCELLED`, `REJECTED`, `EXPIRED`, dan `REFUNDED`—tidak memblokir; akses hasil pesanan `APPROVED` tetap dicek melalui `Enrollment.ACTIVE`. `REJECTED` adalah status final: tidak dapat diunggah ulang dan tidak memblokir pembuatan pesanan baru.

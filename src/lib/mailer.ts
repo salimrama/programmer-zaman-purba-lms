@@ -28,9 +28,32 @@ export interface SendEmailResult {
   error?: string;
 }
 
+function readTimeoutMs(name: string, fallbackMs: number) {
+  const parsed = Number(process.env[name] ?? "");
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackMs;
+}
+
 function createTransporter() {
-  const host = process.env.SMTP_HOST?.trim() || "localhost";
-  const port = Number(process.env.SMTP_PORT ?? "1025");
+  const configuredHost = process.env.SMTP_HOST?.trim();
+  const isProduction = process.env.NODE_ENV === "production";
+  const host = configuredHost || (isProduction ? "" : "localhost");
+  if (!host) {
+    throw new Error(
+      "SMTP_HOST wajib diisi untuk pengiriman email di produksi.",
+    );
+  }
+  const isLocalHost =
+    host === "mailpit" || host === "localhost" || host === "127.0.0.1";
+  if (
+    isProduction &&
+    isLocalHost &&
+    process.env.ALLOW_LOCAL_SMTP !== "true"
+  ) {
+    throw new Error(
+      "SMTP_HOST produksi tidak boleh memakai mailpit/localhost. Gunakan SMTP eksternal.",
+    );
+  }
+  const port = Number(process.env.SMTP_PORT ?? (isProduction ? "587" : "1025"));
   const user = process.env.SMTP_USER?.trim();
   const pass = process.env.SMTP_PASS?.trim();
 
@@ -39,20 +62,30 @@ function createTransporter() {
     port,
     secure: port === 465,
     auth: user && pass ? { user, pass } : undefined,
+    connectionTimeout: readTimeoutMs("SMTP_CONNECTION_TIMEOUT_MS", 5_000),
+    greetingTimeout: readTimeoutMs("SMTP_GREETING_TIMEOUT_MS", 5_000),
+    socketTimeout: readTimeoutMs("SMTP_SOCKET_TIMEOUT_MS", 15_000),
   });
 }
 
-export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
-  const log = await prisma.emailLog.create({
-    data: {
-      template: input.template,
-      recipient: input.recipient,
-      status: "PENDING",
-    },
-  });
-
+async function updateEmailLogSafe(
+  id: string,
+  data: { status: "SENT" | "FAILED"; errorMessage: string | null },
+) {
   try {
-    const transporter = createTransporter();
+    await prisma.emailLog.update({
+      where: { id },
+      data,
+    });
+  } catch (error) {
+    console.error("[mailer] Gagal memperbarui EmailLog:", error);
+  }
+}
+
+async function deliverEmail(logId: string, input: SendEmailInput) {
+  let transporter: ReturnType<typeof createTransporter> | null = null;
+  try {
+    transporter = createTransporter();
     await transporter.sendMail({
       from:
         process.env.SMTP_FROM?.trim() ||
@@ -62,24 +95,56 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       html: input.html,
       text: input.text,
     });
-
-    await prisma.emailLog.update({
-      where: { id: log.id },
-      data: { status: "SENT", errorMessage: null },
-    });
-
-    return { success: true, logId: log.id };
+    await updateEmailLogSafe(logId, { status: "SENT", errorMessage: null });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Gagal mengirim email";
-
-    await prisma.emailLog.update({
-      where: { id: log.id },
-      data: { status: "FAILED", errorMessage: message },
-    });
-
-    return { success: false, logId: log.id, error: message };
+    await updateEmailLogSafe(logId, { status: "FAILED", errorMessage: message });
+  } finally {
+    try {
+      transporter?.close();
+    } catch {
+      // Abaikan error saat menutup transporter.
+    }
   }
+}
+
+/**
+ * Mencatat email ke EmailLog lalu mengirimkannya di latar belakang agar jalur
+ * request kritis tidak menunggu SMTP. Status akhir selalu di-update ke SENT
+ * atau FAILED tanpa menggagalkan request pemanggil.
+ */
+export async function queueEmail(
+  input: SendEmailInput,
+): Promise<SendEmailResult> {
+  let log: { id: string };
+  try {
+    log = await prisma.emailLog.create({
+      data: {
+        template: input.template,
+        recipient: input.recipient,
+        status: "PENDING",
+      },
+      select: { id: true },
+    });
+  } catch (error) {
+    console.error("[mailer] Gagal mencatat antrean email:", error);
+    return {
+      success: false,
+      logId: "",
+      error: "Gagal mencatat antrean email",
+    };
+  }
+
+  void deliverEmail(log.id, input).catch((error) => {
+    console.error("[mailer] Gagal memproses pengiriman email:", error);
+  });
+
+  return { success: true, logId: log.id };
+}
+
+export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
+  return queueEmail(input);
 }
 
 function escapeHtml(value: string) {

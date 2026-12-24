@@ -6,7 +6,11 @@ import { getPaymentGateway } from "@/lib/payment";
 import { checkProductAccess } from "@/lib/payment/access";
 import { findOrderConflict } from "@/lib/order-conflicts";
 import { validateCouponForProduct } from "@/lib/payment/coupon";
-import { jsonError, readJsonBody } from "@/lib/payment/http";
+import { jsonError } from "@/lib/payment/http";
+import {
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
 import { sendOrderCreatedEmail } from "@/lib/payment/notifications";
 import {
   appendTimelineLog,
@@ -71,6 +75,11 @@ class OrderError extends Error {
 }
 
 export async function POST(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const rate = checkRateLimit({
     key: `order-create:${getClientIp(request)}`,
     limit: 15,
@@ -91,8 +100,12 @@ export async function POST(request: Request) {
     return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
   }
 
-  const body = await readJsonBody(request);
-  if (!body) {
+  const bodyResult = await readJsonBodyLimited(request, 64 * 1024);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.data;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return jsonError("Data permintaan tidak valid.", 400);
   }
 
@@ -311,6 +324,20 @@ export async function POST(request: Request) {
           expiresAt: true,
         },
       });
+
+      if (product.courses.length > 0) {
+        await tx.orderCourse.createMany({
+          data: product.courses.map((course, index) => ({
+            orderId: order.id,
+            courseId: course.courseId,
+            orderIndex: index + 1,
+            titleSnapshot: course.title,
+            priceSnapshot: course.effectivePrice,
+            createdAt: now,
+          })),
+          skipDuplicates: true,
+        });
+      }
 
       await createNotification(
         {

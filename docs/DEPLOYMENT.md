@@ -30,6 +30,7 @@ DATABASE_URL="postgresql://postgres:<password-db-kuat-dan-acak>@db:5432/programm
 BETTER_AUTH_SECRET="<secret-acak-minimal-32-karakter>"
 BETTER_AUTH_URL="https://domain-anda.id"
 STORAGE_ROOT="/app/storage"
+SEED_DEMO="false"
 ADMIN_DEFAULT_NAME="Admin Utama"
 ADMIN_DEFAULT_EMAIL="admin@domain-anda.id"
 ADMIN_DEFAULT_PASSWORD="<password-admin-awal-yang-kuat>"
@@ -49,6 +50,8 @@ CHROMIUM_EXECUTABLE_PATH="/usr/bin/chromium"
 openssl rand -base64 48
 ```
 
+Nilai `<...>` di atas hanya contoh dan wajib diganti. `BETTER_AUTH_SECRET` dan `ADMIN_DEFAULT_PASSWORD` di `.env.example` sengaja dikosongkan agar fresh setup mengisinya manual; aplikasi menolak start di produksi bila `BETTER_AUTH_SECRET` kosong/placeholder/kurang dari 32 karakter, atau bila `BETTER_AUTH_URL` non-local tidak memakai `https://`. Cookie autentikasi otomatis memakai flag `Secure` saat URL HTTPS (atau produksi non-local), sedangkan `http://localhost:3000` tetap didukung untuk pengembangan. Seed produksi juga menolak `ADMIN_DEFAULT_PASSWORD` placeholder, default, atau kurang dari 12 karakter.
+
 Pastikan folder `storage/` berisi subfolder `articles`, `avatars`, `certificates`, `proofs`, `slides`, `templates`, `videos` dan dapat ditulis user container `uid=1000(node)` (contoh: `sudo chown -R 1000:1000 storage`). Gambar background template sertifikat diunggah admin ke `storage/templates/`, sedangkan font offline untuk render PNG sertifikat berada di `assets/fonts/` dan disalin ke image Docker. Image `runner` sudah memasang Chromium/Playwright (`CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium`) serta LibreOffice headless untuk konversi `.ppt`/`.pptx`; tidak perlu memasang keduanya di host. File lama `storage/templates/certificate-base.pdf` tidak lagi menjadi dependency aktif penerbitan sertifikat PNG.
 
 ## 3. Build dan Jalankan Produksi
@@ -65,7 +68,7 @@ docker compose -f docker-compose.prod.yml exec app npx prisma db push
 docker compose -f docker-compose.prod.yml exec app npx tsx prisma/seed.ts
 ```
 
-Catatan keamanan seed: di produksi, siswa demo `siswa.demo@example.com` tidak dibuat kecuali `SEED_DEMO=true` secara eksplisit. Seeding produksi juga menolak `ADMIN_DEFAULT_PASSWORD` yang masih memakai nilai default atau kurang dari 12 karakter. Jangan pernah mengaktifkan `SEED_DEMO=true` di server produksi.
+Catatan keamanan seed: `docker-compose.prod.yml` selalu meng-override `SEED_DEMO` menjadi `false`, sehingga data demo `siswa.demo@example.com` tidak dibuat di produksi. Seeding produksi selalu memvalidasi `ADMIN_DEFAULT_PASSWORD` (minimal 12 karakter, memuat huruf dan angka, serta bukan placeholder/default), walaupun `SEED_DEMO=true` disetel manual. Jangan pernah mengaktifkan `SEED_DEMO=true` di server produksi karena akun siswa demo memakai kata sandi umum yang diketahui untuk pengujian lokal.
 
 Cek kesehatan aplikasi:
 
@@ -85,7 +88,11 @@ Service `app` hanya bind ke `127.0.0.1:3000`; trafik publik masuk melalui revers
 ```caddy
 domain-anda.id {
     encode zstd gzip
-    reverse_proxy 127.0.0.1:3000
+    reverse_proxy 127.0.0.1:3000 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
     }
@@ -162,7 +169,7 @@ sudo certbot --nginx -d domain-anda.id
 sudo systemctl reload nginx
 ```
 
-Pastikan `BETTER_AUTH_URL` memakai `https://domain-anda.id` tanpa trailing slash.
+Pastikan `BETTER_AUTH_URL` memakai `https://domain-anda.id` tanpa trailing slash. Reverse proxy wajib menimpa header `X-Real-IP` dan `X-Forwarded-For` dengan alamat klien asli (contoh Caddy dan Nginx di atas sudah melakukannya). Rate limit aplikasi membaca entri valid terakhir dari `X-Forwarded-For` dan mengabaikan `X-Real-IP` kecuali `TRUST_X_REAL_IP=true`; jangan meneruskan header kiriman klien tanpa ditimpa proxy.
 
 ## 5. Backup Harian dan Restore
 
@@ -209,7 +216,9 @@ Lakukan rotasi minimal setiap 90 hari atau segera setelah ada indikasi kebocoran
 - [ ] Domain dan DNS sudah mengarah ke VPS.
 - [ ] Sertifikat HTTPS aktif dan redirect HTTP ke HTTPS berjalan.
 - [ ] `.env` produksi berisi secret acak minimal 32 karakter dan tidak ikut Git.
+- [ ] `BETTER_AUTH_URL` memakai `https://` tanpa trailing slash dan `SEED_DEMO=false`.
 - [ ] `POSTGRES_PASSWORD` bukan nilai default `postgres`.
+- [ ] `ADMIN_DEFAULT_PASSWORD` bukan placeholder/default dan minimal 12 karakter dengan huruf serta angka.
 - [ ] Port `5432` dan `1025`/`8025` tidak terbuka ke publik.
 - [ ] `docker compose -f docker-compose.prod.yml ps` menunjukkan `app` dan `db` sehat.
 - [ ] `prisma db push` dan `prisma seed` sudah dijalankan; password admin awal sudah diganti.

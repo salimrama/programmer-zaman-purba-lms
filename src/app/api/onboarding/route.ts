@@ -5,6 +5,10 @@ import type { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
+import {
   ONBOARDING_EXPERIENCE_VALUES,
   ONBOARDING_FOCUS_VALUES,
   ONBOARDING_INTEREST_VALUES,
@@ -41,15 +45,16 @@ interface SessionUserShape {
 }
 
 export async function POST(request: Request) {
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Format permintaan tidak valid." },
-      { status: 400 },
-    );
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
   }
+
+  const bodyResult = await readJsonBodyLimited(request, 64 * 1024);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const payload: unknown = bodyResult.data;
 
   const parsed = onboardingSchema.safeParse(payload);
   if (!parsed.success) {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/components/student/server-session";
 import { requireApiSession } from "@/app/api/learning/_lib/auth";
+import { requireSameOrigin } from "@/lib/security/http";
 import {
   ApiError,
   apiErrorResponse,
@@ -71,6 +72,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   try {
     const user = await requireApiSession();
     const body = await readJsonBody(request);

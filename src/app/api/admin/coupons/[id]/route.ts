@@ -10,6 +10,8 @@ import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { couponSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import { countCouponQuotaUsage } from "@/lib/payment/coupon";
+import { requireSameOrigin } from "@/lib/security/http";
 
 function normalizeTargets(
   scope: "ALL" | "SPECIFIC_COURSES" | "SPECIFIC_PACKAGES",
@@ -40,14 +42,6 @@ export async function PATCH(
   const targetIds = normalizeTargets(data.scope, data.targetIds);
 
   try {
-    const existing = await prisma.coupon.findUnique({
-      where: { id },
-      select: { id: true, code: true, usedCount: true },
-    });
-    if (!existing) {
-      throw new AdminActionError("Kupon tidak ditemukan", 404);
-    }
-
     if (data.type === "PERCENT" && (data.value < 1 || data.value > 100)) {
       throw new AdminActionError("Nilai persen harus 1 sampai 100", 400);
     }
@@ -65,12 +59,6 @@ export async function PATCH(
         400,
       );
     }
-    if (data.maxUsage < existing.usedCount) {
-      throw new AdminActionError(
-        "Maksimal pemakaian tidak boleh lebih kecil dari jumlah pemakaian saat ini",
-        400,
-      );
-    }
 
     const promoOwner = await prisma.coupon.findUnique({
       where: { promoCode: data.promoCode },
@@ -85,17 +73,29 @@ export async function PATCH(
 
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "coupon" WHERE id = ${id} FOR UPDATE`;
-      const pendingOrdersUsingCoupon = await tx.order.count({
-        where: {
-          couponId: id,
-          status: {
-            in: ["PENDING_PAYMENT", "PENDING_VERIFICATION", "REJECTED"],
-          },
-        },
+      const existing = await tx.coupon.findUnique({
+        where: { id },
+        select: { id: true, code: true, usedCount: true },
       });
-      if (data.maxUsage < existing.usedCount + pendingOrdersUsingCoupon) {
+      if (!existing) {
+        throw new AdminActionError("Kupon tidak ditemukan", 404);
+      }
+
+      const pendingOrdersUsingCoupon = await countCouponQuotaUsage({
+        couponId: id,
+        now: new Date(),
+        client: tx,
+      });
+      const reservedUsage = existing.usedCount + pendingOrdersUsingCoupon;
+      if (data.maxUsage < existing.usedCount) {
         throw new AdminActionError(
-          `Maksimal pemakaian tidak boleh lebih kecil dari pemakaian saat ini dan pesanan yang masih memakai kupon (${existing.usedCount + pendingOrdersUsingCoupon})`,
+          "Maksimal pemakaian tidak boleh lebih kecil dari jumlah pemakaian saat ini",
+          400,
+        );
+      }
+      if (data.maxUsage < reservedUsage) {
+        throw new AdminActionError(
+          `Maksimal pemakaian tidak boleh lebih kecil dari pemakaian saat ini dan pesanan yang masih memakai kupon (${reservedUsage})`,
           400,
         );
       }
@@ -176,9 +176,14 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;

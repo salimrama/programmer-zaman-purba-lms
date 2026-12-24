@@ -13,9 +13,11 @@ import { FormAlert } from "./FormAlert";
 import {
   getAuthErrorCode,
   getSafeNextPath,
+  isValidBackupCode,
   isValidEmail,
   readJsonSafe,
   resolveStudentDestination,
+  sanitizeBackupCodeInput,
   signOutSilently,
 } from "../_lib/auth";
 
@@ -72,6 +74,9 @@ export function LoginForm({
   };
 
   const [stage, setStage] = useState<"credentials" | "twofactor">("credentials");
+  const [twoFactorMethod, setTwoFactorMethod] = useState<"totp" | "backup">(
+    "totp",
+  );
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -193,6 +198,7 @@ export function LoginForm({
         setCode("");
         setCodeError(undefined);
         setFormError(null);
+        setTwoFactorMethod("totp");
         setStage("twofactor");
         return;
       }
@@ -215,8 +221,13 @@ export function LoginForm({
     }
 
     const trimmedCode = code.trim();
-    if (!/^\d{6}$/.test(trimmedCode)) {
-      setCodeError("Masukkan 6 digit kode angka.");
+    if (twoFactorMethod === "totp") {
+      if (!/^\d{6}$/.test(trimmedCode)) {
+        setCodeError("Masukkan 6 digit kode angka.");
+        return;
+      }
+    } else if (!isValidBackupCode(trimmedCode)) {
+      setCodeError("Masukkan kode cadangan dengan format xxxxx-xxxxx.");
       return;
     }
     setCodeError(undefined);
@@ -224,7 +235,11 @@ export function LoginForm({
     setFormError(null);
 
     try {
-      const response = await fetch("/api/auth/two-factor/verify-totp", {
+      const endpoint =
+        twoFactorMethod === "totp"
+          ? "/api/auth/two-factor/verify-totp"
+          : "/api/auth/two-factor/verify-backup-code";
+      const response = await fetch(endpoint, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -241,6 +256,12 @@ export function LoginForm({
             title: "Terlalu banyak percobaan",
             description:
               "Akun sementara dikunci. Tunggu beberapa saat, lalu coba lagi.",
+          });
+        } else if (twoFactorMethod === "backup") {
+          setFormError({
+            title: "Kode cadangan tidak valid",
+            description:
+              "Periksa kembali kode cadangan yang kamu simpan, lalu coba lagi.",
           });
         } else {
           setFormError({
@@ -278,7 +299,9 @@ export function LoginForm({
             Masukkan kode
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Buka aplikasi autentikator kamu dan masukkan 6 digit kode untuk akun{" "}
+            {twoFactorMethod === "totp"
+              ? "Buka aplikasi autentikator kamu dan masukkan 6 digit kode untuk akun "
+              : "Masukkan salah satu kode cadangan yang kamu simpan saat mengaktifkan verifikasi dua langkah untuk akun "}
             <span className="font-semibold text-ink">{pendingEmail}</span>.
           </p>
         </motion.div>
@@ -291,32 +314,82 @@ export function LoginForm({
             />
           ) : null}
 
-          <motion.div variants={itemVariants} className="space-y-1.5">
-            <label
-              htmlFor="login-totp-code"
-              className="block text-[13px] font-semibold text-ink"
-            >
-              Kode verifikasi 6 digit
-            </label>
-            <Input
-              id="login-totp-code"
-              name="code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              placeholder="000000"
-              value={code}
-              onChange={(event) => {
-                setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
+          {twoFactorMethod === "totp" ? (
+            <motion.div variants={itemVariants} className="space-y-1.5">
+              <label
+                htmlFor="login-totp-code"
+                className="block text-[13px] font-semibold text-ink"
+              >
+                Kode verifikasi 6 digit
+              </label>
+              <Input
+                id="login-totp-code"
+                name="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="000000"
+                value={code}
+                onChange={(event) => {
+                  setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
+                  setCodeError(undefined);
+                  setFormError(null);
+                }}
+                error={codeError}
+                aria-invalid={codeError ? true : undefined}
+                className="text-center text-lg tracking-[0.4em]"
+                containerClassName="space-y-0"
+              />
+            </motion.div>
+          ) : (
+            <motion.div variants={itemVariants} className="space-y-1.5">
+              <label
+                htmlFor="login-backup-code"
+                className="block text-[13px] font-semibold text-ink"
+              >
+                Kode cadangan
+              </label>
+              <Input
+                id="login-backup-code"
+                name="backupCode"
+                type="text"
+                autoComplete="one-time-code"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={11}
+                placeholder="xxxxx-xxxxx"
+                value={code}
+                onChange={(event) => {
+                  setCode(sanitizeBackupCodeInput(event.target.value));
+                  setCodeError(undefined);
+                  setFormError(null);
+                }}
+                error={codeError}
+                aria-invalid={codeError ? true : undefined}
+                className="text-center font-mono text-lg tracking-[0.15em]"
+                containerClassName="space-y-0"
+              />
+            </motion.div>
+          )}
+
+          <motion.div variants={itemVariants}>
+            <button
+              type="button"
+              onClick={() => {
+                setTwoFactorMethod(
+                  twoFactorMethod === "totp" ? "backup" : "totp",
+                );
+                setCode("");
                 setCodeError(undefined);
                 setFormError(null);
               }}
-              error={codeError}
-              aria-invalid={codeError ? true : undefined}
-              className="text-center text-lg tracking-[0.4em]"
-              containerClassName="space-y-0"
-            />
+              className="inline-flex min-h-11 items-center text-xs font-semibold text-ink underline underline-offset-2"
+            >
+              {twoFactorMethod === "totp"
+                ? "Gunakan kode cadangan"
+                : "Gunakan kode autentikator"}
+            </button>
           </motion.div>
 
           <motion.div variants={itemVariants}>
@@ -337,6 +410,7 @@ export function LoginForm({
                 type="button"
                 onClick={() => {
                   setStage("credentials");
+                  setTwoFactorMethod("totp");
                   setFormError(null);
                   setCode("");
                   setCodeError(undefined);
@@ -436,6 +510,14 @@ export function LoginForm({
             error={passwordError}
             containerClassName="space-y-0"
           />
+          <div className="flex justify-end">
+            <Link
+              href="/lupa-sandi"
+              className="inline-flex min-h-11 items-center text-xs font-medium text-muted underline underline-offset-2 transition-colors hover:text-ink"
+            >
+              Lupa kata sandi?
+            </Link>
+          </div>
         </motion.div>
 
         <motion.div variants={itemVariants}>

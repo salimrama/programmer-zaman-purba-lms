@@ -8,11 +8,22 @@ import {
 import { bindArticleMediaReferences } from "@/app/admin/_lib/article-media";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import {
+  readFormDataBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
+
+const MATERIAL_REQUEST_MAX_BYTES = 520 * 1024 * 1024;
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const authResult = await requireAdminApi();
   if (!authResult.ok) {
     return authResult.response;
@@ -37,7 +48,17 @@ export async function POST(
       throw new AdminActionError("Bab tidak ditemukan", 404);
     }
 
-    const formData = await request.formData();
+    const bodyResult = await readFormDataBodyLimited(
+      request,
+      MATERIAL_REQUEST_MAX_BYTES,
+    );
+    if (!bodyResult.ok) {
+      if (bodyResult.response.status === 413) {
+        throw new AdminActionError("Ukuran unggahan terlalu besar", 413);
+      }
+      throw new AdminActionError("Format unggahan tidak valid", 400);
+    }
+    const formData = bodyResult.formData;
     const currentPrepared = await prepareMaterialPayload(formData);
     prepared = currentPrepared;
 

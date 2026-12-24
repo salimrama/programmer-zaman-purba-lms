@@ -1,4 +1,10 @@
 import { NextResponse } from "next/server";
+import {
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
+
+const DEFAULT_JSON_MAX_BYTES = 1024 * 1024;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -22,12 +28,46 @@ export function apiErrorResponse(error: unknown) {
   );
 }
 
-export async function readJsonBody(request: Request): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    throw new ApiError("Format permintaan tidak valid", 400);
+export async function readJsonBody(
+  request: Request,
+  options?: { maxBytes?: number },
+): Promise<unknown> {
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    let message = "Permintaan lintas asal ditolak.";
+    try {
+      const payload = (await originError.clone().json()) as {
+        error?: unknown;
+      };
+      if (typeof payload?.error === "string") {
+        message = payload.error;
+      }
+    } catch {
+      // Gunakan pesan default bila response tidak berisi JSON.
+    }
+    throw new ApiError(message, originError.status);
   }
+
+  const body = await readJsonBodyLimited(
+    request,
+    options?.maxBytes ?? DEFAULT_JSON_MAX_BYTES,
+  );
+  if (!body.ok) {
+    let message = "Format permintaan tidak valid";
+    try {
+      const payload = (await body.response.clone().json()) as {
+        error?: unknown;
+      };
+      if (typeof payload?.error === "string") {
+        message = payload.error;
+      }
+    } catch {
+      // Gunakan pesan default bila response tidak berisi JSON.
+    }
+    throw new ApiError(message, body.response.status);
+  }
+
+  return body.data;
 }
 
 export function isUniqueConstraintError(error: unknown) {

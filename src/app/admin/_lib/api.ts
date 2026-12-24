@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
 import type { ZodError, ZodType } from "zod";
+import {
+  readJsonBodyLimited,
+  requireSameOrigin,
+} from "@/lib/security/http";
+
+const DEFAULT_ADMIN_JSON_MAX_BYTES = 256 * 1024;
 
 export function jsonError(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
@@ -30,14 +36,22 @@ export function firstZodMessage(error: ZodError) {
 export async function parseJsonBody<T>(
   request: Request,
   schema: ZodType<T>,
+  options?: { maxBytes?: number },
 ): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
-  let raw: unknown;
-  try {
-    raw = await request.json();
-  } catch {
-    return { ok: false, response: jsonError("Format data tidak valid") };
+  const originError = requireSameOrigin(request);
+  if (originError) {
+    return { ok: false, response: originError };
   }
-  const parsed = schema.safeParse(raw);
+
+  const body = await readJsonBodyLimited(
+    request,
+    options?.maxBytes ?? DEFAULT_ADMIN_JSON_MAX_BYTES,
+  );
+  if (!body.ok) {
+    return { ok: false, response: body.response };
+  }
+
+  const parsed = schema.safeParse(body.data);
   if (!parsed.success) {
     return { ok: false, response: jsonError(firstZodMessage(parsed.error)) };
   }

@@ -81,18 +81,32 @@ function buildPendingOrderInfo(order: {
   };
 }
 
+export interface ProductAccessQueryOptions {
+  excludeOrderId?: string;
+}
+
 export async function checkProductAccess(
   userId: string,
   product: ProductAccessTarget,
   client: DbClient = prisma,
   now: Date = new Date(),
+  options: ProductAccessQueryOptions = {},
 ): Promise<ProductAccessResult> {
+  const excludeOrderId = options.excludeOrderId;
+  const excludeOrderFilter = excludeOrderId
+    ? { id: { not: excludeOrderId } }
+    : {};
+  const excludeEnrollmentOrderFilter = excludeOrderId
+    ? { OR: [{ orderId: null }, { orderId: { not: excludeOrderId } }] }
+    : {};
+
   if (product.productType === "course") {
     const activeEnrollment = await client.enrollment.findFirst({
       where: {
         userId,
         courseId: product.productId,
         status: "ACTIVE",
+        ...excludeEnrollmentOrderFilter,
       },
       select: { id: true },
     });
@@ -101,6 +115,7 @@ export async function checkProductAccess(
         userId,
         courseId: product.productId,
         status: { in: [...OWNED_ORDER_STATUSES] },
+        ...excludeOrderFilter,
       },
       select: { id: true },
     });
@@ -120,6 +135,7 @@ export async function checkProductAccess(
         userId,
         packageId: product.productId,
         status: { in: [...OWNED_ORDER_STATUSES] },
+        ...excludeOrderFilter,
       },
       select: { id: true },
     });
@@ -128,6 +144,7 @@ export async function checkProductAccess(
         userId,
         courseId: { in: uniqueCourseIds },
         status: "ACTIVE",
+        ...excludeEnrollmentOrderFilter,
       },
       select: { courseId: true },
     });
@@ -155,6 +172,7 @@ export async function checkProductAccess(
       ...(product.productType === "course"
         ? { courseId: product.productId }
         : { packageId: product.productId }),
+      ...excludeOrderFilter,
       OR: [
         { status: "PENDING_PAYMENT", expiresAt: { gt: now } },
         { status: "PENDING_VERIFICATION" },
