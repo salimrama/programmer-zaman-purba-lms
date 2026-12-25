@@ -29,7 +29,7 @@ type DbClient = TransactionClient | typeof prisma;
 const ARTICLE_MEDIA_LOCK_KEY = 728393;
 
 async function lockArticleMediaTransaction(tx: TransactionClient) {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${ARTICLE_MEDIA_LOCK_KEY}::bigint)`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ARTICLE_MEDIA_LOCK_KEY}::bigint)`;
 }
 
 async function removeStorageFileWithLog(

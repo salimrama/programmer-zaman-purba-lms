@@ -104,7 +104,7 @@ Jalankan dengan user database yang berwenang membuat ekstensi (misalnya `docker 
 
 Scheduler `node-cron` berjalan di proses aplikasi: `AuditLog` dan `EmailLog` berusia lebih dari 90 hari dihapus pukul 02.00 dan 02.15 WIB dalam batch 1000 baris (maksimal 20 batch per run) dengan advisory lock PostgreSQL. Kegagalan job hanya dicatat ke log tanpa mematikan server. Pantau log `[cron] job=...` setelah deployment dan pastikan koneksi database tersedia pada jam tersebut.
 
-Image Docker produksi memakai build multi-stage yang hanya menyalin dependency produksi, Prisma Client, dan subset `src` untuk seed/runtime. `docker compose exec app npx tsx prisma/seed.ts` tetap tersedia melalui `seed-tools`. Rotasi log `json-file` (`10m`, 3 file) sudah aktif di compose pengembangan dan produksi.
+Image Docker produksi memakai build multi-stage yang hanya menyalin dependency produksi, source aplikasi (`src`) termasuk Prisma Client, dan `seed-tools`. `docker compose exec app npx tsx prisma/seed.ts` serta helper E2E `tsx` di dalam container tetap tersedia. Rotasi log `json-file` (`10m`, 3 file) sudah aktif di compose pengembangan dan produksi.
 
 Cek kesehatan aplikasi:
 

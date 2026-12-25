@@ -67,11 +67,7 @@ COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/assets ./assets
 COPY --from=builder --chown=node:node /app/prisma ./prisma
-COPY --from=builder --chown=node:node /app/src/generated/prisma ./src/generated/prisma
-COPY --from=builder --chown=node:node /app/src/lib/db.ts ./src/lib/db.ts
-COPY --from=builder --chown=node:node /app/src/lib/sequence.ts ./src/lib/sequence.ts
-COPY --from=builder --chown=node:node /app/src/lib/storage.ts ./src/lib/storage.ts
-COPY --from=builder --chown=node:node /app/src/lib/slide-converter/libreoffice.ts ./src/lib/slide-converter/libreoffice.ts
+COPY --from=builder --chown=node:node /app/src ./src
 COPY --from=builder --chown=node:node /app/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 COPY --from=builder --chown=node:node /app/prisma7.config.ts ./prisma7.config.ts
 COPY --from=builder --chown=node:node /app/next.config.ts ./next.config.ts

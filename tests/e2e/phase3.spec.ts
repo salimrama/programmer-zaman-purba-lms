@@ -152,6 +152,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
   let certificatePath: string | null = null;
   let slidePdfPath: string | null = null;
   let templateBgPath: string | null = null;
+  let localVideoPath = "";
 
   const adminUserId = psql(
     `SELECT id FROM "user" WHERE role = 'SUPER_ADMIN' ORDER BY "createdAt" ASC LIMIT 1`,
@@ -410,13 +411,24 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
             type: "VIDEO",
             order: "5",
             isFreePreview: "false",
-            videoSource: "YOUTUBE",
-            videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            videoSource: "LOCAL",
+            videoFile: {
+              name: "contoh-video-e2e.mp4",
+              mimeType: "video/mp4",
+              buffer: fs.readFileSync(
+                path.join(ROOT, "prisma/seed-assets/videos/contoh_video.mp4"),
+              ),
+            },
           },
         }),
         "buat materi video penutup",
       )
     ).id;
+    localVideoPath =
+      queryJson<{ videoPathOrUrl: string | null }>(
+        `SELECT "videoPathOrUrl" FROM material WHERE id = ${sqlLiteral(closingVideoId)}`,
+      )[0]?.videoPathOrUrl ?? "";
+    expect(localVideoPath).toMatch(/^videos\//);
 
     const validFrom = new Date(Date.now() - 60_000).toISOString();
     const validUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -517,7 +529,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     await expect(
       studentPage.getByText("Pendaftaran diterima"),
     ).toBeVisible();
-    const duplicateSignup = await request.post(
+    const duplicateSignup = await anonContext.request.post(
       `${BASE_URL}/api/auth/sign-up/email`,
       {
         data: {
@@ -802,8 +814,12 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     const lockedPayload = (await lockedResponse.json()) as { error?: string };
     expect(lockedPayload.error ?? "").toContain("terkunci");
 
+    const localVideoUrlPath = localVideoPath
+      .split("/")
+      .map((segment) => encodeURIComponent(segment))
+      .join("/");
     const rangeResponse = await studentPage.request.get(
-      `${BASE_URL}/api/files/videos/contoh_video.mp4`,
+      `${BASE_URL}/api/files/${localVideoUrlPath}`,
       { headers: { Range: "bytes=0-1023" } },
     );
     expect(rangeResponse.status()).toBe(206);
@@ -1380,6 +1396,7 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
         proofPath,
         certificatePath,
         templateBgPath,
+        localVideoPath,
       ]);
     } catch (cleanupError) {
       console.warn("Cleanup E2E gagal sebagian:", cleanupError);
@@ -1414,9 +1431,6 @@ test("cron worker mengubah pesanan kedaluwarsa dan membersihkan audit log lama",
   const demoUser = queryJson<{ id: string }>(
     `SELECT id FROM "user" WHERE email = 'siswa.demo@example.com' LIMIT 1`,
   )[0];
-  const course = queryJson<{ id: string }>(
-    `SELECT id FROM course WHERE slug = 'golang-untuk-pemula' LIMIT 1`,
-  )[0];
   const bank = queryJson<{ id: string }>(
     `SELECT id FROM bank_account WHERE "isActive" = true ORDER BY "createdAt" ASC LIMIT 1`,
   )[0];
@@ -1424,14 +1438,13 @@ test("cron worker mengubah pesanan kedaluwarsa dan membersihkan audit log lama",
     `SELECT id FROM "user" WHERE role = 'SUPER_ADMIN' ORDER BY "createdAt" ASC LIMIT 1`,
   )[0];
   expect(demoUser?.id).toBeTruthy();
-  expect(course?.id).toBeTruthy();
   expect(bank?.id).toBeTruthy();
   expect(admin?.id).toBeTruthy();
 
   try {
     psql(
       `INSERT INTO "order" (id, "invoiceNumber", "userId", "courseId", "bankAccountId", subtotal, "productDiscount", "couponDiscount", "totalAmount", status, "expiresAt", "timelineLogs", "createdAt", "updatedAt")
-       VALUES (${sqlLiteral(marker)}, ${sqlLiteral(invoice)}, ${sqlLiteral(demoUser?.id ?? "")}, ${sqlLiteral(course?.id ?? "")}, ${sqlLiteral(bank?.id ?? "")}, 1000, 0, 0, 1000, 'PENDING_PAYMENT', now() - interval '25 hours', '[]'::jsonb, now() - interval '26 hours', now() - interval '26 hours');
+       VALUES (${sqlLiteral(marker)}, ${sqlLiteral(invoice)}, ${sqlLiteral(demoUser?.id ?? "")}, NULL, ${sqlLiteral(bank?.id ?? "")}, 1000, 0, 0, 1000, 'PENDING_PAYMENT', now() - interval '25 hours', '[]'::jsonb, now() - interval '26 hours', now() - interval '26 hours');
        INSERT INTO audit_log (id, "actorId", action, target, detail, "createdAt")
        VALUES (${sqlLiteral(marker)}, ${sqlLiteral(admin?.id ?? "")}, 'E2E cron purge', ${sqlLiteral(marker)}, 'uji retensi audit log', now() - interval '91 days');`,
     );
