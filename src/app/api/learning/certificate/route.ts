@@ -4,6 +4,11 @@ import { prisma } from "@/lib/db";
 import { requireApiSession } from "../_lib/auth";
 import { ApiError, apiErrorResponse, readJsonBody } from "../_lib/errors";
 import { issueCertificateIfMissing } from "../_lib/learning";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 const claimSchema = z.object({
   courseId: z.string().min(1, "Kelas wajib dipilih"),
@@ -12,6 +17,15 @@ const claimSchema = z.object({
 export async function POST(request: Request) {
   try {
     const user = await requireApiSession();
+    const rate = checkRateLimit({
+      key: `learning-certificate:${user.id}:${getClientIp(request)}`,
+      limit: 10,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     const body = await readJsonBody(request);
     const parsed = claimSchema.safeParse(body);
     if (!parsed.success) {

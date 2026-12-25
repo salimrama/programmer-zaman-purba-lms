@@ -28,7 +28,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
 
 ### 0.3 Autentikasi, Middleware & Helper Inti
 - [x] Konfigurasikan `better-auth` di `src/lib/auth.ts` dan `src/app/api/auth/[...all]/route.ts` lengkap dengan plugin `admin` dan `twoFactor` (TOTP).
-- [x] Buat `src/middleware.ts` untuk:
+- [x] Buat `src/proxy.ts` (konvensi Next.js 16, menggantikan `src/middleware.ts`) untuk:
   - Melindungi seluruh rute `/admin/*` (kecuali `/admin/masuk`) agar hanya bisa diakses oleh `ADMIN` dan `SUPER_ADMIN` berstatus `ACTIVE`.
   - Melindungi rute siswa (`/kelas-saya`, `/belajar`, `/checkout`, `/pesanan`, `/profil`, `/notifikasi`) dan mengarahkan sesi habis ke `/sesi-berakhir`.
 - [x] Buat helper pencatat `AuditLog` (`src/lib/audit.ts`), helper notifikasi dalam aplikasi (`src/lib/notify.ts`), dan pengirim email Nodemailer + pencatat `EmailLog` (`src/lib/mailer.ts`).
@@ -130,7 +130,7 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
   - `/admin/rekening` (`/tambah`, `/[id]/edit`): kelola rekening bank tujuan transfer dengan kartu `Pratinjau` langsung dan tabel `Riwayat rekening`.
   - `/admin/profil` & `/admin/pengaturan`: ubah profil (dengan konfirmasi password saat ini), ganti password, dan *checkbox* notifikasi email admin.
 - [x] **Cron Worker (`src/lib/cron/scheduler.ts`):**
-  - Jalankan via Next.js `instrumentation.ts`: (1) setiap 5 menit ubah pesanan `PENDING_PAYMENT` dengan `expiresAt < now` menjadi `EXPIRED`; (2) setiap hari pukul 02.00 hapus `AuditLog` berusia `> 90 hari`.
+  - Jalankan via Next.js `instrumentation.ts`: (1) setiap 5 menit ubah pesanan `PENDING_PAYMENT` dengan `expiresAt < now` menjadi `EXPIRED`; (2) setiap hari pukul 02.00 hapus `AuditLog` berusia `> 90 hari` dalam batch aman; (3) pukul 02.15 hapus `EmailLog` berusia `> 90 hari`; (4) pukul 02.30 bersihkan `ArticleMedia` orphan > 24 jam.
 
 ---
 
@@ -178,3 +178,10 @@ Dokumen ini menjadi panduan eksekusi bagi **Lead Architect (Orchestrator)** dan 
   - Order Rp0 otomatis `APPROVED` tanpa transfer beserta `OrderCourse`, enrollment aktif, kupon, notifikasi, dan email; re-enroll `REVOKED` mereset progres/`MaterialProgress`/sertifikat aktif dengan `Enrollment.resetAt`; paket `PUBLISHED` wajib seluruh kelas `PUBLISHED` dan tidak dapat dihapus bila punya riwayat order; kupon unik case-insensitive dan `minPurchase` dihitung dari harga setelah diskon; refund `REJECTED` membersihkan nominal/persetujuan; filter kepemilikan invoice sebelum lock.
   - `Certificate` menyimpan snapshot template/metadata dan riwayat arsip regenerasi berversi, penghapusan template mempertimbangkan sertifikat historis, pratinjau PDF legacy asli, rekalkulasi progres saat bab/materi berubah, kuis 0 soal dikecualikan dari syarat, normalisasi whitespace Konva/Chromium, serta ringkasan skor terbaik/eligibilitas di halaman belajar/admin.
   - Forum: balasan siswa mengembalikan status `isAnsweredByAdmin` dan mengirim notifikasi ke pemilik thread; undo/redo media artikel tidak langsung menghapus file; cleanup media artikel batch dengan advisory lock; storage memvalidasi realpath per subdirektori; URL media eksternal ditolak kecuali YouTube resmi; audit pembersihan media dan pencabutan sesi admin saat ganti password.
+- [x] **Hardening Audit Batch 3 (Performa, Rate Limit, Scheduler, Kontainer & Test):**
+  - Paginasi server-side untuk 8 listing admin (pesanan, siswa, sertifikat, kelas, kupon, paket, rekening, forum) dengan filter/query dipertahankan; KPI memakai `count`/agregat/`groupBy`; ekspor CSV Audit Log dan Pendapatan memakai cursor batch 500 + `ReadableStream`; payload `/belajar/[slug]` dan `/kelas/[slug]` dipisah metadata vs detail aktif/preview; `/api/files/[...path]` memakai query kandidat terparameter + indeks path.
+  - Indeks aditif DB untuk `User(role,status,createdAt)`, path `Material`/`Order`/`Certificate`, `Order(couponId, createdAt, status+createdAt)`, `AuditLog(action, createdAt)`, `EmailLog(createdAt)`; SQL manual `pg_trgm`/GIN opsional didokumentasikan di `docs/DEPLOYMENT.md`.
+  - Rate limit lengkap pada admin profile, preview/regenerate sertifikat, learning, forum, dan artikel media; antrean global Chromium `withCertificateRenderSlot` (default 1, maks 4, antrean 12, timeout 60 detik, `503` + `Retry-After`).
+  - Retensi `AuditLog` dan `EmailLog` 90 hari dalam batch + advisory lock (`728392`/`728394`), jadwal EmailLog 02.15 WIB, callback cron dibungkus try/catch, validasi ekspresi + rollback registrasi scheduler.
+  - Dockerfile multi-stage ramping (dependency produksi + seed-tools `tsx` terisolasi, subset `src`, tanpa cache build), rotasi log `json-file` di compose, `.dockerignore` diperluas, `global-error.tsx`, fallback font/metadata viewport, AdminSidebar logout `replace` + focus trap, statistik kelas beranda akurat, dan migrasi `src/middleware.ts` -> `src/proxy.ts`.
+  - Renderer PDF legacy (`render-certificate-pdf.ts`, `generateCertificatePdf`, `saveCertificatePdf`, `renderCertificatePdfBuffer`) dihapus; `loadLocalFontCss` dipindah ke `src/lib/pdf/local-font-css.ts`; test unit baru (`security-core`, `order-rules`, `quiz-certificate-core`) dan script npm `test:unit`/`test:certificate-template`/`test:audit-core` ditambahkan.

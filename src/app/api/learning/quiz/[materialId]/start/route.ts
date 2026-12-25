@@ -13,6 +13,11 @@ import {
 } from "../../../_lib/quiz-session";
 import { QUIZ_SECONDS_PER_QUESTION } from "@/lib/quiz-config";
 import { requireSameOrigin } from "@/lib/security/http";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 export async function POST(
   request: Request,
@@ -25,6 +30,15 @@ export async function POST(
     }
 
     const user = await requireApiSession();
+    const rate = checkRateLimit({
+      key: `learning-quiz-start:${user.id}:${getClientIp(request)}`,
+      limit: 60,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     const { materialId } = await context.params;
     if (!materialId) {
       throw new ApiError("Materi tidak ditemukan", 404);

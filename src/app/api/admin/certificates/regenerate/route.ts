@@ -7,6 +7,10 @@ import {
 } from "@/app/admin/_lib/api";
 import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { certificateRegenerateSchema } from "@/app/admin/_lib/validation";
+import {
+  CertificateRenderQueueError,
+  withCertificateRenderSlot,
+} from "@/app/api/learning/_lib/certificate-render-queue";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import {
@@ -20,6 +24,11 @@ import {
   saveCertificateImagePng,
   type CertificateArchiveEntry,
 } from "@/lib/pdf/certificate";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 import { deleteStorageFile, statStorageFile } from "@/lib/storage";
 
 export const maxDuration = 300;
@@ -30,6 +39,15 @@ export async function POST(request: Request) {
     return authResult.response;
   }
   const admin = authResult.admin;
+
+  const rate = checkRateLimit({
+    key: `admin-certificate-regenerate:${admin.id}:${getClientIp(request)}`,
+    limit: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
 
   const parsed = await parseJsonBody(request, certificateRegenerateSchema);
   if (!parsed.ok) {
@@ -79,6 +97,8 @@ export async function POST(request: Request) {
     const regeneratedVersionDetails: string[] = [];
     const regeneratedVersions: number[] = [];
     let regenerated = 0;
+    let queueFailureCount = 0;
+    let lastQueueError: CertificateRenderQueueError | null = null;
 
     for (const certificate of certificates) {
       let newFilePath: string | null = null;
@@ -130,14 +150,16 @@ export async function POST(request: Request) {
           previousIssuedAt: certificate.issuedAt.toISOString(),
         };
 
-        const saved = await saveCertificateImagePng({
-          studentName: certificate.user.name,
-          courseTitle: certificate.course.title,
-          certificateCode: certificate.certificateCode,
-          issuedAt: certificate.issuedAt,
-          template: currentTemplate ?? null,
-          version: nextVersion,
-        });
+        const saved = await withCertificateRenderSlot(() =>
+          saveCertificateImagePng({
+            studentName: certificate.user.name,
+            courseTitle: certificate.course.title,
+            certificateCode: certificate.certificateCode,
+            issuedAt: certificate.issuedAt,
+            template: currentTemplate ?? null,
+            version: nextVersion,
+          }),
+        );
         newFilePath = saved.imagePath;
 
         await prisma.certificate.update({
@@ -166,6 +188,10 @@ export async function POST(request: Request) {
           `${certificate.certificateCode} (versi ${nextVersion})`,
         );
       } catch (error) {
+        if (error instanceof CertificateRenderQueueError) {
+          queueFailureCount += 1;
+          lastQueueError = error;
+        }
         console.error(
           `Gagal meregenerasi sertifikat ${certificate.certificateCode}:`,
           error,
@@ -195,6 +221,20 @@ export async function POST(request: Request) {
     });
 
     if (regenerated === 0) {
+      if (
+        lastQueueError &&
+        queueFailureCount === certificates.length
+      ) {
+        const response = NextResponse.json(
+          { error: lastQueueError.message, failedCodes },
+          { status: lastQueueError.status },
+        );
+        response.headers.set(
+          "Retry-After",
+          String(lastQueueError.retryAfterSeconds),
+        );
+        return response;
+      }
       throw new AdminActionError(
         "Semua proses regenerasi sertifikat gagal. Periksa konfigurasi server.",
         500,
@@ -212,6 +252,14 @@ export async function POST(request: Request) {
       failedCodes,
     });
   } catch (error) {
+    if (error instanceof CertificateRenderQueueError) {
+      const response = NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
+      response.headers.set("Retry-After", String(error.retryAfterSeconds));
+      return response;
+    }
     return actionErrorResponse(error, "Gagal meregenerasi sertifikat.");
   }
 }

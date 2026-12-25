@@ -8,3 +8,13 @@ storage
 src/generated
 *.tsbuildinfo
 next-env.d.ts
+backups
+coverage
+test-results
+playwright-report
+blob-report
+playwright/.cache
+.idea
+*.iml
+*.log
+npm-debug.log*

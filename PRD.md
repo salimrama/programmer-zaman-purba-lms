@@ -36,7 +36,7 @@
   - Hasil onboarding disimpan di `User.onboardingData` untuk menampilkan rekomendasi kelas di Beranda dan halaman kelulusan.
 - **Halaman Sistem & Error:**
   - Halaman 404 (`not-found.tsx` dengan `404 Halaman tidak ditemukan` dan tombol `Kembali ke beranda` dan `Jelajahi kelas`).
-  - Halaman error (`error.tsx` dengan `500 Ada gangguan sistem` dan tombol `Coba lagi` dan `Hubungi admin`).
+  - Halaman error (`error.tsx` dengan `500 Ada gangguan sistem` dan tombol `Coba lagi` dan `Hubungi admin`) serta `global-error.tsx` untuk fallback error level root layout yang merender `<html lang="id">`/`<body>` mandiri dengan tombol `Coba lagi`, `Kembali ke beranda`, dan `Hubungi admin`.
   - `/sesi-berakhir` (`Sesi kamu berakhir` dengan tombol `Masuk` dan `Kembali ke beranda`).
   - Halaman fallback offline (`/offline`, `Koneksi terputus`).
 
@@ -152,7 +152,9 @@
 ---
 
 ## 6. Spesifikasi Panel Admin (`/admin/*`)
-Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware sesi (`src/middleware.ts`) dan pemeriksaan server `requireAdminPage`/`requireAdminApi` yang mewajibkan peran `ADMIN` atau `SUPER_ADMIN` dengan status `ACTIVE` (aksi khusus manajemen admin memakai `requireSuperAdminPage`/`requireSuperAdminApi`). Setiap aksi perubahan data wajib menulis entri ke `AuditLog`.
+Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi proxy sesi (`src/proxy.ts`) dan pemeriksaan server `requireAdminPage`/`requireAdminApi` yang mewajibkan peran `ADMIN` atau `SUPER_ADMIN` dengan status `ACTIVE` (aksi khusus manajemen admin memakai `requireSuperAdminPage`/`requireSuperAdminApi`). Setiap aksi perubahan data wajib menulis entri ke `AuditLog`.
+
+Seluruh listing admin (`pesanan`, `siswa`, `sertifikat`, `kelas`, `kupon`, `paket`, `rekening`, `forum`) memakai paginasi server-side berbasis query `page` (khusus rekening tabel rekening memakai `accountPage`, riwayat transaksi memakai `page`) dengan ukuran 10 sampai 20 baris per halaman. Filter, tab, pencarian, dan rentang tanggal dipertahankan pada tautan pagination; KPI dan total data dihitung dengan `count`/agregat/`groupBy`, bukan memuat seluruh tabel. Ekspor CSV Audit Log dan Pendapatan memakai cursor batch 500 baris + `ReadableStream` dengan sanitasi formula dan kolom yang sama.
 
 1. **Dashboard (`/admin`):**
    - Menampilkan 4 KPI utama (`Total siswa`, `Pesanan baru` 7 hari, `Pendapatan 30 hari`, `Antrean email`), widget `Antrean email` (angka `Menunggu`, `Terkirim`, `Gagal` dan tabel 6 log email terbaru), tabel `Pesanan terbaru` (5 pesanan), daftar `Aktivitas terbaru` (5 `AuditLog`), dan kartu hijau limau `Ringkasan` (`Kelas aktif`, `Siswa baru (7 hari)`, `Sertifikat diterbitkan`).
@@ -203,9 +205,21 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware se
 ## 7. Otomasi Latar Belakang & Notifikasi Email
 - **Scheduler (`node-cron`):**
   - Setiap 5 menit: mengecek pesanan `PENDING_PAYMENT` yang telah melewati `expiresAt` (24 jam) dan mengubah statusnya menjadi `EXPIRED`.
-  - Setiap hari pukul 02.00 WIB: menghapus data `AuditLog` yang berusia lebih dari 90 hari.
+  - Setiap hari pukul 02.00 WIB: menghapus `AuditLog` yang berusia lebih dari 90 hari dalam batch aman (1000 baris per batch, maksimal 20 batch per run) dengan `pg_try_advisory_xact_lock` dan `FOR UPDATE SKIP LOCKED`.
+  - Setiap hari pukul 02.15 WIB: menghapus `EmailLog` yang berusia lebih dari 90 hari dengan batch dan advisory lock yang sama.
   - Setiap hari pukul 02.30 WIB: menghapus `ArticleMedia` orphan (`materialId = null`) yang berusia lebih dari 24 jam beserta file storage yang tidak lagi direferensikan, dilindungi advisory lock transaksi.
+  - Kegagalan job dicatat lengkap dengan nama job, durasi, dan error tanpa mematikan server; registrasi scheduler memvalidasi seluruh ekspresi cron dan rollback bila gagal.
 - **Email Transaksional (`nodemailer` -> Mailpit di Docker / SMTP di produksi):**
   - Mencatat setiap pengiriman di `EmailLog`. `src/lib/mailer.ts` mendukung template transaksional `order_created`, `access_granted`, `certificate_issued`, `password_reset`, dan `email_verification` (terhubung ke alur verifikasi email Better Auth), serta email operasional admin/refund seperti `admin_invitation`, `admin_account_updated`, `refund_processed`, dan `admin_notification`.
   - Pengiriman SMTP memakai timeout eksplisit dan antrean non-blocking: `EmailLog` dibuat `PENDING`, pengiriman berjalan di latar belakang, lalu status akhir selalu di-update ke `SENT` atau `FAILED` tanpa menggagalkan request utama.
   - Status pengiriman dicatat sebagai `PENDING`, `SENT`, atau `FAILED` dengan pesan galat bila gagal.
+
+---
+
+## 8. Performa, Batas Permintaan & Keandalan
+- **Payload Halaman Ringan:** `/belajar/[slug]` memuat metadata kurikulum lebih dulu dan mengambil field berat (`articleContent`, path video/slide) hanya untuk materi aktif; `/kelas/[slug]` mengambil field preview berat hanya untuk materi `isFreePreview`. Daftar forum awal dibatasi 50 thread dan 50 balasan per thread.
+- **Otorisasi File Efisien:** `/api/files/[...path]` mencari kandidat `articleContent` di database dengan query terparameter dan memanfaatkan indeks path, bukan memuat seluruh JSON artikel ke Node. Aturan otorisasi, `Cache-Control`, dan Range `206` tidak berubah.
+- **Rate Limit Tambahan:** `PATCH /api/admin/profile` 20/10 menit; `POST /api/admin/profile/password`, preview template, dan regenerate sertifikat 10/10 menit; upload media artikel 40/10 menit dan hapus 60/10 menit; progress belajar 120/10 menit; klaim sertifikat 10/10 menit; quiz GET 120/menit, submit/start 60/5 menit; pdf-worker 120/menit; forum GET/like 120/menit dan buat thread/balasan 30/10 menit. Semua per IP atau user+IP dengan respons `429` + `Retry-After`.
+- **Antrean Render Chromium:** render sertifikat (penerbitan, pratinjau template, regenerate) melewati antrean global per proses dengan default konkurensi 1 (dapat diatur `CERTIFICATE_RENDER_MAX_CONCURRENCY`, maksimum 4), panjang antrean 12, dan timeout tunggu 60 detik. Antrean penuh/timeout mengembalikan `503` + `Retry-After`, dan slot selalu dilepas di `finally`.
+- **Font, Proxy & Error:** font lokal memakai fallback eksplisit dan `adjustFontFallback`; metadata viewport/theme color tersedia; `src/proxy.ts` menggantikan `middleware.ts`; `global-error.tsx` menjadi fallback error root. Beranda menampilkan jumlah kelas `PUBLISHED` akurat dari `count` terpisah.
+- **Kontainer & Log:** image Docker multi-stage hanya membawa dependency produksi, Prisma Client, dan subset `src` yang dibutuhkan seed/runtime; seed tetap dapat dijalankan via `npx tsx prisma/seed.ts`; compose pengembangan dan produksi memakai rotasi log `json-file` 10 MB × 3 file.

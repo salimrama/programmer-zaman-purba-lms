@@ -3,6 +3,7 @@ import {
   readJsonBodyLimited,
   requireSameOrigin,
 } from "@/lib/security/http";
+import { CertificateRenderQueueError } from "./certificate-render-queue";
 
 const DEFAULT_JSON_MAX_BYTES = 1024 * 1024;
 
@@ -19,6 +20,15 @@ export class ApiError extends Error {
 export function apiErrorResponse(error: unknown) {
   if (error instanceof ApiError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+
+  if (error instanceof CertificateRenderQueueError) {
+    const response = NextResponse.json(
+      { error: error.message },
+      { status: error.status },
+    );
+    response.headers.set("Retry-After", String(error.retryAfterSeconds));
+    return response;
   }
 
   console.error("API error:", error);

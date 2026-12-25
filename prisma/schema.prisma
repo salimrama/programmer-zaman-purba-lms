@@ -151,6 +151,7 @@ model User {
   auditLogs       AuditLog[]
   articleMedia    ArticleMedia[]
 
+  @@index([role, status, createdAt])
   @@map("user")
 }
 
@@ -302,6 +303,10 @@ model Material {
   articleMedia       ArticleMedia[]
 
   @@index([chapterId, order])
+  @@index([videoPathOrUrl])
+  @@index([articleImagePath])
+  @@index([slideOriginalPath])
+  @@index([slidePdfPath])
   @@map("material")
 }
 
@@ -428,6 +433,10 @@ model Order {
   @@index([userId, createdAt])
   @@index([status, expiresAt])
   @@index([status, verifiedAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@index([couponId])
+  @@index([paymentProofPath])
   @@index([courseId])
   @@index([packageId])
   @@map("order")
@@ -571,6 +580,9 @@ model Certificate {
   @@index([userId, courseId])
   @@index([courseId])
   @@index([certificateTemplateId])
+  @@index([pdfPath])
+  @@index([imagePath])
+  @@index([issuedAt])
   @@map("certificate")
 }
 
@@ -682,6 +694,7 @@ model AuditLog {
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([actorId, createdAt])
+  @@index([action, createdAt])
   @@index([createdAt])
   @@map("audit_log")
 }
@@ -714,5 +727,6 @@ model EmailLog {
   createdAt    DateTime    @default(now())
 
   @@index([status, createdAt])
+  @@index([createdAt])
   @@map("email_log")
 }

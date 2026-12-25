@@ -102,7 +102,7 @@ export async function ensureRequestBodyWithinLimit(
       }
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
-        await reader.cancel().catch(() => undefined);
+        void reader.cancel().catch(() => undefined);
         return jsonError(JSON_BODY_TOO_LARGE, 413);
       }
     }
@@ -147,7 +147,7 @@ async function readBodyBufferLimited(
       }
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
-        await reader.cancel().catch(() => undefined);
+        void reader.cancel().catch(() => undefined);
         return {
           ok: false,
           response: jsonError(JSON_BODY_TOO_LARGE, 413),

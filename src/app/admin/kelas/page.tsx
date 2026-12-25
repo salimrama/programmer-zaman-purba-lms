@@ -15,8 +15,15 @@ import { prisma } from "@/lib/db";
 import { cn, formatRupiah } from "@/lib/utils";
 import { COURSE_CATEGORY_OPTIONS } from "@/app/admin/_lib/constants";
 import { effectiveCoursePrice } from "@/app/admin/_lib/format";
+import {
+  AdminPagination,
+  parseAdminPageParam,
+  resolveAdminPagination,
+} from "@/app/admin/_lib/pagination";
 
 export const instant = false;
+
+const PAGE_SIZE = 20;
 
 function firstParam(value: string | string[] | undefined) {
   if (Array.isArray(value)) {
@@ -35,6 +42,7 @@ export default async function AdminCoursesPage({
   const q = firstParam(params.q).trim();
   const category = firstParam(params.category) || "all";
   const status = firstParam(params.status) || "all";
+  const requestedPage = parseAdminPageParam(params.page);
 
   const where: Prisma.CourseWhereInput = {};
   if (q) {
@@ -55,36 +63,46 @@ export default async function AdminCoursesPage({
 
   const hasActiveFilter = Boolean(q) || category !== "all" || status !== "all";
 
-  const [courses, totalCourses, activeCourses, totalStudents] =
+  const [filteredTotal, totalCourses, activeCourses, totalStudents] =
     await Promise.all([
-      prisma.course.findMany({
-        where,
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          code: true,
-          slug: true,
-          title: true,
-          category: true,
-          price: true,
-          discountPrice: true,
-          status: true,
-          chapters: {
-            select: {
-              _count: { select: { materials: true } },
-            },
-          },
-          _count: {
-            select: {
-              enrollments: { where: { status: "ACTIVE" } },
-            },
-          },
-        },
-      }),
+      prisma.course.count({ where }),
       prisma.course.count(),
       prisma.course.count({ where: { status: "PUBLISHED" } }),
       prisma.user.count({ where: { role: "STUDENT" } }),
     ]);
+
+  const pagination = resolveAdminPagination(
+    filteredTotal,
+    PAGE_SIZE,
+    requestedPage,
+  );
+
+  const courses = await prisma.course.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    skip: pagination.skip,
+    take: PAGE_SIZE,
+    select: {
+      id: true,
+      code: true,
+      slug: true,
+      title: true,
+      category: true,
+      price: true,
+      discountPrice: true,
+      status: true,
+      chapters: {
+        select: {
+          _count: { select: { materials: true } },
+        },
+      },
+      _count: {
+        select: {
+          enrollments: { where: { status: "ACTIVE" } },
+        },
+      },
+    },
+  });
 
   const safeCategory = [
     "all",
@@ -174,7 +192,7 @@ export default async function AdminCoursesPage({
       </form>
 
       <div className="mt-5">
-        {courses.length === 0 ? (
+        {filteredTotal === 0 ? (
           hasActiveFilter ? (
             <AdminEmpty
               title="Tidak ada kelas yang cocok"
@@ -274,6 +292,21 @@ export default async function AdminCoursesPage({
           </AdminTable>
         )}
       </div>
+
+      <AdminPagination
+        page={pagination.page}
+        pageSize={PAGE_SIZE}
+        totalItems={filteredTotal}
+        totalPages={pagination.totalPages}
+        basePath="/admin/kelas"
+        filters={{
+          q: q || undefined,
+          category: safeCategory === "all" ? undefined : safeCategory,
+          status:
+            status === "DRAFT" || status === "PUBLISHED" ? status : undefined,
+        }}
+        itemLabel="kelas"
+      />
     </div>
   );
 }

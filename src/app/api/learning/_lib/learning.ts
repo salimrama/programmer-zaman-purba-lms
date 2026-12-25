@@ -13,6 +13,7 @@ import {
   isQuizScorePassing,
 } from "@/lib/learning-rules";
 import { ApiError, isUniqueConstraintError } from "./errors";
+import { withCertificateRenderSlot } from "./certificate-render-queue";
 
 export interface MaterialAccessContext {
   material: {
@@ -679,13 +680,15 @@ export async function issueCertificateIfMissing(
 
   let savedFilePath: string | null = null;
   try {
-    const saved = await saveCertificateImagePng({
-      studentName: prepared.completionSnapshot.studentName,
-      courseTitle: prepared.completionSnapshot.courseTitle,
-      certificateCode: prepared.certificateCode,
-      issuedAt: prepared.issuedAt,
-      template: prepared.certificateTemplate,
-    });
+    const saved = await withCertificateRenderSlot(() =>
+      saveCertificateImagePng({
+        studentName: prepared.completionSnapshot.studentName,
+        courseTitle: prepared.completionSnapshot.courseTitle,
+        certificateCode: prepared.certificateCode,
+        issuedAt: prepared.issuedAt,
+        template: prepared.certificateTemplate,
+      }),
+    );
     savedFilePath = saved.imagePath;
 
     const result = await prisma.$transaction(

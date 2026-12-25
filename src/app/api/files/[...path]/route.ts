@@ -9,7 +9,6 @@ import {
   statStorageFile,
   type StorageDir,
 } from "@/lib/storage";
-import { Prisma } from "@/generated/prisma/client";
 import { collectArticleMediaPaths } from "@/lib/article-media/document";
 import {
   checkRateLimit,
@@ -215,7 +214,11 @@ async function authorizeFile(
       return { allowed: true, isPublic: false };
     }
     const candidates = pathCandidates(relativePath);
-    const [mediaRows, legacyMaterials, articleContentMaterials] =
+    const encodedRelativePath = relativePath
+      .split("/")
+      .map((segment) => encodeURIComponent(segment))
+      .join("/");
+    const [mediaRows, legacyMaterials, contentCandidateRows] =
       await Promise.all([
         prisma.articleMedia.findMany({
           where: { path: { in: candidates } },
@@ -225,11 +228,26 @@ async function authorizeFile(
           where: { articleImagePath: { in: candidates } },
           select: materialAccessSelect,
         }),
-        prisma.material.findMany({
-          where: { articleContent: { not: Prisma.DbNull } },
-          select: { ...materialAccessSelect, articleContent: true },
-        }),
+        prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT "id"
+          FROM "material"
+          WHERE "articleContent" IS NOT NULL
+            AND (
+              position(${relativePath}::text in "articleContent"::text) > 0
+              OR position(${encodedRelativePath}::text in "articleContent"::text) > 0
+            )
+        `,
       ]);
+    const contentCandidateIds = Array.from(
+      new Set(contentCandidateRows.map((row) => row.id)),
+    );
+    const articleContentMaterials =
+      contentCandidateIds.length > 0
+        ? await prisma.material.findMany({
+            where: { id: { in: contentCandidateIds } },
+            select: { ...materialAccessSelect, articleContent: true },
+          })
+        : [];
     const contentMaterials = articleContentMaterials.filter((material) =>
       collectArticleMediaPaths(material.articleContent).includes(relativePath),
     );

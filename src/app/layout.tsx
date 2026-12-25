@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
 import NextTopLoader from "nextjs-toploader";
@@ -15,6 +15,7 @@ const playfair = localFont({
   ],
   variable: "--font-playfair",
   display: "swap",
+  fallback: ["Georgia", "serif"],
   adjustFontFallback: "Times New Roman",
 });
 
@@ -43,15 +44,25 @@ const jakarta = localFont({
   ],
   variable: "--font-jakarta",
   display: "swap",
+  fallback: ["system-ui", "sans-serif"],
+  adjustFontFallback: "Arial",
 });
 
 export const metadata: Metadata = {
+  applicationName: "Programmer Zaman Purba",
   title: {
     default: "Programmer Zaman Purba",
     template: "%s | Programmer Zaman Purba",
   },
   description:
     "Kursus coding mandiri dengan alur belajar berurutan, kuis evaluasi, dan sertifikat kelulusan.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  colorScheme: "light",
+  themeColor: "#F4F2EC",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

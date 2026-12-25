@@ -155,6 +155,11 @@ export function AdminSidebar({
       }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
+      if (!container.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -194,7 +199,7 @@ export function AdminSidebar({
       if (!response.ok) {
         throw new Error("Permintaan keluar gagal");
       }
-      router.push("/admin/masuk");
+      router.replace("/admin/masuk");
       router.refresh();
     } catch {
       toast.error("Gagal keluar", {
@@ -206,7 +211,7 @@ export function AdminSidebar({
 
   return (
     <>
-      <div className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#2f3e2f] bg-olive px-4 py-3 text-surface lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#2f3e2f] bg-olive px-4 py-3 text-surface lg:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
           <div
             aria-hidden="true"
@@ -233,7 +238,7 @@ export function AdminSidebar({
           <Menu aria-hidden="true" className="h-4 w-4" />
           Menu
         </button>
-      </div>
+      </header>
 
       {mobileOpen ? (
         <button
@@ -384,6 +389,9 @@ export function AdminSidebar({
 
           <Link
             href="/admin/pengaturan"
+            aria-current={
+              isActive("/admin/pengaturan") ? "page" : undefined
+            }
             onClick={() => setMobileOpen(false)}
             className={cn(
               "flex min-h-11 items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b8e356]",
@@ -398,6 +406,7 @@ export function AdminSidebar({
 
           <Link
             href="/"
+            onClick={() => setMobileOpen(false)}
             className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-lime px-3 py-2 text-sm font-medium text-ink transition-colors hover:bg-[#a9d64a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-surface"
           >
             <ExternalLink aria-hidden="true" className="h-4 w-4" />

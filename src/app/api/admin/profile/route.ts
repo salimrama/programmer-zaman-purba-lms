@@ -9,6 +9,11 @@ import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { profileUpdateSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 export async function PATCH(request: Request) {
   const authResult = await requireAdminApi();
@@ -16,6 +21,15 @@ export async function PATCH(request: Request) {
     return authResult.response;
   }
   const admin = authResult.admin;
+
+  const rate = checkRateLimit({
+    key: `admin-profile-update:${admin.id}:${getClientIp(request)}`,
+    limit: 20,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
 
   const parsed = await parseJsonBody(request, profileUpdateSchema);
   if (!parsed.ok) {

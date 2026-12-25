@@ -14,8 +14,15 @@ import { Button, Input, Select, buttonVariants } from "@/components/ui";
 import { prisma } from "@/lib/db";
 import { cn, formatRupiah } from "@/lib/utils";
 import { formatShortDateId } from "@/app/admin/_lib/format";
+import {
+  AdminPagination,
+  parseAdminPageParam,
+  resolveAdminPagination,
+} from "@/app/admin/_lib/pagination";
 
 export const instant = false;
+
+const PAGE_SIZE = 20;
 
 const ORDER_STATUSES = [
   "PENDING_PAYMENT",
@@ -56,6 +63,31 @@ const REFUND_STATUS_LABELS: Record<string, string> = {
   COMPLETED: "Selesai",
   REJECTED: "Ditolak",
 };
+
+const orderListInclude = {
+  user: { select: { email: true } },
+  course: { select: { title: true } },
+  package: { select: { title: true } },
+  bankAccount: { select: { bankName: true } },
+} satisfies Prisma.OrderInclude;
+
+const refundListInclude = {
+  order: {
+    include: {
+      user: { select: { email: true } },
+      course: { select: { title: true } },
+      package: { select: { title: true } },
+    },
+  },
+} satisfies Prisma.RefundRequestInclude;
+
+type OrderListRow = Prisma.OrderGetPayload<{
+  include: typeof orderListInclude;
+}>;
+
+type RefundListRow = Prisma.RefundRequestGetPayload<{
+  include: typeof refundListInclude;
+}>;
 
 function firstParam(value: string | string[] | undefined) {
   if (Array.isArray(value)) {
@@ -101,6 +133,7 @@ export default async function AdminOrdersPage({
   const status = firstParam(params.status) || "all";
   const dateFrom = firstParam(params.dateFrom);
   const dateTo = firstParam(params.dateTo);
+  const requestedPage = parseAdminPageParam(params.page);
 
   const fromDate = parseDateStart(dateFrom);
   const toDate = parseDateEnd(dateTo);
@@ -152,8 +185,7 @@ export default async function AdminOrdersPage({
   }
 
   const [
-    orders,
-    refunds,
+    filteredTotal,
     pendingVerification,
     approvedCount,
     rejectedCount,
@@ -164,32 +196,8 @@ export default async function AdminOrdersPage({
     rejectedRefundCount,
   ] = await Promise.all([
     tab === "refund"
-      ? Promise.resolve([])
-      : prisma.order.findMany({
-          where: orderWhere,
-          orderBy: { createdAt: "desc" },
-          include: {
-            user: { select: { name: true, email: true } },
-            course: { select: { title: true } },
-            package: { select: { title: true } },
-            bankAccount: { select: { bankName: true } },
-          },
-        }),
-    tab === "refund"
-      ? prisma.refundRequest.findMany({
-          where: refundWhere,
-          orderBy: { createdAt: "desc" },
-          include: {
-            order: {
-              include: {
-                user: { select: { name: true, email: true } },
-                course: { select: { title: true } },
-                package: { select: { title: true } },
-              },
-            },
-          },
-        })
-      : Promise.resolve([]),
+      ? prisma.refundRequest.count({ where: refundWhere })
+      : prisma.order.count({ where: orderWhere }),
     prisma.order.count({ where: { status: "PENDING_VERIFICATION" } }),
     prisma.order.count({ where: { status: "APPROVED" } }),
     prisma.order.count({ where: { status: "REJECTED" } }),
@@ -199,6 +207,34 @@ export default async function AdminOrdersPage({
     prisma.refundRequest.count({ where: { status: "COMPLETED" } }),
     prisma.refundRequest.count({ where: { status: "REJECTED" } }),
   ]);
+
+  const pagination = resolveAdminPagination(
+    filteredTotal,
+    PAGE_SIZE,
+    requestedPage,
+  );
+
+  const orders: OrderListRow[] =
+    tab === "refund"
+      ? []
+      : await prisma.order.findMany({
+          where: orderWhere,
+          orderBy: { createdAt: "desc" },
+          skip: pagination.skip,
+          take: PAGE_SIZE,
+          include: orderListInclude,
+        });
+
+  const refunds: RefundListRow[] =
+    tab === "refund"
+      ? await prisma.refundRequest.findMany({
+          where: refundWhere,
+          orderBy: { createdAt: "desc" },
+          skip: pagination.skip,
+          take: PAGE_SIZE,
+          include: refundListInclude,
+        })
+      : [];
 
   const tabs = [
     { key: "all", label: "Semua pesanan", href: "/admin/pesanan" },
@@ -376,7 +412,7 @@ export default async function AdminOrdersPage({
 
       <div className="mt-5">
         {tab === "refund" ? (
-          refunds.length === 0 ? (
+          filteredTotal === 0 ? (
             hasActiveFilter ? (
               <AdminEmpty
                 title="Tidak ada refund yang cocok"
@@ -448,7 +484,7 @@ export default async function AdminOrdersPage({
               })}
             </AdminTable>
           )
-        ) : orders.length === 0 ? (
+        ) : filteredTotal === 0 ? (
           hasActiveFilter ? (
             <AdminEmpty
               title="Tidak ada pesanan yang cocok"
@@ -538,6 +574,22 @@ export default async function AdminOrdersPage({
           </AdminTable>
         )}
       </div>
+
+      <AdminPagination
+        page={pagination.page}
+        pageSize={PAGE_SIZE}
+        totalItems={filteredTotal}
+        totalPages={pagination.totalPages}
+        basePath="/admin/pesanan"
+        filters={{
+          tab: tab === "all" ? undefined : tab,
+          q: q || undefined,
+          status: safeStatus === "all" ? undefined : safeStatus,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
+        }}
+        itemLabel={tab === "refund" ? "pengajuan refund" : "pesanan"}
+      />
     </div>
   );
 }

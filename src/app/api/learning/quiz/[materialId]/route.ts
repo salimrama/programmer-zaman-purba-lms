@@ -17,6 +17,11 @@ import {
   getQuizDurationSeconds,
   QUIZ_SECONDS_PER_QUESTION,
 } from "@/lib/quiz-config";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 import type { QuizSessionPayload } from "@/components/player/types";
 
 const submitSchema = z.object({
@@ -32,11 +37,20 @@ const submitSchema = z.object({
 });
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ materialId: string }> },
 ) {
   try {
     const user = await requireApiSession();
+    const rate = checkRateLimit({
+      key: `learning-quiz-get:${user.id}:${getClientIp(request)}`,
+      limit: 120,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     const { materialId } = await context.params;
     if (!materialId) {
       throw new ApiError("Materi tidak ditemukan", 404);
@@ -91,6 +105,15 @@ export async function POST(
 ) {
   try {
     const user = await requireApiSession();
+    const rate = checkRateLimit({
+      key: `learning-quiz-submit:${user.id}:${getClientIp(request)}`,
+      limit: 60,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     const { materialId } = await context.params;
     if (!materialId) {
       throw new ApiError("Materi tidak ditemukan", 404);

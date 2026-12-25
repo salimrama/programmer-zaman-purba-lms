@@ -5,6 +5,11 @@ import { getSessionUser } from "@/components/student/server-session";
 import { requireApiSession } from "@/app/api/learning/_lib/auth";
 import { requireSameOrigin } from "@/lib/security/http";
 import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
+import {
   ApiError,
   apiErrorResponse,
   readJsonBody,
@@ -25,6 +30,15 @@ const createThreadSchema = z.object({
 
 export async function GET(request: Request) {
   try {
+    const rate = checkRateLimit({
+      key: `forum-threads-get:${getClientIp(request)}`,
+      limit: 120,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     const url = new URL(request.url);
     const materialId = url.searchParams.get("materialId");
     if (!materialId) {
@@ -79,6 +93,15 @@ export async function POST(request: Request) {
 
   try {
     const user = await requireApiSession();
+    const rate = checkRateLimit({
+      key: `forum-thread-create:${user.id}:${getClientIp(request)}`,
+      limit: 30,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     const body = await readJsonBody(request);
     const parsed = createThreadSchema.safeParse(body);
     if (!parsed.success) {

@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import Link from "next/link";
+import type { Prisma } from "@/generated/prisma/client";
 import {
   AdminConfirmButton,
   AdminEmpty,
@@ -17,8 +18,42 @@ import {
   formatShortDateId,
   storageFileUrl,
 } from "@/app/admin/_lib/format";
+import {
+  AdminPagination,
+  parseAdminPageParam,
+  resolveAdminPagination,
+} from "@/app/admin/_lib/pagination";
 
 export const instant = false;
+
+const PAGE_SIZE = 20;
+
+const certificateListSelect = {
+  id: true,
+  certificateCode: true,
+  pdfPath: true,
+  imagePath: true,
+  mimeType: true,
+  issuedAt: true,
+  archiveHistory: true,
+  user: { select: { name: true, email: true } },
+  course: { select: { title: true } },
+} satisfies Prisma.CertificateSelect;
+
+const templateListInclude = {
+  courses: {
+    orderBy: { title: "asc" as const },
+    select: { id: true, title: true, code: true, status: true },
+  },
+} satisfies Prisma.CertificateTemplateInclude;
+
+type CertificateListRow = Prisma.CertificateGetPayload<{
+  select: typeof certificateListSelect;
+}>;
+
+type TemplateListRow = Prisma.CertificateTemplateGetPayload<{
+  include: typeof templateListInclude;
+}>;
 
 function firstParam(value: string | string[] | undefined) {
   if (Array.isArray(value)) {
@@ -36,71 +71,79 @@ export default async function AdminCertificatesPage({
   const params = await searchParams;
   const q = firstParam(params.q).trim();
   const tab = firstParam(params.tab) === "template" ? "template" : "terbit";
+  const requestedPage = parseAdminPageParam(params.page);
 
-  const [allCertificates, templates] = await Promise.all([
-    prisma.certificate.findMany({
-      orderBy: { issuedAt: "desc" },
-      select: {
-        id: true,
-        certificateCode: true,
-        pdfPath: true,
-        imagePath: true,
-        mimeType: true,
-        issuedAt: true,
-        certificateTemplateId: true,
-        archiveHistory: true,
-        user: { select: { name: true, email: true } },
-        course: {
-          select: {
-            id: true,
-            title: true,
-            category: true,
-          },
-        },
-      },
-    }),
-    prisma.certificateTemplate.findMany({
-      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
-      include: {
-        courses: {
-          orderBy: { title: "asc" },
-          select: { id: true, title: true, code: true, status: true },
-        },
-      },
-    }),
-  ]);
+  const certificateWhere: Prisma.CertificateWhereInput = q
+    ? {
+        OR: [
+          { certificateCode: { contains: q, mode: "insensitive" } },
+          { user: { name: { contains: q, mode: "insensitive" } } },
+          { user: { email: { contains: q, mode: "insensitive" } } },
+          { course: { title: { contains: q, mode: "insensitive" } } },
+        ],
+      }
+    : {};
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const totalCertificates = allCertificates.length;
-  const thisMonth = allCertificates.filter(
-    (certificate) => certificate.issuedAt >= monthStart,
-  ).length;
+  const [totalCertificates, filteredCertificates, thisMonth, templateCount] =
+    await Promise.all([
+      prisma.certificate.count(),
+      tab === "terbit"
+        ? prisma.certificate.count({ where: certificateWhere })
+        : Promise.resolve(0),
+      prisma.certificate.count({ where: { issuedAt: { gte: monthStart } } }),
+      prisma.certificateTemplate.count(),
+    ]);
 
+  const certificatePagination = resolveAdminPagination(
+    filteredCertificates,
+    PAGE_SIZE,
+    requestedPage,
+  );
+  const templatePagination = resolveAdminPagination(
+    templateCount,
+    PAGE_SIZE,
+    requestedPage,
+  );
+
+  const certificates: CertificateListRow[] =
+    tab === "terbit"
+      ? await prisma.certificate.findMany({
+          where: certificateWhere,
+          orderBy: { issuedAt: "desc" },
+          skip: certificatePagination.skip,
+          take: PAGE_SIZE,
+          select: certificateListSelect,
+        })
+      : [];
+
+  let templates: TemplateListRow[] = [];
   const certificateCountByTemplate = new Map<string, number>();
-  for (const certificate of allCertificates) {
-    if (!certificate.certificateTemplateId) {
-      continue;
+  if (tab === "template") {
+    const [templateRows, certificateCountGroups] = await Promise.all([
+      prisma.certificateTemplate.findMany({
+        orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+        skip: templatePagination.skip,
+        take: PAGE_SIZE,
+        include: templateListInclude,
+      }),
+      prisma.certificate.groupBy({
+        by: ["certificateTemplateId"],
+        where: { certificateTemplateId: { not: null } },
+        _count: { _all: true },
+      }),
+    ]);
+    templates = templateRows;
+    for (const group of certificateCountGroups) {
+      if (group.certificateTemplateId) {
+        certificateCountByTemplate.set(
+          group.certificateTemplateId,
+          group._count._all,
+        );
+      }
     }
-    certificateCountByTemplate.set(
-      certificate.certificateTemplateId,
-      (certificateCountByTemplate.get(certificate.certificateTemplateId) ?? 0) +
-        1,
-    );
   }
-
-  const certificates = allCertificates.filter((certificate) => {
-    if (!q) {
-      return true;
-    }
-    const keyword = q.toLowerCase();
-    return (
-      certificate.certificateCode.toLowerCase().includes(keyword) ||
-      certificate.user.name.toLowerCase().includes(keyword) ||
-      certificate.user.email.toLowerCase().includes(keyword) ||
-      certificate.course.title.toLowerCase().includes(keyword)
-    );
-  });
 
   return (
     <div className="animate-page-enter">
@@ -119,7 +162,7 @@ export default async function AdminCertificatesPage({
         <KpiCard label="Bulan ini" value={thisMonth.toLocaleString("id-ID")} />
         <KpiCard
           label="Template sertifikat"
-          value={templates.length.toLocaleString("id-ID")}
+          value={templateCount.toLocaleString("id-ID")}
         />
       </div>
 
@@ -181,12 +224,12 @@ export default async function AdminCertificatesPage({
           </form>
 
           <div className="mt-5">
-            {allCertificates.length === 0 ? (
+            {totalCertificates === 0 ? (
               <AdminEmpty
                 title="Belum ada sertifikat"
                 description="Sertifikat terbit otomatis setelah siswa memenuhi syarat kelulusan kelas."
               />
-            ) : certificates.length === 0 ? (
+            ) : filteredCertificates === 0 ? (
               <AdminEmpty
                 title="Tidak ada sertifikat yang cocok"
                 description="Coba kata kunci lain atau reset pencarian."
@@ -199,7 +242,7 @@ export default async function AdminCertificatesPage({
                       Daftar sertifikat terbit
                     </h2>
                     <p className="mt-0.5 text-sm text-muted">
-                      {certificates.length.toLocaleString("id-ID")} dari{" "}
+                      {filteredCertificates.toLocaleString("id-ID")} dari{" "}
                       {totalCertificates.toLocaleString("id-ID")} sertifikat
                     </p>
                   </div>
@@ -325,6 +368,16 @@ export default async function AdminCertificatesPage({
               </>
             )}
           </div>
+
+          <AdminPagination
+            page={certificatePagination.page}
+            pageSize={PAGE_SIZE}
+            totalItems={filteredCertificates}
+            totalPages={certificatePagination.totalPages}
+            basePath="/admin/sertifikat"
+            filters={{ q: q || undefined }}
+            itemLabel="sertifikat"
+          />
         </>
       ) : (
         <section>
@@ -349,7 +402,7 @@ export default async function AdminCertificatesPage({
             </Link>
           </div>
 
-          {templates.length === 0 ? (
+          {templateCount === 0 ? (
             <AdminEmpty
               title="Belum ada template sertifikat"
               description="Buat template desain pertama dengan mengunggah background dan menata teks otomatis di kanvas."
@@ -528,6 +581,16 @@ export default async function AdminCertificatesPage({
               })}
             </div>
           )}
+
+          <AdminPagination
+            page={templatePagination.page}
+            pageSize={PAGE_SIZE}
+            totalItems={templateCount}
+            totalPages={templatePagination.totalPages}
+            basePath="/admin/sertifikat"
+            filters={{ tab: "template" }}
+            itemLabel="template"
+          />
         </section>
       )}
     </div>

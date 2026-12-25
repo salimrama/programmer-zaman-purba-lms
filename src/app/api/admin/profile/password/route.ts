@@ -8,6 +8,11 @@ import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { passwordChangeSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 export async function POST(request: Request) {
   const authResult = await requireAdminApi();
@@ -15,6 +20,15 @@ export async function POST(request: Request) {
     return authResult.response;
   }
   const admin = authResult.admin;
+
+  const rate = checkRateLimit({
+    key: `admin-profile-password:${admin.id}:${getClientIp(request)}`,
+    limit: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
 
   const parsed = await parseJsonBody(request, passwordChangeSchema);
   if (!parsed.ok) {

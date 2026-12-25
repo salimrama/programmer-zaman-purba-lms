@@ -11,6 +11,11 @@ export async function register() {
     const { registerScheduler } = await import("./lib/cron/scheduler");
     registerScheduler();
   } catch (error) {
-    console.error("[instrumentation] Scheduler gagal didaftarkan:", error);
+    const runtime = process.env.NEXT_RUNTIME ?? "tidak diketahui";
+    const phase = process.env.NEXT_PHASE ?? "runtime";
+    console.error(
+      `[instrumentation] Gagal memuat atau mendaftarkan scheduler cron (runtime=${runtime}, phase=${phase}). Server tetap berjalan tanpa cron:`,
+      error,
+    );
   }
 }

@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import Link from "next/link";
+import type { Prisma } from "@/generated/prisma/client";
 import {
   AdminEmpty,
   AdminPageHeader,
@@ -12,8 +13,15 @@ import { Badge, Button, Input, Select, buttonVariants } from "@/components/ui";
 import { prisma } from "@/lib/db";
 import { cn, formatRupiah } from "@/lib/utils";
 import { formatShortDateId } from "@/app/admin/_lib/format";
+import {
+  AdminPagination,
+  parseAdminPageParam,
+  resolveAdminPagination,
+} from "@/app/admin/_lib/pagination";
 
 export const instant = false;
+
+const PAGE_SIZE = 20;
 
 function firstParam(value: string | string[] | undefined) {
   if (Array.isArray(value)) {
@@ -53,11 +61,68 @@ export default async function AdminCouponsPage({
   const q = firstParam(params.q).trim();
   const status = firstParam(params.status) || "all";
   const type = firstParam(params.type) || "all";
+  const requestedPage = parseAdminPageParam(params.page);
   const now = new Date();
-  const hasActiveFilter = Boolean(q) || status !== "all" || type !== "all";
+  const safeStatus = ["all", "ACTIVE", "INACTIVE", "EXPIRED", "USED_UP"].includes(
+    status,
+  )
+    ? status
+    : "all";
+  const safeType = ["all", "PERCENT", "NOMINAL"].includes(type) ? type : "all";
+  const hasActiveFilter =
+    Boolean(q) || safeStatus !== "all" || safeType !== "all";
 
-  const allCoupons = await prisma.coupon.findMany({
+  const activeCondition: Prisma.CouponWhereInput = {
+    isActive: true,
+    validUntil: { gte: now },
+    usedCount: { lt: prisma.coupon.fields.maxUsage },
+  };
+  const statusConditions: Record<string, Prisma.CouponWhereInput> = {
+    ACTIVE: activeCondition,
+    INACTIVE: { isActive: false },
+    EXPIRED: { isActive: true, validUntil: { lt: now } },
+    USED_UP: {
+      isActive: true,
+      validUntil: { gte: now },
+      usedCount: { gte: prisma.coupon.fields.maxUsage },
+    },
+  };
+
+  const where: Prisma.CouponWhereInput = {
+    ...(q
+      ? {
+          OR: [
+            { promoCode: { contains: q, mode: "insensitive" as const } },
+            { code: { contains: q, mode: "insensitive" as const } },
+          ],
+        }
+      : {}),
+    ...(safeType !== "all"
+      ? { type: safeType as Prisma.CouponWhereInput["type"] }
+      : {}),
+    ...(safeStatus !== "all" ? statusConditions[safeStatus] : {}),
+  };
+
+  const [totalCoupons, activeCoupons, usageAggregate, filteredTotal] =
+    await Promise.all([
+      prisma.coupon.count(),
+      prisma.coupon.count({ where: activeCondition }),
+      prisma.coupon.aggregate({ _sum: { usedCount: true } }),
+      prisma.coupon.count({ where }),
+    ]);
+  const totalUsage = usageAggregate._sum.usedCount ?? 0;
+
+  const pagination = resolveAdminPagination(
+    filteredTotal,
+    PAGE_SIZE,
+    requestedPage,
+  );
+
+  const coupons = await prisma.coupon.findMany({
+    where,
     orderBy: { createdAt: "desc" },
+    skip: pagination.skip,
+    take: PAGE_SIZE,
     select: {
       id: true,
       code: true,
@@ -66,7 +131,6 @@ export default async function AdminCouponsPage({
       value: true,
       scope: true,
       targetIds: true,
-      minPurchase: true,
       validFrom: true,
       validUntil: true,
       maxUsage: true,
@@ -74,42 +138,6 @@ export default async function AdminCouponsPage({
       isActive: true,
     },
   });
-
-  const totalCoupons = allCoupons.length;
-  const activeCoupons = allCoupons.filter(
-    (coupon) => couponStatus(coupon, now).key === "ACTIVE",
-  ).length;
-  const totalUsage = allCoupons.reduce(
-    (sum, coupon) => sum + coupon.usedCount,
-    0,
-  );
-
-  const coupons = allCoupons.filter((coupon) => {
-    if (
-      q &&
-      !coupon.promoCode.toLowerCase().includes(q.toLowerCase()) &&
-      !coupon.code.toLowerCase().includes(q.toLowerCase())
-    ) {
-      return false;
-    }
-    if (type !== "all" && coupon.type !== type) {
-      return false;
-    }
-    if (
-      ["ACTIVE", "INACTIVE", "EXPIRED", "USED_UP"].includes(status) &&
-      couponStatus(coupon, now).key !== status
-    ) {
-      return false;
-    }
-    return true;
-  });
-
-  const safeStatus = ["all", "ACTIVE", "INACTIVE", "EXPIRED", "USED_UP"].includes(
-    status,
-  )
-    ? status
-    : "all";
-  const safeType = ["all", "PERCENT", "NOMINAL"].includes(type) ? type : "all";
 
   return (
     <div className="animate-page-enter">
@@ -190,7 +218,7 @@ export default async function AdminCouponsPage({
       </form>
 
       <div className="mt-5">
-        {coupons.length === 0 ? (
+        {filteredTotal === 0 ? (
           hasActiveFilter ? (
             <AdminEmpty
               title="Tidak ada kupon yang cocok"
@@ -293,6 +321,20 @@ export default async function AdminCouponsPage({
           </AdminTable>
         )}
       </div>
+
+      <AdminPagination
+        page={pagination.page}
+        pageSize={PAGE_SIZE}
+        totalItems={filteredTotal}
+        totalPages={pagination.totalPages}
+        basePath="/admin/kupon"
+        filters={{
+          q: q || undefined,
+          status: safeStatus === "all" ? undefined : safeStatus,
+          type: safeType === "all" ? undefined : safeType,
+        }}
+        itemLabel="kupon"
+      />
     </div>
   );
 }

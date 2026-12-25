@@ -3,6 +3,11 @@ import { prisma } from "@/lib/db";
 import { requireApiSession } from "@/app/api/learning/_lib/auth";
 import { requireSameOrigin } from "@/lib/security/http";
 import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
+import {
   ApiError,
   apiErrorResponse,
 } from "@/app/api/learning/_lib/errors";
@@ -19,6 +24,15 @@ export async function POST(
 
   try {
     const user = await requireApiSession();
+    const rate = checkRateLimit({
+      key: `forum-like:${user.id}:${getClientIp(request)}`,
+      limit: 120,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
     const { threadId } = await context.params;
 
     if (!threadId) {

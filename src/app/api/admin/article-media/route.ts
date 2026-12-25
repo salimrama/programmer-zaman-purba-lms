@@ -174,6 +174,15 @@ export async function DELETE(request: Request) {
   }
   const admin = authResult.admin;
 
+  const rate = checkRateLimit({
+    key: `article-media-delete:${admin.id}:${getClientIp(request)}`,
+    limit: 60,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
+
   try {
     const jsonResult = await readJsonBodyLimited(
       request,

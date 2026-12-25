@@ -93,15 +93,6 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
               type: true,
               isFreePreview: true,
               durationSeconds: true,
-              videoSource: true,
-              videoPathOrUrl: true,
-              articleContent: true,
-              articleImagePath: true,
-              articleTags: true,
-              slidePdfPath: true,
-              slideOriginalPath: true,
-              slidePageCount: true,
-              _count: { select: { quizQuestions: true } },
             },
           },
         },
@@ -113,7 +104,31 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
     notFound();
   }
 
-  const sessionUser = await getPublicSessionUser();
+  const previewMaterialIds = course.chapters.flatMap((chapter) =>
+    chapter.materials
+      .filter((material) => material.isFreePreview)
+      .map((material) => material.id),
+  );
+  const [previewMaterials, sessionUser] = await Promise.all([
+    prisma.material.findMany({
+      where: { id: { in: previewMaterialIds } },
+      select: {
+        id: true,
+        videoSource: true,
+        videoPathOrUrl: true,
+        articleContent: true,
+        articleImagePath: true,
+        articleTags: true,
+        slidePdfPath: true,
+        slideOriginalPath: true,
+        _count: { select: { quizQuestions: true } },
+      },
+    }),
+    getPublicSessionUser(),
+  ]);
+  const previewById = new Map(
+    previewMaterials.map((material) => [material.id, material]),
+  );
   let access: ProductAccessResult = { owned: false, pendingOrder: null };
   let activeConflict: OrderConflict | null = null;
   if (sessionUser?.id) {
@@ -143,11 +158,14 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
     materials: chapter.materials.map((material) => {
       const type = normalizeMaterialType(material.type);
       const isPreview = material.isFreePreview;
+      const previewDetail = isPreview
+        ? previewById.get(material.id)
+        : undefined;
       const slidePath =
-        material.slidePdfPath ??
-        (material.slideOriginalPath &&
-        material.slideOriginalPath.toLowerCase().endsWith(".pdf")
-          ? material.slideOriginalPath
+        previewDetail?.slidePdfPath ??
+        (previewDetail?.slideOriginalPath &&
+        previewDetail.slideOriginalPath.toLowerCase().endsWith(".pdf")
+          ? previewDetail.slideOriginalPath
           : null);
 
       return {
@@ -157,16 +175,26 @@ async function CourseDetailContent({ params }: CourseDetailPageProps) {
         isFreePreview: isPreview,
         durationSeconds: material.durationSeconds,
         videoSource: isPreview
-          ? normalizeVideoSource(material.videoSource)
+          ? normalizeVideoSource(previewDetail?.videoSource ?? null)
           : null,
-        videoPathOrUrl: isPreview ? material.videoPathOrUrl : null,
-        articleContent: isPreview ? material.articleContent : null,
-        articleImagePath: isPreview ? material.articleImagePath : null,
-        articleTags: isPreview ? parseStringArray(material.articleTags) : [],
+        videoPathOrUrl: isPreview
+          ? (previewDetail?.videoPathOrUrl ?? null)
+          : null,
+        articleContent: isPreview
+          ? (previewDetail?.articleContent ?? null)
+          : null,
+        articleImagePath: isPreview
+          ? (previewDetail?.articleImagePath ?? null)
+          : null,
+        articleTags: isPreview
+          ? parseStringArray(previewDetail?.articleTags)
+          : [],
         slidePreviewAvailable:
           isPreview && type === "SLIDE" && Boolean(slidePath),
         quizQuestionCount:
-          isPreview && type === "QUIZ" ? material._count.quizQuestions : 0,
+          isPreview && type === "QUIZ"
+            ? (previewDetail?._count.quizQuestions ?? 0)
+            : 0,
       };
     }),
   }));

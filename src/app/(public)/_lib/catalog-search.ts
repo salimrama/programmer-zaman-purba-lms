@@ -6,10 +6,7 @@ import {
   suggestCategories,
   type MatchType,
 } from "@/lib/fuzzy-search";
-import {
-  mapPackageView,
-  PACKAGE_INCLUDE,
-} from "./package-queries";
+import { mapPackageView } from "./package-queries";
 import type { PackageView } from "./packages";
 
 export interface CatalogSearchCourse {
@@ -101,7 +98,33 @@ export async function searchCatalog(
     prisma.bundlePackage.findMany({
       where: { status: "PUBLISHED" },
       orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
-      include: PACKAGE_INCLUDE,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        tagline: true,
+        description: true,
+        isFeatured: true,
+        pricingMode: true,
+        priceValue: true,
+        finalPrice: true,
+        cardTheme: true,
+        requirements: true,
+        packageCourses: {
+          orderBy: { order: "asc" },
+          select: {
+            course: {
+              select: {
+                id: true,
+                slug: true,
+                title: true,
+                price: true,
+                discountPrice: true,
+              },
+            },
+          },
+        },
+      },
     }),
   ]);
 

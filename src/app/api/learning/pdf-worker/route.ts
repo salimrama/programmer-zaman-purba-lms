@@ -1,9 +1,23 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 let cachedWorkerSource: string | null = null;
 
-export async function GET() {
+export async function GET(request: Request) {
+  const rate = checkRateLimit({
+    key: `learning-pdf-worker:${getClientIp(request)}`,
+    limit: 120,
+    windowMs: 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(rate.retryAfterSeconds);
+  }
+
   try {
     if (!cachedWorkerSource) {
       const workerPath = path.join(

@@ -10,7 +10,7 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 - **Sequential Learning, Kuis & Forum:** materi berurutan, kuis dengan timer server-side 5 menit per soal dan batas lulus 85%, reset progres saat re-enroll, serta forum tanya-jawab dengan balasan siswa dan notifikasi.
 - **Sertifikat & Panel Admin:** sertifikat PNG dengan editor template visual `react-konva`, snapshot/arsip riwayat regenerasi berversi, katalog kelas/paket, kupon, siswa, laporan pendapatan, audit log, dan inbox pesan kontak.
 - **Autentikasi & Verifikasi Email:** Better Auth dengan verifikasi email wajib sebelum masuk, respons pendaftaran generik anti-enumerasi, kirim ulang tautan verifikasi, dan 2FA TOTP.
-- **Operasional:** endpoint kesehatan `/api/health`, healthcheck Docker, pipeline backup `.sha256` yang wajib diverifikasi, serta validasi arsip restore.
+- **Operasional:** endpoint kesehatan `/api/health`, healthcheck Docker, pipeline backup `.sha256` yang wajib diverifikasi, validasi arsip restore, paginasi server-side listing admin, ekspor CSV streaming, antrean render Chromium, retensi log otomatis, serta `src/proxy.ts` dan `global-error.tsx`.
 
 ## Ringkasan Proyek & Tech Stack
 
@@ -44,7 +44,7 @@ Container `app` otomatis:
 4. Menjalankan seed data awal dari `prisma/seed-assets/` karena `AUTO_SEED=true`; seed hanya berjalan saat database masih kosong (`AUTO_SEED_IF_EMPTY=true`).
 5. Menjalankan server Next.js.
 
-Tunggu hingga ketiga service sehat, lalu buka `http://localhost:3000`:
+Tunggu hingga ketiga service sehat, lalu buka `http://localhost:3000`. Image dibangun multi-stage: dependency produksi dipisah dari devDependencies, sedangkan `tsx` untuk seed disalin terisolasi agar `docker compose exec app npx tsx prisma/seed.ts` tetap berfungsi. Rotasi log `json-file` (`10m`, 3 file) aktif untuk service Docker pengembangan maupun produksi.
 
 ```bash
 docker compose ps
@@ -63,6 +63,7 @@ Lihat komentar lengkap di `.env.example`. Ringkasannya:
 | `BETTER_AUTH_SECRET` | **Wajib minimal 32 karakter acak.** Buat dengan `openssl rand -base64 32`. |
 | `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD` | Akun `SUPER_ADMIN` awal yang dibuat seed. Ganti sebelum dipakai produksi. |
 | `ADMIN_DEFAULT_PASSWORD` + `SEED_DEMO` | Jika `SEED_DEMO="true"`, seed juga membuat siswa demo `siswa.demo@example.com` (password lihat `prisma/seed.ts`) beserta 5 kelas contoh dan 1 paket bundling. `SEED_DEMO="true"` **khusus pengembangan lokal**; set `"false"` untuk produksi. |
+| `CERTIFICATE_RENDER_MAX_CONCURRENCY` | Opsional, default `1`, nilai valid `1`–`4`; membatasi jumlah render Chromium sertifikat bersamaan. |
 
 Variabel yang otomatis di-override oleh `docker-compose.yml` (pengembangan):
 
@@ -118,8 +119,10 @@ docker compose exec -e SEED_IF_EMPTY=true app npx tsx prisma/seed.ts
 ### Otomasi Latar Belakang (`node-cron`)
 
 - Setiap 5 menit: mengubah pesanan `PENDING_PAYMENT` yang melewati `expiresAt` (24 jam) menjadi `EXPIRED`.
-- Pukul 02.00 WIB: menghapus `AuditLog` berusia lebih dari 90 hari.
+- Pukul 02.00 WIB: menghapus `AuditLog` berusia lebih dari 90 hari dalam batch aman dengan advisory lock.
+- Pukul 02.15 WIB: menghapus `EmailLog` berusia lebih dari 90 hari dalam batch aman dengan advisory lock.
 - Pukul 02.30 WIB: membersihkan `ArticleMedia` orphan (`materialId = null`) berusia lebih dari 24 jam beserta file storage yang tidak lagi direferensikan.
+- Kegagalan job dicatat tanpa menghentikan server; registrasi scheduler divalidasi dan di-rollback bila gagal.
 
 ## Reset Total ke Kondisi 0 (Fresh Reset)
 
@@ -214,11 +217,27 @@ npm run start
 npm run lint
 npx prisma validate
 npx tsc --noEmit
+npm run test:unit
 npm run test:fuzzy
+npm run test:certificate-template
 npx tsx tests/certificate-template-assignment.test.ts
 ```
 
 Catatan: `npm run build` sudah menjalankan `prisma generate && next build`. `npm run dev`/`npm run start` memakai port `3000`; pastikan container `app` sudah dihentikan agar tidak terjadi `EADDRINUSE`.
+
+### Pengujian Unit & Integration
+
+```bash
+npm run test:unit                     # fuzzy + certificate-template + audit-core
+npm run test:fuzzy                    # mesin pencarian fuzzy
+npm run test:certificate-template     # aturan penugasan template sertifikat
+npm run test:security-core            # rate limit, origin/body guard, storage realpath
+npm run test:order-rules              # kupon, paket, snapshot order, konflik, status
+npm run test:quiz-certificate-core    # snapshot/versi kuis, helper sertifikat, antrean render
+npm run test:audit-core               # security-core + order-rules + quiz-certificate-core
+```
+
+Seluruh test unit berjalan tanpa Docker/DB jaringan; test storage memakai direktori sementara dan test kupon/konflik memakai mock Prisma client.
 
 ## Pengujian E2E Playwright
 
@@ -267,9 +286,6 @@ Catatan:
 
 - **Akun baru belum bisa masuk (`Email belum diverifikasi`)**
   Buka tautan verifikasi yang dikirim ke email terdaftar (Mailpit di lokal: `http://localhost:8025`). Bila email tidak diterima, gunakan tombol `Kirim ulang email verifikasi` di halaman masuk; pastikan `SMTP_HOST`/`SMTP_PORT` dan kredensial SMTP benar. Akun yang dibuat manual oleh admin atau seed sudah berstatus terverifikasi.
-
-- **Warning Next.js `middleware` deprecated → `proxy`**
-  Warning ini non-blocking dan sengaja dibiarkan sampai migrasi `middleware.ts` → `proxy` diuji terpisah terhadap perilaku cookie-only auth dan security headers Tahap 3.
 
 - **Data upload/sertifikat tidak dapat ditulis**
   Pastikan `./storage` dan subfoldernya writable oleh uid `1000`, font offline tersedia di `assets/fonts/`, dan Chromium/LibreOffice terpasang di image runner.

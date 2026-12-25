@@ -46,15 +46,7 @@ interface FlatMaterial {
   type: string;
   order: number;
   durationSeconds: number | null;
-  videoSource: string | null;
-  videoPathOrUrl: string | null;
-  articleContent: unknown;
-  articleImagePath: string | null;
-  articleTags: unknown;
-  slideOriginalPath: string | null;
-  slidePdfPath: string | null;
   slidePageCount: number | null;
-  slideFileSizeBytes: number | null;
   quizQuestionCount: number;
   quizVersion: number;
   chapterId: string;
@@ -66,6 +58,22 @@ interface FlatMaterial {
   isCompleted: boolean;
   isLocked: boolean;
 }
+
+interface MaterialDetailFields {
+  videoSource: string | null;
+  videoPathOrUrl: string | null;
+  articleContent: unknown;
+  articleImagePath: string | null;
+  articleTags: unknown;
+  slideOriginalPath: string | null;
+  slidePdfPath: string | null;
+  slideFileSizeBytes: number | null;
+}
+
+type ActiveFlatMaterial = FlatMaterial & MaterialDetailFields;
+
+const INITIAL_FORUM_THREAD_LIMIT = 50;
+const INITIAL_FORUM_REPLY_LIMIT = 50;
 
 interface QuizSummaryItem {
   materialId: string;
@@ -123,13 +131,28 @@ export default async function BelajarPage({
 
   const course = await prisma.course.findUnique({
     where: { slug },
-    include: {
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      category: true,
       chapters: {
         orderBy: { order: "asc" },
-        include: {
+        select: {
+          id: true,
+          title: true,
+          order: true,
           materials: {
             orderBy: { order: "asc" },
-            include: {
+            select: {
+              id: true,
+              title: true,
+              type: true,
+              order: true,
+              isFreePreview: true,
+              durationSeconds: true,
+              slidePageCount: true,
+              quizVersion: true,
               _count: {
                 select: { quizQuestions: true },
               },
@@ -229,15 +252,7 @@ export default async function BelajarPage({
         type: material.type,
         order: material.order,
         durationSeconds: material.durationSeconds,
-        videoSource: material.videoSource,
-        videoPathOrUrl: material.videoPathOrUrl,
-        articleContent: material.articleContent,
-        articleImagePath: material.articleImagePath,
-        articleTags: material.articleTags,
-        slideOriginalPath: material.slideOriginalPath,
-        slidePdfPath: material.slidePdfPath,
         slidePageCount: material.slidePageCount,
-        slideFileSizeBytes: material.slideFileSizeBytes,
         quizQuestionCount,
         quizVersion: material.quizVersion,
         chapterId: chapter.id,
@@ -344,6 +359,38 @@ export default async function BelajarPage({
     null;
 
   const activeLocked = activeMaterial?.isLocked ?? false;
+
+  const activeMaterialDetail =
+    activeMaterial && !activeLocked
+      ? await prisma.material.findUnique({
+          where: { id: activeMaterial.id },
+          select: {
+            videoSource: true,
+            videoPathOrUrl: true,
+            articleContent: true,
+            articleImagePath: true,
+            articleTags: true,
+            slideOriginalPath: true,
+            slidePdfPath: true,
+            slideFileSizeBytes: true,
+          },
+        })
+      : null;
+  const activeView: ActiveFlatMaterial | null =
+    activeMaterial && !activeLocked
+      ? {
+          ...activeMaterial,
+          videoSource: activeMaterialDetail?.videoSource ?? null,
+          videoPathOrUrl: activeMaterialDetail?.videoPathOrUrl ?? null,
+          articleContent: activeMaterialDetail?.articleContent ?? null,
+          articleImagePath: activeMaterialDetail?.articleImagePath ?? null,
+          articleTags: activeMaterialDetail?.articleTags ?? null,
+          slideOriginalPath: activeMaterialDetail?.slideOriginalPath ?? null,
+          slidePdfPath: activeMaterialDetail?.slidePdfPath ?? null,
+          slideFileSizeBytes: activeMaterialDetail?.slideFileSizeBytes ?? null,
+        }
+      : null;
+
   const previousAccess = enrollment.lastAccessedAt;
 
   if (activeMaterial && !activeLocked) {
@@ -384,10 +431,12 @@ export default async function BelajarPage({
     const threads = await prisma.forumThread.findMany({
       where: { materialId: activeMaterial.id },
       orderBy: { createdAt: "asc" },
+      take: INITIAL_FORUM_THREAD_LIMIT,
       include: {
         user: { select: { id: true, name: true } },
         replies: {
           orderBy: { createdAt: "asc" },
+          take: INITIAL_FORUM_REPLY_LIMIT,
           include: {
             user: { select: { id: true, name: true } },
           },
@@ -527,26 +576,26 @@ export default async function BelajarPage({
                   Buka materi aktif
                 </Link>
               </div>
-            ) : (
+            ) : activeView ? (
               <>
-                {activeMaterial.type === "VIDEO" && (
+                {activeView.type === "VIDEO" && (
                   <div className="space-y-5">
                     <VideoPlayer
-                      title={activeMaterial.title}
+                      title={activeView.title}
                       chapterLabel={activeChapterLabel}
-                      videoSource={activeMaterial.videoSource}
-                      videoPathOrUrl={activeMaterial.videoPathOrUrl}
+                      videoSource={activeView.videoSource}
+                      videoPathOrUrl={activeView.videoPathOrUrl}
                     />
                     <MaterialNavigation
                       courseSlug={course.slug}
-                      materialId={activeMaterial.id}
-                      materialType={activeMaterial.type}
-                      materialTitle={activeMaterial.title}
+                      materialId={activeView.id}
+                      materialType={activeView.type}
+                      materialTitle={activeView.title}
                       materialMeta={buildMaterialMeta(
-                        activeMaterial,
+                        activeView,
                         totalMaterials,
                       )}
-                      isCompleted={activeMaterial.isCompleted}
+                      isCompleted={activeView.isCompleted}
                       previousHref={previousHref}
                       nextHref={nextHref}
                       nextLocked={nextLocked}
@@ -555,25 +604,25 @@ export default async function BelajarPage({
                   </div>
                 )}
 
-                {activeMaterial.type === "ARTICLE" && (
+                {activeView.type === "ARTICLE" && (
                   <div className="space-y-5">
                     <ArticleViewer
-                      title={activeMaterial.title}
-                      content={activeMaterial.articleContent}
-                      imagePath={activeMaterial.articleImagePath}
-                      tags={activeMaterial.articleTags}
-                      durationSeconds={activeMaterial.durationSeconds}
+                      title={activeView.title}
+                      content={activeView.articleContent}
+                      imagePath={activeView.articleImagePath}
+                      tags={activeView.articleTags}
+                      durationSeconds={activeView.durationSeconds}
                     />
                     <MaterialNavigation
                       courseSlug={course.slug}
-                      materialId={activeMaterial.id}
-                      materialType={activeMaterial.type}
-                      materialTitle={activeMaterial.title}
+                      materialId={activeView.id}
+                      materialType={activeView.type}
+                      materialTitle={activeView.title}
                       materialMeta={buildMaterialMeta(
-                        activeMaterial,
+                        activeView,
                         totalMaterials,
                       )}
-                      isCompleted={activeMaterial.isCompleted}
+                      isCompleted={activeView.isCompleted}
                       previousHref={previousHref}
                       nextHref={nextHref}
                       nextLocked={nextLocked}
@@ -583,26 +632,26 @@ export default async function BelajarPage({
                   </div>
                 )}
 
-                {activeMaterial.type === "SLIDE" && (
+                {activeView.type === "SLIDE" && (
                   <div className="space-y-5">
                     <SlideViewer
-                      title={activeMaterial.title}
+                      title={activeView.title}
                       chapterLabel={activeChapterLabel}
-                      pdfPath={activeMaterial.slidePdfPath}
-                      originalPath={activeMaterial.slideOriginalPath}
-                      pageCount={activeMaterial.slidePageCount}
-                      fileSizeBytes={activeMaterial.slideFileSizeBytes}
+                      pdfPath={activeView.slidePdfPath}
+                      originalPath={activeView.slideOriginalPath}
+                      pageCount={activeView.slidePageCount}
+                      fileSizeBytes={activeView.slideFileSizeBytes}
                     />
                     <MaterialNavigation
                       courseSlug={course.slug}
-                      materialId={activeMaterial.id}
-                      materialType={activeMaterial.type}
-                      materialTitle={activeMaterial.title}
+                      materialId={activeView.id}
+                      materialType={activeView.type}
+                      materialTitle={activeView.title}
                       materialMeta={buildMaterialMeta(
-                        activeMaterial,
+                        activeView,
                         totalMaterials,
                       )}
-                      isCompleted={activeMaterial.isCompleted}
+                      isCompleted={activeView.isCompleted}
                       previousHref={previousHref}
                       nextHref={nextHref}
                       nextLocked={nextLocked}
@@ -611,36 +660,36 @@ export default async function BelajarPage({
                   </div>
                 )}
 
-                {activeMaterial.type === "QUIZ" && (
+                {activeView.type === "QUIZ" && (
                   <div className="space-y-5">
                     <div>
                       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                         {activeChapterLabel}
                       </p>
                       <h2 className="mt-1.5 font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-                        {activeMaterial.title}
+                        {activeView.title}
                       </h2>
                       <p className="mt-1 text-xs text-muted">
-                        {activeMaterial.quizQuestionCount > 0
-                          ? `${activeMaterial.quizQuestionCount} soal · Batas waktu ${getQuizDurationMinutes(activeMaterial.quizQuestionCount)} menit · Pilih satu jawaban yang paling tepat.`
+                        {activeView.quizQuestionCount > 0
+                          ? `${activeView.quizQuestionCount} soal · Batas waktu ${getQuizDurationMinutes(activeView.quizQuestionCount)} menit · Pilih satu jawaban yang paling tepat.`
                           : "Kuis ini belum memiliki soal. Admin perlu menambahkan soal terlebih dahulu; kamu dapat melanjutkan ke materi berikutnya."}
                       </p>
                     </div>
                     <QuizPlayer
-                      materialId={activeMaterial.id}
+                      materialId={activeView.id}
                       courseSlug={course.slug}
-                      alreadyCompleted={activeMaterial.isCompleted}
+                      alreadyCompleted={activeView.isCompleted}
                     />
                     <MaterialNavigation
                       courseSlug={course.slug}
-                      materialId={activeMaterial.id}
-                      materialType={activeMaterial.type}
-                      materialTitle={activeMaterial.title}
+                      materialId={activeView.id}
+                      materialType={activeView.type}
+                      materialTitle={activeView.title}
                       materialMeta={buildMaterialMeta(
-                        activeMaterial,
+                        activeView,
                         totalMaterials,
                       )}
-                      isCompleted={activeMaterial.isCompleted}
+                      isCompleted={activeView.isCompleted}
                       previousHref={previousHref}
                       nextHref={nextHref}
                       nextLocked={nextLocked}
@@ -650,10 +699,10 @@ export default async function BelajarPage({
                   </div>
                 )}
 
-                {activeMaterial.type !== "VIDEO" &&
-                  activeMaterial.type !== "ARTICLE" &&
-                  activeMaterial.type !== "SLIDE" &&
-                  activeMaterial.type !== "QUIZ" && (
+                {activeView.type !== "VIDEO" &&
+                  activeView.type !== "ARTICLE" &&
+                  activeView.type !== "SLIDE" &&
+                  activeView.type !== "QUIZ" && (
                     <div className="rounded-2xl border-[1.5px] border-ink bg-surface p-6 shadow-hard">
                       <p className="text-sm text-muted">
                         Tipe materi ini belum dapat ditampilkan.
@@ -662,13 +711,13 @@ export default async function BelajarPage({
                   )}
 
                 <MaterialDiscussion
-                  materialId={activeMaterial.id}
+                  materialId={activeView.id}
                   initialThreads={initialThreads}
                   currentUserId={user.id}
                   canPost
                 />
               </>
-            )}
+            ) : null}
           </div>
 
           <aside className="space-y-5">

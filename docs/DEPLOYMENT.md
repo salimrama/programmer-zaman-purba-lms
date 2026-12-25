@@ -42,7 +42,10 @@ SMTP_FROM="no-reply@domain-anda.id"
 CERT_SIGNER_NAME="Nama Penanda Tangan"
 CERT_SIGNER_TITLE="Founder, Programmer Zaman Purba"
 CHROMIUM_EXECUTABLE_PATH="/usr/bin/chromium"
+CERTIFICATE_RENDER_MAX_CONCURRENCY="1"
 ```
+
+`CERTIFICATE_RENDER_MAX_CONCURRENCY` opsional (default `1`, nilai valid `1` sampai `4`) untuk membatasi render Chromium sertifikat bersamaan. Antrean per proses menolak request berlebih dengan `503` + `Retry-After` alih-alih membuka browser tanpa batas.
 
 `docker-compose.prod.yml` tidak menjalankan service `mailpit`; `SMTP_HOST` produksi wajib mengarah ke server SMTP eksternal (jangan memakai nilai pengembangan `mailpit`). Generate secret acak:
 
@@ -71,6 +74,37 @@ docker compose -f docker-compose.prod.yml exec app npx tsx prisma/seed.ts
 Catatan keamanan seed: `docker-compose.prod.yml` selalu meng-override `SEED_DEMO` menjadi `false`, sehingga data demo `siswa.demo@example.com` tidak dibuat di produksi. Seeding produksi selalu memvalidasi `ADMIN_DEFAULT_PASSWORD` (minimal 12 karakter, memuat huruf dan angka, serta bukan placeholder/default), walaupun `SEED_DEMO=true` disetel manual. Jangan pernah mengaktifkan `SEED_DEMO=true` di server produksi karena akun siswa demo memakai kata sandi umum yang diketahui untuk pengujian lokal.
 
 Catatan verifikasi email: pendaftaran siswa baru dan akun lama dengan `emailVerified = false` wajib membuka tautan verifikasi yang dikirim melalui SMTP sebelum dapat masuk. Pastikan `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, dan `SMTP_FROM` produksi sudah benar serta email uji dapat diterima sebelum go-live; akun admin hasil seed dan akun yang dibuat manual oleh admin sudah ditandai terverifikasi. Halaman masuk menyediakan tombol `Kirim ulang email verifikasi`.
+
+### Indeks GIN `pg_trgm` Opsional (SQL Manual)
+
+`prisma db push` hanya membuat indeks B-tree yang didefinisikan di `prisma/schema.prisma`. Untuk mempercepat pencarian `contains`/`ILIKE` pada kolom teks besar, ekstensi `pg_trgm` dan indeks GIN dapat dibuat manual setelah backup dan setelah `prisma db push`:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE INDEX IF NOT EXISTS "user_name_trgm_idx"
+  ON "user" USING gin ("name" gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS "user_email_trgm_idx"
+  ON "user" USING gin ("email" gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS "course_title_trgm_idx"
+  ON "course" USING gin ("title" gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS "course_code_trgm_idx"
+  ON "course" USING gin ("code" gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS "order_invoice_trgm_idx"
+  ON "order" USING gin ("invoiceNumber" gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS "certificate_code_trgm_idx"
+  ON "certificate" USING gin ("certificateCode" gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS "audit_log_target_trgm_idx"
+  ON "audit_log" USING gin ("target" gin_trgm_ops);
+```
+
+Jalankan dengan user database yang berwenang membuat ekstensi (misalnya `docker compose -f docker-compose.prod.yml exec db psql -U postgres -d programmer_zaman_purba`). Indeks manual ini tidak ditulis di schema Prisma; bila `prisma db push` berikutnya menghapus objek yang tidak dikenal, jalankan ulang SQL tersebut atau kelola melalui migrasi SQL terpisah. Uji performa dengan `EXPLAIN ANALYZE` sebelum mengandalkannya.
+
+### Retensi Log Terjadwal
+
+Scheduler `node-cron` berjalan di proses aplikasi: `AuditLog` dan `EmailLog` berusia lebih dari 90 hari dihapus pukul 02.00 dan 02.15 WIB dalam batch 1000 baris (maksimal 20 batch per run) dengan advisory lock PostgreSQL. Kegagalan job hanya dicatat ke log tanpa mematikan server. Pantau log `[cron] job=...` setelah deployment dan pastikan koneksi database tersedia pada jam tersebut.
+
+Image Docker produksi memakai build multi-stage yang hanya menyalin dependency produksi, Prisma Client, dan subset `src` untuk seed/runtime. `docker compose exec app npx tsx prisma/seed.ts` tetap tersedia melalui `seed-tools`. Rotasi log `json-file` (`10m`, 3 file) sudah aktif di compose pengembangan dan produksi.
 
 Cek kesehatan aplikasi:
 
@@ -237,10 +271,12 @@ Lakukan rotasi minimal setiap 90 hari atau segera setelah ada indikasi kebocoran
 - [ ] Port `5432` dan `1025`/`8025` tidak terbuka ke publik.
 - [ ] `docker compose -f docker-compose.prod.yml ps` menunjukkan `app` dan `db` sehat.
 - [ ] `prisma db push` dan `prisma seed` sudah dijalankan; password admin awal sudah diganti.
+- [ ] Indeks GIN `pg_trgm` opsional (bila dipakai) sudah dibuat ulang setelah `prisma db push` terakhir.
 - [ ] `storage/` dan seluruh subfoldernya dapat ditulis `uid=1000(node)` serta `assets/fonts/` tersedia di image (font lokal sertifikat PNG).
 - [ ] SMTP produksi teruji (email order_created, access_granted, certificate_issued masuk).
 - [ ] Backup manual pertama berhasil dan file arsip tersimpan di lokasi aman.
-- [ ] Cron backup harian dan monitoring log sudah aktif.
+- [ ] Cron backup harian, rotasi log container (`json-file` 10 MB × 3), dan monitoring log sudah aktif.
+- [ ] Job retensi `AuditLog`/`EmailLog` 02.00/02.15 WIB terlihat di log `[cron]` tanpa error.
 - [ ] Smoke test halaman publik, login admin, proteksi rute siswa/admin, upload bukti, konversi slide PPTX/PDF, render/unduh sertifikat PNG, dan unduh file privat lulus.
 - [ ] Log aplikasi bersih dari error berulang dan secret tidak tercetak di log.
 - [ ] 2FA aktif untuk akun admin utama dan daftar admin sudah diperiksa.

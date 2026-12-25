@@ -54,29 +54,31 @@ async function HomeContent() {
   await connection();
 
   const sessionUser = await getPublicSessionUser();
-  const [allCourses, featuredPackage, materialCount] = await Promise.all([
-    prisma.course.findMany({
-      where: { status: "PUBLISHED" },
-      orderBy: { createdAt: "desc" },
-      take: 60,
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        category: true,
-        level: true,
-        price: true,
-        discountPrice: true,
-        cardTheme: true,
-        createdAt: true,
-        _count: { select: { enrollments: true, orders: true } },
-      },
-    }),
-    getFeaturedPackage(),
-    prisma.material.count({
-      where: { chapter: { course: { status: "PUBLISHED" } } },
-    }),
-  ]);
+  const [allCourses, publishedCourseCount, featuredPackage, materialCount] =
+    await Promise.all([
+      prisma.course.findMany({
+        where: { status: "PUBLISHED" },
+        orderBy: { createdAt: "desc" },
+        take: 60,
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          category: true,
+          level: true,
+          price: true,
+          discountPrice: true,
+          cardTheme: true,
+          createdAt: true,
+          _count: { select: { enrollments: true, orders: true } },
+        },
+      }),
+      prisma.course.count({ where: { status: "PUBLISHED" } }),
+      getFeaturedPackage(),
+      prisma.material.count({
+        where: { chapter: { course: { status: "PUBLISHED" } } },
+      }),
+    ]);
 
   const ranked = rankCourses<HomeCourseCandidate>(allCourses, sessionUser?.onboardingData);
   const recommendedCourses = ranked.courses.slice(0, 3);
@@ -129,7 +131,7 @@ async function HomeContent() {
               Coding
             </p>
             <p className="mt-5 border-t border-ink/30 pt-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink">
-              {allCourses.length} kelas · {materialCount} materi
+              {publishedCourseCount} kelas · {materialCount} materi
             </p>
           </div>
           <Link

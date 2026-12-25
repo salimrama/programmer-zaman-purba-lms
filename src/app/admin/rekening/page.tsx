@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import Link from "next/link";
+import type { Prisma } from "@/generated/prisma/client";
 import {
   AdminEmpty,
   AdminPageHeader,
@@ -12,8 +13,16 @@ import { Button, Input, Select, buttonVariants } from "@/components/ui";
 import { prisma } from "@/lib/db";
 import { cn, formatRupiah } from "@/lib/utils";
 import { formatDateTimeId } from "@/app/admin/_lib/format";
+import {
+  AdminPagination,
+  parseAdminPageParam,
+  resolveAdminPagination,
+} from "@/app/admin/_lib/pagination";
 
 export const instant = false;
+
+const HISTORY_PAGE_SIZE = 20;
+const ACCOUNT_PAGE_SIZE = 10;
 
 const PAID_STATUSES = [
   "APPROVED",
@@ -65,71 +74,48 @@ export default async function AdminBankAccountsPage({
   const q = firstParam(params.q).trim();
   const accountId = firstParam(params.accountId) || "all";
   const status = firstParam(params.status) || "all";
+  const requestedPage = parseAdminPageParam(params.page);
+  const requestedAccountPage = parseAdminPageParam(params.accountPage);
 
-  const [accounts, allOrders] = await Promise.all([
-    prisma.bankAccount.findMany({
-      orderBy: { createdAt: "asc" },
-      include: { _count: { select: { orders: true } } },
-    }),
-    prisma.order.findMany({
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        invoiceNumber: true,
-        status: true,
-        totalAmount: true,
-        createdAt: true,
-        bankAccountId: true,
-        bankAccount: {
-          select: { bankName: true, accountNumber: true },
+  const [accounts, totalAccounts, totalOrderCount, accountSummaryGroups] =
+    await Promise.all([
+      prisma.bankAccount.findMany({
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          bankName: true,
+          accountNumber: true,
+          accountHolder: true,
+          isActive: true,
         },
-        user: { select: { name: true, email: true } },
-      },
-    }),
-  ]);
+      }),
+      prisma.bankAccount.count(),
+      prisma.order.count(),
+      prisma.order.groupBy({
+        by: ["bankAccountId"],
+        where: { status: { in: [...PAID_STATUSES] } },
+        _sum: { totalAmount: true },
+        _count: { _all: true },
+      }),
+    ]);
 
-  const accountSummaries = accounts.map((account) => {
-    const accountOrders = allOrders.filter(
-      (order) => order.bankAccountId === account.id,
-    );
-    const paidOrders = accountOrders.filter((order) =>
-      (PAID_STATUSES as readonly string[]).includes(order.status),
-    );
-    return {
-      id: account.id,
-      bankName: account.bankName,
-      accountNumber: account.accountNumber,
-      isActive: account.isActive,
-      totalTransactions: paidOrders.length,
-      totalAmount: paidOrders.reduce((sum, order) => sum + order.totalAmount, 0),
-    };
-  });
-
-  const historyOrders = allOrders.filter((order) => {
-    if (
-      q &&
-      !order.invoiceNumber.toLowerCase().includes(q.toLowerCase()) &&
-      !order.user.name.toLowerCase().includes(q.toLowerCase()) &&
-      !order.user.email.toLowerCase().includes(q.toLowerCase())
-    ) {
-      return false;
-    }
-    if (accountId !== "all" && order.bankAccountId !== accountId) {
-      return false;
-    }
-    if (status !== "all" && order.status !== status) {
-      return false;
-    }
-    return true;
-  });
-
-  const paidHistory = historyOrders.filter((order) =>
-    (PAID_STATUSES as readonly string[]).includes(order.status),
+  const accountPagination = resolveAdminPagination(
+    totalAccounts,
+    ACCOUNT_PAGE_SIZE,
+    requestedAccountPage,
   );
-  const paidTotal = paidHistory.reduce(
-    (sum, order) => sum + order.totalAmount,
-    0,
-  );
+  const pagedAccounts = await prisma.bankAccount.findMany({
+    orderBy: { createdAt: "asc" },
+    skip: accountPagination.skip,
+    take: ACCOUNT_PAGE_SIZE,
+    select: {
+      id: true,
+      bankName: true,
+      accountNumber: true,
+      accountHolder: true,
+      isActive: true,
+    },
+  });
 
   const safeAccountId =
     accountId === "all" ||
@@ -141,6 +127,80 @@ export default async function AdminBankAccountsPage({
     (ORDER_STATUS_FILTERS as readonly string[]).includes(status)
       ? status
       : "all";
+
+  const historyWhere: Prisma.OrderWhereInput = {};
+  if (q) {
+    historyWhere.OR = [
+      { invoiceNumber: { contains: q, mode: "insensitive" } },
+      { user: { name: { contains: q, mode: "insensitive" } } },
+      { user: { email: { contains: q, mode: "insensitive" } } },
+    ];
+  }
+  if (safeAccountId !== "all") {
+    historyWhere.bankAccountId = safeAccountId;
+  }
+  if (safeStatus !== "all") {
+    historyWhere.status = safeStatus as Prisma.OrderWhereInput["status"];
+  }
+
+  const [filteredTotal, paidAggregate] = await Promise.all([
+    prisma.order.count({ where: historyWhere }),
+    prisma.order.aggregate({
+      where: {
+        AND: [historyWhere, { status: { in: [...PAID_STATUSES] } }],
+      },
+      _sum: { totalAmount: true },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const historyPagination = resolveAdminPagination(
+    filteredTotal,
+    HISTORY_PAGE_SIZE,
+    requestedPage,
+  );
+
+  const historyOrders = await prisma.order.findMany({
+    where: historyWhere,
+    orderBy: { createdAt: "desc" },
+    skip: historyPagination.skip,
+    take: HISTORY_PAGE_SIZE,
+    select: {
+      id: true,
+      invoiceNumber: true,
+      status: true,
+      totalAmount: true,
+      createdAt: true,
+      bankAccount: {
+        select: { bankName: true, accountNumber: true },
+      },
+      user: { select: { name: true } },
+    },
+  });
+
+  const paidTotal = paidAggregate._sum.totalAmount ?? 0;
+  const paidHistoryCount = paidAggregate._count._all;
+
+  const accountSummaryMap = new Map(
+    accountSummaryGroups.map((group) => [
+      group.bankAccountId,
+      {
+        totalTransactions: group._count._all,
+        totalAmount: group._sum.totalAmount ?? 0,
+      },
+    ]),
+  );
+  const accountSummaries = accounts.map((account) => {
+    const summary = accountSummaryMap.get(account.id);
+    return {
+      id: account.id,
+      bankName: account.bankName,
+      accountNumber: account.accountNumber,
+      isActive: account.isActive,
+      totalTransactions: summary?.totalTransactions ?? 0,
+      totalAmount: summary?.totalAmount ?? 0,
+    };
+  });
 
   return (
     <div className="animate-page-enter">
@@ -188,7 +248,7 @@ export default async function AdminBankAccountsPage({
             ]}
             minWidthClass="min-w-[640px]"
           >
-            {accounts.map((account) => (
+            {pagedAccounts.map((account) => (
               <AdminTr key={account.id}>
                 <AdminTd className="font-medium">{account.bankName}</AdminTd>
                 <AdminTd>{account.accountNumber}</AdminTd>
@@ -215,13 +275,28 @@ export default async function AdminBankAccountsPage({
         Rekening aktif muncul di halaman checkout siswa.
       </p>
 
+      <AdminPagination
+        page={accountPagination.page}
+        pageSize={ACCOUNT_PAGE_SIZE}
+        totalItems={totalAccounts}
+        totalPages={accountPagination.totalPages}
+        basePath="/admin/rekening"
+        pageParam="accountPage"
+        filters={{
+          q: q || undefined,
+          accountId: safeAccountId === "all" ? undefined : safeAccountId,
+          status: safeStatus === "all" ? undefined : safeStatus,
+        }}
+        itemLabel="rekening"
+      />
+
       <section className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-serif text-xl font-semibold tracking-tight text-ink">
             Riwayat rekening
           </h2>
           <p className="text-sm text-muted">
-            {allOrders.length.toLocaleString("id-ID")} transaksi
+            {totalOrderCount.toLocaleString("id-ID")} transaksi
           </p>
         </div>
 
@@ -257,8 +332,8 @@ export default async function AdminBankAccountsPage({
             {formatRupiah(paidTotal)}
           </p>
           <p className="mt-1 text-xs text-ink">
-            {paidHistory.length.toLocaleString("id-ID")} transaksi lunas dari{" "}
-            {historyOrders.length.toLocaleString("id-ID")} transaksi
+            {paidHistoryCount.toLocaleString("id-ID")} transaksi lunas dari{" "}
+            {filteredTotal.toLocaleString("id-ID")} transaksi
           </p>
         </div>
 
@@ -311,7 +386,7 @@ export default async function AdminBankAccountsPage({
         </form>
 
         <div className="mt-4">
-          {historyOrders.length === 0 ? (
+          {filteredTotal === 0 ? (
             <AdminEmpty
               title="Belum ada riwayat transaksi"
               description="Transaksi yang memakai rekening ini akan tampil di sini."
@@ -355,6 +430,20 @@ export default async function AdminBankAccountsPage({
               ))}
             </AdminTable>
           )}
+
+          <AdminPagination
+            page={historyPagination.page}
+            pageSize={HISTORY_PAGE_SIZE}
+            totalItems={filteredTotal}
+            totalPages={historyPagination.totalPages}
+            basePath="/admin/rekening"
+            filters={{
+              q: q || undefined,
+              accountId: safeAccountId === "all" ? undefined : safeAccountId,
+              status: safeStatus === "all" ? undefined : safeStatus,
+            }}
+            itemLabel="transaksi"
+          />
         </div>
       </section>
     </div>

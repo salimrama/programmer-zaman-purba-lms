@@ -4,7 +4,12 @@
 - Pertahankan file `prisma7.config.ts` yang sudah ada di root proyek; jangan mengubahnya kembali ke format Prisma 5/6. Konfigurasi menunjuk skema `prisma/schema.prisma`; Prisma Client di-generate ke `src/generated/prisma` (dijalankan otomatis oleh `npm run build` lewat `prisma generate`).
 - Gunakan driver PostgreSQL resmi (`@prisma/adapter-pg` + `pg`) pada `src/lib/db.ts` sesuai konfigurasi Prisma 7.
 - Seluruh operasi pembuatan nomor urut (`INV-...`, `KLS-...`, `PKT-...`, `KPN-...`, `SIS-...`, `ADM-...`, `PZP-...`) dan perubahan status transaksi wajib dijalankan di dalam `prisma.$transaction(...)`.
-- Indeks performa tambahan untuk halaman berbeban tinggi: `Course @@index([status, createdAt])` (katalog terbit terbaru) dan `Order @@index([status, verifiedAt])` (laporan pendapatan dan filter transaksi terverifikasi).
+- Indeks performa tambahan untuk halaman dan query berbeban tinggi:
+  - Katalog: `Course @@index([status, category])`, `Course @@index([status, createdAt])`, `Course @@index([certificateTemplateId])`.
+  - Pesanan: `Order @@index([userId, createdAt])`, `Order @@index([status, expiresAt])`, `Order @@index([status, verifiedAt])`, `Order @@index([status, createdAt])`, `Order @@index([createdAt])`, `Order @@index([couponId])`, `Order @@index([paymentProofPath])`, `Order @@index([courseId])`, `Order @@index([packageId])`.
+  - Path media/file: `Material @@index([videoPathOrUrl])`, `@@index([articleImagePath])`, `@@index([slideOriginalPath])`, `@@index([slidePdfPath])`; `Certificate @@index([pdfPath])`, `@@index([imagePath])`, `@@index([issuedAt])`; `ArticleMedia.path` unik.
+  - Pengguna dan log: `User @@index([role, status, createdAt])`; `AuditLog @@index([action, createdAt])`; `EmailLog @@index([createdAt])`.
+- Indeks `pg_trgm`/GIN tidak ditulis di `prisma/schema.prisma` agar `prisma db push` tetap deterministik. SQL manual opsional (ekstensi + indeks GIN untuk pencarian teks) didokumentasikan terpisah di `docs/DEPLOYMENT.md`.
 
 ---
 
@@ -143,6 +148,7 @@ Pertahankan tabel inti Better-Auth (`user`, `session`, `account`, `verification`
   - `createdAt` (`DateTime @default(now())`)
   - `updatedAt` (`DateTime @updatedAt`)
   - Relasi: `sessions`, `accounts`, `twoFactors`, `orders`, `verifiedOrders`, `processedRefunds`, `enrollments`, `quizAttempts`, `quizSessions`, `certificates`, `forumThreads`, `forumReplies`, `forumLikes`, `notifications`, `supportMessages`, `auditLogs`, `articleMedia`.
+  - Indeks: `@@index([role, status, createdAt])` untuk listing siswa/admin dan agregasi KPI.
 
 ### 3.2 Tabel Inti Better Auth & Sequence
 Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/lib/auth.ts`, `src/lib/sequence.ts`):
@@ -215,6 +221,7 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `slidePageCount` (`Int?`)
   - `slideFileSizeBytes` (`Int?`)
   - Relasi media artikel: `articleMedia` (`ArticleMedia[]`)
+  - Indeks: `@@index([chapterId, order])`, `@@index([videoPathOrUrl])`, `@@index([articleImagePath])`, `@@index([slideOriginalPath])`, `@@index([slidePdfPath])` (mempercepat otorisasi `/api/files/[...path]`).
 - **`QuizQuestion`**:
   - `id` (`String @id @default(cuid())`)
   - `materialId` (`String`) -> relasi `Material` (`onDelete: Cascade`)
@@ -285,6 +292,7 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `verifiedAt` (`DateTime?`), `verifiedById` (`String?`)
   - `timelineLogs` (`Json`), `createdAt`, `updatedAt`
   - Relasi tambahan: `orderCourses` (`OrderCourse[]`) menyimpan snapshot kelas yang dibeli untuk approve/refund yang konsisten
+  - Indeks: `@@index([userId, createdAt])`, `@@index([status, expiresAt])`, `@@index([status, verifiedAt])`, `@@index([status, createdAt])`, `@@index([createdAt])`, `@@index([couponId])`, `@@index([paymentProofPath])`, `@@index([courseId])`, `@@index([packageId])`.
 - **`OrderCourse`** (`@@map("order_course")`):
   - `orderId` + `courseId` (`@@id([orderId, courseId])`) -> relasi `Order` (`onDelete: Cascade`) dan `Course` (`onDelete: Restrict`)
   - `orderIndex` (`Int`), `titleSnapshot` (`String`), `priceSnapshot` (`Int`), `createdAt` (`DateTime`)
@@ -354,9 +362,9 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `templateSnapshot` (`Json?`) — snapshot template saat sertifikat diterbitkan (`id`, `name`, `bgImagePath`, `bgWidth`, `bgHeight`, `layoutConfig`)
   - `metadataSnapshot` (`Json?`) — snapshot metadata saat sertifikat diterbitkan (`studentName`, `courseTitle`, `certificateCode`, `issuedAt`)
   - `archiveHistory` (`Json?`) — array riwayat arsip saat `Regenerate` (metadata, template, path, mime, dan `issuedAt` sebelumnya); record dan file arsip lama tidak ditimpa
-  - Relasi: `user`, `course`, `certificateTemplate?`; `@@index([userId, courseId])`, `@@index([courseId])`, `@@index([certificateTemplateId])`
+  - Relasi: `user`, `course`, `certificateTemplate?`; `@@index([userId, courseId])`, `@@index([courseId])`, `@@index([certificateTemplateId])`, `@@index([pdfPath])`, `@@index([imagePath])`, `@@index([issuedAt])`
   - Beberapa record riwayat diperbolehkan untuk user+course yang sama, dengan satu aktif (`activeKey`)
-  - `pdfPath` berisi path PNG yang sama dengan `imagePath` untuk sertifikat baru; file hasil regenerasi memakai path berversi `certificates/{safeCode}-v{n}.png`, sedangkan record lama tetap dapat berupa PDF
+  - `pdfPath` berisi path PNG yang sama dengan `imagePath` untuk sertifikat baru; file hasil regenerasi memakai path berversi `certificates/{safeCode}-v{n}.png`, sedangkan record lama tetap dapat berupa PDF dan diunduh/dipratinjau sebagai berkas aslinya. Renderer PDF legacy sudah dihapus; alur aktif hanya merender PNG.
 - **`CertificateTemplate`** (tabel baru, additive):
   - `id` (`String @id @default(cuid())`)
   - `name` (`String`)
@@ -414,14 +422,15 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `target` (`String`) — Contoh: `INV-2601-0001`, `Kelas Golang`
   - `detail` (`String`)
   - `createdAt` (`DateTime @default(now())`)
+  - Indeks: `@@index([actorId, createdAt])`, `@@index([action, createdAt])`, `@@index([createdAt])`
 - **`EmailLog`** (`@@map("email_log")`):
   - `id` (`String @id @default(cuid())`)
-  - `template` (`String`) — Template transaksional `order_created` | `access_granted` | `certificate_issued` | `password_reset`, serta email operasional admin/refund (`admin_invitation`, `admin_account_updated`, `refund_processed`, `admin_notification`)
+  - `template` (`String`) — Template transaksional `order_created` | `access_granted` | `certificate_issued` | `password_reset` | `email_verification`, serta email operasional admin/refund (`admin_invitation`, `admin_account_updated`, `refund_processed`, `admin_notification`)
   - `recipient` (`String`)
   - `status` (`EmailStatus @default(PENDING)`)
   - `errorMessage` (`String?`)
   - `createdAt` (`DateTime @default(now())`)
-  - `@@index([status, createdAt])`
+  - Indeks: `@@index([status, createdAt])`, `@@index([createdAt])`
 
 ### 3.8 Media Artikel (Editor Artikel ala Notion)
 - **`ArticleMedia`** (`@@map("article_media")`):
@@ -481,3 +490,8 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `Order` berstatus `PENDING_PAYMENT` dengan `expiresAt > now` atau `PENDING_VERIFICATION` yang beririsan kelas dengan target.
 - Pelanggaran mengembalikan HTTP `409 Conflict` dengan kode `PRODUCT_ALREADY_OWNED`, `PENDING_ORDER_EXISTS`, `ORDER_CONFLICT`, atau `PRODUCT_OWNED_CONFLICT` beserta `redirectUrl`/`continueHref`.
 - Status pesanan di luar dua status aktif tersebut—termasuk `CANCELLED`, `REJECTED`, `EXPIRED`, dan `REFUNDED`—tidak memblokir; akses hasil pesanan `APPROVED` tetap dicek melalui `Enrollment.ACTIVE`. `REJECTED` adalah status final: tidak dapat diunggah ulang dan tidak memblokir pembuatan pesanan baru.
+
+### 4.6 Retensi Log & Scheduler (`node-cron`)
+- `AuditLog` dan `EmailLog` disimpan maksimal 90 hari, lalu dihapus bertahap per batch 1000 baris (maksimal 20 batch per run). Setiap batch berjalan dalam transaksi dengan `pg_try_advisory_xact_lock` (key `728392` untuk `AuditLog`, `728394` untuk `EmailLog`, `728391` untuk kedaluwarsa pesanan, `728393` untuk media artikel) dan `FOR UPDATE SKIP LOCKED`.
+- Jadwal WIB: kedaluwarsa pesanan setiap 5 menit; retensi `AuditLog` pukul 02.00; retensi `EmailLog` pukul 02.15; pembersihan `ArticleMedia` orphan >24 jam pukul 02.30. Kegagalan job dicatat dengan nama job dan durasi tanpa mematikan server; registrasi scheduler rollback jika salah satu tugas gagal dibuat.
+- Penghapusan hanya menyentuh baris dengan `createdAt` lebih lama dari cutoff; data bisnis pengguna, pesanan, pembayaran, dan sertifikat tidak disentuh retensi ini.

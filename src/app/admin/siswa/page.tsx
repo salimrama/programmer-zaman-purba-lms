@@ -14,8 +14,15 @@ import { Button, Input, Select, buttonVariants } from "@/components/ui";
 import { prisma } from "@/lib/db";
 import { cn } from "@/lib/utils";
 import { formatShortDateId } from "@/app/admin/_lib/format";
+import {
+  AdminPagination,
+  parseAdminPageParam,
+  resolveAdminPagination,
+} from "@/app/admin/_lib/pagination";
 
 export const instant = false;
+
+const PAGE_SIZE = 20;
 
 function firstParam(value: string | string[] | undefined) {
   if (Array.isArray(value)) {
@@ -34,6 +41,7 @@ export default async function AdminStudentsPage({
   const q = firstParam(params.q).trim();
   const status = firstParam(params.status) || "all";
   const courseId = firstParam(params.courseId) || "all";
+  const requestedPage = parseAdminPageParam(params.page);
 
   const where: Prisma.UserWhereInput = { role: "STUDENT" };
   if (q) {
@@ -56,38 +64,48 @@ export default async function AdminStudentsPage({
   const last7Days = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
   const [
-    students,
     courses,
+    filteredTotal,
     totalStudents,
     activeStudents,
     newStudents,
   ] = await Promise.all([
-    prisma.user.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        email: true,
-        status: true,
-        createdAt: true,
-        enrollments: {
-          where: { status: "ACTIVE" },
-          select: { course: { select: { title: true } } },
-        },
-      },
-    }),
     prisma.course.findMany({
       orderBy: { title: "asc" },
       select: { id: true, title: true },
     }),
+    prisma.user.count({ where }),
     prisma.user.count({ where: { role: "STUDENT" } }),
     prisma.user.count({ where: { role: "STUDENT", status: "ACTIVE" } }),
     prisma.user.count({
       where: { role: "STUDENT", createdAt: { gte: last7Days } },
     }),
   ]);
+
+  const pagination = resolveAdminPagination(
+    filteredTotal,
+    PAGE_SIZE,
+    requestedPage,
+  );
+
+  const students = await prisma.user.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    skip: pagination.skip,
+    take: PAGE_SIZE,
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      email: true,
+      status: true,
+      createdAt: true,
+      enrollments: {
+        where: { status: "ACTIVE" },
+        select: { course: { select: { title: true } } },
+      },
+    },
+  });
 
   const safeStatus = ["all", "ACTIVE", "INACTIVE", "SUSPENDED"].includes(status)
     ? status
@@ -177,7 +195,7 @@ export default async function AdminStudentsPage({
       </form>
 
       <div className="mt-5">
-        {students.length === 0 ? (
+        {filteredTotal === 0 ? (
           hasActiveFilter ? (
             <AdminEmpty
               title="Tidak ada siswa yang cocok"
@@ -257,6 +275,20 @@ export default async function AdminStudentsPage({
           </AdminTable>
         )}
       </div>
+
+      <AdminPagination
+        page={pagination.page}
+        pageSize={PAGE_SIZE}
+        totalItems={filteredTotal}
+        totalPages={pagination.totalPages}
+        basePath="/admin/siswa"
+        filters={{
+          q: q || undefined,
+          status: safeStatus === "all" ? undefined : safeStatus,
+          courseId: safeCourseId === "all" ? undefined : safeCourseId,
+        }}
+        itemLabel="siswa"
+      />
     </div>
   );
 }

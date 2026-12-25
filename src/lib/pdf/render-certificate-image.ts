@@ -20,7 +20,7 @@ import {
   buildCertificateHtml,
   type CertificateData,
 } from "./certificate-html";
-import { loadLocalFontCss } from "./render-certificate-pdf";
+import { loadLocalFontCss } from "./local-font-css";
 
 export const DEFAULT_CERTIFICATE_IMAGE_WIDTH = 1123;
 export const DEFAULT_CERTIFICATE_IMAGE_HEIGHT = 794;
