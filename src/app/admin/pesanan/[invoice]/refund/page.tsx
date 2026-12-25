@@ -147,6 +147,8 @@ export default async function AdminRefundDetailPage({
 
   const canProcess =
     refund.status === "PENDING_REVIEW" || refund.status === "PROCESSING";
+  const showApproval =
+    refund.status === "COMPLETED" || refund.status === "PROCESSING";
 
   return (
     <div className="animate-page-enter">
@@ -360,22 +362,33 @@ export default async function AdminRefundDetailPage({
                     <StatusBadge value={refund.status} />
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-muted">Persentase disetujui</dt>
-                  <dd className="mt-1 font-medium text-ink">
-                    {refund.approvedPercent !== null
-                      ? `${refund.approvedPercent}%`
-                      : "Belum ditetapkan"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted">Nominal refund</dt>
-                  <dd className="mt-1 font-medium text-ink">
-                    {refund.refundedAmount !== null
-                      ? formatRupiah(refund.refundedAmount)
-                      : "Belum dihitung"}
-                  </dd>
-                </div>
+                {showApproval ? (
+                  <>
+                    <div>
+                      <dt className="text-xs text-muted">Persentase disetujui</dt>
+                      <dd className="mt-1 font-medium text-ink">
+                        {refund.approvedPercent !== null
+                          ? `${refund.approvedPercent}%`
+                          : "Belum ditetapkan"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">Nominal refund</dt>
+                      <dd className="mt-1 font-medium text-ink">
+                        {refund.refundedAmount !== null
+                          ? formatRupiah(refund.refundedAmount)
+                          : "Belum dihitung"}
+                      </dd>
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <dt className="text-xs text-muted">Pengembalian dana</dt>
+                    <dd className="mt-1 font-medium text-ink">
+                      Tidak ada pengembalian dana karena pengajuan ditolak
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-xs text-muted">Catatan admin</dt>
                   <dd className="mt-1 text-ink">

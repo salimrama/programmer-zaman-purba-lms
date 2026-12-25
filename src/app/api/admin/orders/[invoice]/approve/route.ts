@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@/generated/prisma/client";
 import { appendTimeline } from "@/app/admin/_lib/format";
 import {
   actionErrorResponse,
@@ -11,6 +10,7 @@ import { createAuditLog } from "@/lib/audit";
 import { createNotification } from "@/lib/notify";
 import { sendTemplateEmail } from "@/lib/mailer";
 import { checkProductAccess } from "@/lib/payment/access";
+import { activateOrderEnrollments } from "@/lib/payment/enrollments";
 import { resolveOrderCourses } from "@/lib/payment/order-courses";
 import { findOrderConflict } from "@/lib/order-conflicts";
 import { requireSameOrigin } from "@/lib/security/http";
@@ -153,50 +153,13 @@ export async function POST(
           );
         }
 
-        const existingEnrollments = await tx.enrollment.findMany({
-          where: {
-            userId: current.userId,
-            courseId: { in: courseIds },
-          },
-          select: { id: true, courseId: true, status: true, orderId: true },
+        await activateOrderEnrollments({
+          tx,
+          userId: current.userId,
+          courseIds,
+          orderId: current.id,
+          now,
         });
-        const existingByCourseId = new Map(
-          existingEnrollments.map((enrollment) => [
-            enrollment.courseId,
-            enrollment,
-          ]),
-        );
-        const enrollmentsToCreate: Prisma.EnrollmentCreateManyInput[] = [];
-        const enrollmentIdsToActivate: string[] = [];
-
-        for (const courseId of courseIds) {
-          const existingEnrollment = existingByCourseId.get(courseId);
-          if (!existingEnrollment) {
-            enrollmentsToCreate.push({
-              userId: current.userId,
-              courseId,
-              orderId: current.id,
-              status: "ACTIVE",
-            });
-            continue;
-          }
-          const keepPreviousOrder =
-            existingEnrollment.status === "ACTIVE" &&
-            Boolean(existingEnrollment.orderId);
-          if (!keepPreviousOrder) {
-            enrollmentIdsToActivate.push(existingEnrollment.id);
-          }
-        }
-
-        if (enrollmentsToCreate.length > 0) {
-          await tx.enrollment.createMany({ data: enrollmentsToCreate });
-        }
-        if (enrollmentIdsToActivate.length > 0) {
-          await tx.enrollment.updateMany({
-            where: { id: { in: enrollmentIdsToActivate } },
-            data: { status: "ACTIVE", orderId: current.id },
-          });
-        }
 
         if (current.couponId) {
           const lockedCoupons = await tx.$queryRaw<

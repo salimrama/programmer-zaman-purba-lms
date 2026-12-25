@@ -30,9 +30,7 @@ async function MasukContent({ searchParams }: MasukPageProps) {
   const emailValue = Array.isArray(params.email) ? params.email[0] : params.email;
   const safeNext = getSafeNextPath(nextValue);
 
-  const session = await auth.api
-    .getSession({ headers: await headers() })
-    .catch(() => null);
+  const session = await auth.api.getSession({ headers: await headers() });
   if (session?.user) {
     const user = session.user as SessionUserShape;
     if (user.status === "ACTIVE") {

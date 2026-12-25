@@ -9,6 +9,7 @@ import {
 } from "@/app/admin/_lib/article-media";
 import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { createAuditLog } from "@/lib/audit";
+import { prisma } from "@/lib/db";
 import {
   ARTICLE_MEDIA_MAX_SIZES,
   normalizeStoragePath,
@@ -145,7 +146,14 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (createdPaths.length > 0) {
-      await discardPendingArticleMedia(createdPaths).catch(() => undefined);
+      try {
+        await discardPendingArticleMedia(createdPaths);
+      } catch (cleanupError) {
+        console.error(
+          "[article-media] Gagal membersihkan media pending setelah unggahan gagal:",
+          cleanupError,
+        );
+      }
     }
     return actionErrorResponse(
       error,
@@ -164,6 +172,7 @@ export async function DELETE(request: Request) {
   if (!authResult.ok) {
     return authResult.response;
   }
+  const admin = authResult.admin;
 
   try {
     const jsonResult = await readJsonBodyLimited(
@@ -207,7 +216,24 @@ export async function DELETE(request: Request) {
       }
     }
 
-    const removedPaths = await discardPendingArticleMedia(validPaths);
+    const removedPaths = await prisma.$transaction(
+      async (tx) => {
+        const discarded = await discardPendingArticleMedia(validPaths, { tx });
+        if (discarded.length > 0) {
+          await createAuditLog(
+            {
+              actorId: admin.id,
+              action: "Menghapus media artikel sementara",
+              target: "Media artikel sementara",
+              detail: `Menghapus ${discarded.length} media sementara: ${discarded.join(", ")}`,
+            },
+            tx,
+          );
+        }
+        return discarded;
+      },
+      { timeout: 30_000, maxWait: 5_000 },
+    );
     return NextResponse.json({
       message:
         removedPaths.length > 0

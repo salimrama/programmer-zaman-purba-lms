@@ -58,6 +58,12 @@ export async function POST(request: Request) {
   if (student.status !== "ACTIVE") {
     return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
   }
+  if (student.role !== "STUDENT") {
+    return jsonError(
+      "Hanya akun siswa yang dapat menggunakan kupon.",
+      403,
+    );
+  }
 
   const bodyResult = await readJsonBodyLimited(request, 16 * 1024);
   if (!bodyResult.ok) {

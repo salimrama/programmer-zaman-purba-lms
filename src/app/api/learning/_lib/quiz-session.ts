@@ -14,6 +14,7 @@ import type {
 import { ApiError, isUniqueConstraintError } from "./errors";
 import {
   completeMaterialProgressInTransaction,
+  REQUIRED_MATERIAL_WHERE,
   resolveCompletionCertificate,
   shuffleArray,
   type MaterialCompletionProgress,
@@ -821,6 +822,7 @@ export async function recoverQuizSessionResult(
       chapter: {
         courseId,
       },
+      ...REQUIRED_MATERIAL_WHERE,
     },
   });
   const enrollment = await prisma.enrollment.findUnique({
@@ -841,6 +843,7 @@ export async function recoverQuizSessionResult(
             chapter: {
               courseId,
             },
+            ...REQUIRED_MATERIAL_WHERE,
           },
         },
       })

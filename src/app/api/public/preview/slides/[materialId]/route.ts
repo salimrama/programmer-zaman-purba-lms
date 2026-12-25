@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { readStorageFile } from "@/lib/storage";
+import {
+  isStorageFileNotFoundError,
+  readStorageFile,
+} from "@/lib/storage";
 import {
   checkRateLimit,
   getClientIp,
@@ -28,19 +31,31 @@ export async function GET(
 
   const { materialId } = await context.params;
 
-  const material = await prisma.material.findUnique({
-    where: { id: materialId },
-    select: {
-      isFreePreview: true,
-      slidePdfPath: true,
-      slideOriginalPath: true,
-      chapter: {
-        select: {
-          course: { select: { status: true } },
+  let material;
+  try {
+    material = await prisma.material.findUnique({
+      where: { id: materialId },
+      select: {
+        isFreePreview: true,
+        slidePdfPath: true,
+        slideOriginalPath: true,
+        chapter: {
+          select: {
+            course: { select: { status: true } },
+          },
         },
       },
-    },
-  });
+    });
+  } catch (error) {
+    console.error(
+      `Gagal memuat data preview slide ${materialId}:`,
+      error,
+    );
+    return NextResponse.json(
+      { error: "Gagal memuat preview slide. Coba lagi beberapa saat." },
+      { status: 500 },
+    );
+  }
 
   if (
     !material ||
@@ -78,10 +93,20 @@ export async function GET(
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
+  } catch (error) {
+    if (isStorageFileNotFoundError(error)) {
+      return NextResponse.json(
+        { error: "Berkas preview slide tidak ditemukan." },
+        { status: 404 },
+      );
+    }
+    console.error(
+      `Gagal membaca berkas preview slide ${materialId}:`,
+      error,
+    );
     return NextResponse.json(
-      { error: "Berkas preview slide tidak ditemukan." },
-      { status: 404 },
+      { error: "Berkas preview slide gagal dimuat. Coba lagi beberapa saat." },
+      { status: 500 },
     );
   }
 }

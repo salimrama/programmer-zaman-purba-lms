@@ -12,25 +12,72 @@ export interface PublicSessionUser {
   onboardingData: unknown;
 }
 
+function isNextPrerenderInterrupt(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    (error as { digest?: unknown }).digest === "HANGING_PROMISE_REJECTION"
+  );
+}
+
+function isInvalidSessionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const candidate = error as {
+    status?: unknown;
+    statusCode?: unknown;
+  };
+  const statusCode =
+    typeof candidate.statusCode === "number"
+      ? candidate.statusCode
+      : typeof candidate.status === "number"
+        ? candidate.status
+        : null;
+  return statusCode !== null && statusCode >= 400 && statusCode < 500;
+}
+
 export async function getPublicSessionUser(): Promise<PublicSessionUser | null> {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
     });
-    if (!session?.user) {
+    if (!session?.user?.id) {
       return null;
     }
-    const user = session.user as Record<string, unknown>;
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        status: true,
+        banned: true,
+        onboardingData: true,
+      },
+    });
+    if (!user || user.status !== "ACTIVE" || user.banned) {
+      return null;
+    }
     return {
-      id: typeof user.id === "string" ? user.id : "",
-      name: typeof user.name === "string" ? user.name : "",
-      email: typeof user.email === "string" ? user.email : "",
-      role: typeof user.role === "string" ? user.role : "STUDENT",
-      status: typeof user.status === "string" ? user.status : "ACTIVE",
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      status: user.status,
       onboardingData: user.onboardingData ?? null,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    if (isInvalidSessionError(error)) {
+      return null;
+    }
+    if (isNextPrerenderInterrupt(error)) {
+      throw error;
+    }
+    console.error("[public-session] Gagal memverifikasi sesi pengunjung:", error);
+    throw error;
   }
 }
 
@@ -45,8 +92,12 @@ export async function getNavbarUser(): Promise<NavbarUser | null> {
     unreadNotifications = await prisma.notification.count({
       where: { userId: user.id, isRead: false },
     });
-  } catch {
-    unreadNotifications = 0;
+  } catch (error) {
+    console.error(
+      "[public-session] Gagal menghitung notifikasi belum dibaca:",
+      error,
+    );
+    throw error;
   }
 
   return {

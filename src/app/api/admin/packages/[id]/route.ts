@@ -45,11 +45,20 @@ export async function PATCH(
       const uniqueCourseIds = Array.from(new Set(data.courseIds));
       const courses = await tx.course.findMany({
         where: { id: { in: uniqueCourseIds } },
-        select: { id: true, price: true, discountPrice: true },
+        select: { id: true, price: true, discountPrice: true, status: true },
       });
       if (courses.length !== uniqueCourseIds.length) {
         throw new AdminActionError(
           "Ada kelas yang dipilih tidak ditemukan",
+          400,
+        );
+      }
+      if (
+        data.status === "PUBLISHED" &&
+        courses.some((course) => course.status !== "PUBLISHED")
+      ) {
+        throw new AdminActionError(
+          "Paket hanya dapat diterbitkan jika semua kelas di dalamnya berstatus Terbit",
           400,
         );
       }
@@ -143,12 +152,22 @@ export async function DELETE(
 
   try {
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "bundle_package" WHERE id = ${id} FOR UPDATE
+      `;
       const existing = await tx.bundlePackage.findUnique({
         where: { id },
         select: { id: true, code: true, title: true },
       });
       if (!existing) {
         throw new AdminActionError("Paket tidak ditemukan", 404);
+      }
+      const orderCount = await tx.order.count({ where: { packageId: id } });
+      if (orderCount > 0) {
+        throw new AdminActionError(
+          "Paket tidak dapat dihapus karena sudah dipakai pada pesanan. Ubah status paket menjadi Draft untuk menyembunyikannya.",
+          409,
+        );
       }
       await tx.bundlePackage.delete({ where: { id } });
       await createAuditLog(

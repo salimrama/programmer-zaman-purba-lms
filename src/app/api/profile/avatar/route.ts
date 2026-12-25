@@ -111,22 +111,37 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error("Gagal menyimpan foto profil:", error);
       throw new ApiError(
-        "Gagal menyimpan foto profil. Periksa kembali berkas lalu coba lagi.",
-        400,
+        "Gagal menyimpan foto profil. Coba lagi beberapa saat.",
+        500,
       );
     }
 
-    const current = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { image: true },
-    });
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { image: storedPath },
-    });
-
-    const previousImage = current?.image;
+    let previousImage: string | null | undefined;
+    try {
+      const current = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: { image: true },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { image: storedPath },
+      });
+      previousImage = current?.image;
+    } catch (error) {
+      console.error("Gagal memperbarui foto profil:", error);
+      try {
+        await deleteStorageFile(storedPath);
+      } catch (cleanupError) {
+        console.error(
+          "Gagal menghapus foto profil baru setelah pembaruan gagal:",
+          cleanupError,
+        );
+      }
+      throw new ApiError(
+        "Gagal memperbarui foto profil. Coba lagi beberapa saat.",
+        500,
+      );
+    }
     if (previousImage && previousImage !== storedPath) {
       let safePreviousImage: string | null = null;
       try {
@@ -152,8 +167,11 @@ export async function POST(request: Request) {
           if (otherReferences === 0) {
             await deleteStorageFile(safePreviousImage);
           }
-        } catch {
-          // Berkas lama yang gagal dihapus tidak menghalangi pembaruan avatar.
+        } catch (cleanupError) {
+          console.error(
+            "Gagal menghapus foto profil lama:",
+            cleanupError,
+          );
         }
       }
     }

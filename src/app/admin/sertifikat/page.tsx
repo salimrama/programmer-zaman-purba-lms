@@ -11,6 +11,7 @@ import {
 } from "@/components/admin";
 import { Badge, Button, Input, buttonVariants } from "@/components/ui";
 import { prisma } from "@/lib/db";
+import { CERTIFICATE_MIN_QUIZ_SCORE_PERCENT } from "@/lib/learning-rules";
 import { cn } from "@/lib/utils";
 import {
   formatShortDateId,
@@ -46,6 +47,8 @@ export default async function AdminCertificatesPage({
         imagePath: true,
         mimeType: true,
         issuedAt: true,
+        certificateTemplateId: true,
+        archiveHistory: true,
         user: { select: { name: true, email: true } },
         course: {
           select: {
@@ -74,11 +77,15 @@ export default async function AdminCertificatesPage({
     (certificate) => certificate.issuedAt >= monthStart,
   ).length;
 
-  const certificateCountByCourse = new Map<string, number>();
+  const certificateCountByTemplate = new Map<string, number>();
   for (const certificate of allCertificates) {
-    certificateCountByCourse.set(
-      certificate.course.id,
-      (certificateCountByCourse.get(certificate.course.id) ?? 0) + 1,
+    if (!certificate.certificateTemplateId) {
+      continue;
+    }
+    certificateCountByTemplate.set(
+      certificate.certificateTemplateId,
+      (certificateCountByTemplate.get(certificate.certificateTemplateId) ?? 0) +
+        1,
     );
   }
 
@@ -100,7 +107,7 @@ export default async function AdminCertificatesPage({
       <AdminPageHeader
         eyebrow="Management / Sertifikat"
         title="Sertifikat"
-        description="Kelola sertifikat kelulusan siswa dan template desainnya."
+        description={`Kelola sertifikat kelulusan siswa dan template desainnya. Sertifikat terbit setelah seluruh materi selesai dan skor terbaik setiap kuis minimal ${CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%.`}
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -199,7 +206,7 @@ export default async function AdminCertificatesPage({
                   <AdminConfirmButton
                     label="Regenerate semua"
                     confirmTitle="Regenerasi semua sertifikat?"
-                    confirmDescription="Semua sertifikat akan dirender ulang menjadi PNG memakai template kelas masing-masing."
+                    confirmDescription="Semua sertifikat akan dirender ulang menjadi PNG memakai template kelas masing-masing. Berkas dan metadata lama tetap disimpan sebagai arsip berversi."
                     confirmLabel="Regenerate semua"
                     endpoint="/api/admin/certificates/regenerate"
                     method="POST"
@@ -230,6 +237,9 @@ export default async function AdminCertificatesPage({
                       certificate.mimeType === "image/png" ||
                       filePath.toLowerCase().endsWith(".png");
                     const fileLabel = isPng ? "PNG" : "PDF";
+                    const archiveCount = Array.isArray(certificate.archiveHistory)
+                      ? certificate.archiveHistory.length
+                      : 0;
                     const downloadName = `Sertifikat-${certificate.certificateCode}.${isPng ? "png" : "pdf"}`;
                     return (
                       <AdminTr key={certificate.id}>
@@ -242,6 +252,11 @@ export default async function AdminCertificatesPage({
                         <AdminTd>{certificate.course.title}</AdminTd>
                         <AdminTd className="font-medium">
                           {certificate.certificateCode}
+                          {archiveCount > 0 && (
+                            <p className="mt-0.5 text-xs font-normal text-muted">
+                              Arsip: {archiveCount.toLocaleString("id-ID")} versi
+                            </p>
+                          )}
                         </AdminTd>
                         <AdminTd>
                           <Badge variant={isPng ? "success" : "warning"}>
@@ -291,7 +306,7 @@ export default async function AdminCertificatesPage({
                             <AdminConfirmButton
                               label="Regenerate"
                               confirmTitle="Regenerasi sertifikat ini?"
-                              confirmDescription={`Sertifikat ${certificate.certificateCode} akan dirender ulang menjadi PNG memakai template terbaru kelas.`}
+                              confirmDescription={`Sertifikat ${certificate.certificateCode} akan dirender ulang menjadi PNG memakai template terbaru kelas. Berkas dan metadata lama tetap disimpan sebagai arsip berversi.`}
                               confirmLabel="Regenerate"
                               endpoint="/api/admin/certificates/regenerate"
                               method="POST"
@@ -353,11 +368,8 @@ export default async function AdminCertificatesPage({
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
               {templates.map((template) => {
                 const thumbnailUrl = storageFileUrl(template.bgImagePath);
-                const certificateCount = template.courses.reduce(
-                  (total, course) =>
-                    total + (certificateCountByCourse.get(course.id) ?? 0),
-                  0,
-                );
+                const certificateCount =
+                  certificateCountByTemplate.get(template.id) ?? 0;
                 const publishedCourses = template.courses.filter(
                   (course) => course.status === "PUBLISHED",
                 );
@@ -370,7 +382,7 @@ export default async function AdminCertificatesPage({
                         .join(", ")}`
                     : `Template masih dipakai ${certificateCount.toLocaleString(
                         "id-ID",
-                      )} sertifikat siswa yang sudah terbit`;
+                      )} sertifikat siswa (termasuk riwayat yang sudah terbit)`;
                 const draftCourseNames = template.courses
                   .filter((course) => course.status === "DRAFT")
                   .map((course) => course.title);

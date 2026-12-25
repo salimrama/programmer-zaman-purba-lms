@@ -38,6 +38,7 @@ import {
   cloneCertificateLayout,
   getCourseTemplateSelectionPolicy,
   isValidHexColor,
+  normalizeCertificateFieldText,
   normalizeFieldLayout,
   parseCertificateLayoutConfig,
   type CertificateFieldKey,
@@ -1193,7 +1194,9 @@ export function CertificateEditor({
                             ref={(node) => {
                               textRefs.current[key] = node;
                             }}
-                            text={sampleTexts[key]}
+                            text={normalizeCertificateFieldText(
+                              sampleTexts[key],
+                            )}
                             x={(field.xPercent / 100) * stageWidth}
                             y={(field.yPercent / 100) * stageHeight}
                             width={(field.maxWidthPercent / 100) * stageWidth}

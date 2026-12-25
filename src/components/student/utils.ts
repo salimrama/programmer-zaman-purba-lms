@@ -1,34 +1,72 @@
 import { formatDateId } from "@/lib/utils";
 
+const STORAGE_FILE_DIRECTORIES = new Set([
+  "articles",
+  "avatars",
+  "certificates",
+  "proofs",
+  "slides",
+  "templates",
+  "videos",
+]);
+
+function isSafeStorageSegments(segments: string[]) {
+  return (
+    segments.length >= 2 &&
+    STORAGE_FILE_DIRECTORIES.has(segments[0] ?? "") &&
+    segments.every(
+      (segment) => Boolean(segment) && segment !== "." && segment !== "..",
+    )
+  );
+}
+
 export function buildFileUrl(relativePath: string | null | undefined) {
   if (!relativePath) {
     return null;
   }
 
   const trimmed = relativePath.trim();
-  if (!trimmed) {
+  if (
+    !trimmed ||
+    trimmed.includes("\\") ||
+    trimmed.includes("\0") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://")
+  ) {
     return null;
   }
 
-  if (
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("/api/files/")
-  ) {
-    return trimmed;
+  if (trimmed.startsWith("/api/files/")) {
+    let decodedSegments: string[];
+    try {
+      decodedSegments = trimmed
+        .slice("/api/files/".length)
+        .split("/")
+        .map((segment) => decodeURIComponent(segment));
+    } catch {
+      return null;
+    }
+    if (!isSafeStorageSegments(decodedSegments)) {
+      return null;
+    }
+    return `/api/files/${decodedSegments
+      .map((segment) => encodeURIComponent(segment))
+      .join("/")}`;
   }
 
   if (trimmed.startsWith("/")) {
-    return trimmed;
+    return null;
   }
 
-  const encoded = trimmed
-    .split("/")
-    .filter(Boolean)
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
+  const segments = trimmed.split("/");
+  if (!isSafeStorageSegments(segments)) {
+    return null;
+  }
 
-  return `/api/files/${encoded}`;
+  return `/api/files/${segments
+    .map((segment) => encodeURIComponent(segment))
+    .join("/")}`;
 }
 
 export function formatClock(seconds: number | null | undefined) {

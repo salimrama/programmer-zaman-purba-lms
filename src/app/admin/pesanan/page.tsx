@@ -426,9 +426,11 @@ export default async function AdminOrdersPage({
                       <StatusBadge value={refund.status} />
                     </AdminTd>
                     <AdminTd className="whitespace-nowrap font-medium">
-                      {formatRupiah(
-                        refund.refundedAmount ?? refund.order.totalAmount,
-                      )}
+                      {refund.status === "REJECTED"
+                        ? "—"
+                        : formatRupiah(
+                            refund.refundedAmount ?? refund.order.totalAmount,
+                          )}
                     </AdminTd>
                     <AdminTd>
                       <Link

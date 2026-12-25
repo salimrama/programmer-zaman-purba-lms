@@ -127,9 +127,16 @@ export async function cleanupStorageFiles(paths: string[]) {
   await Promise.all(
     Array.from(new Set(paths))
       .filter(Boolean)
-      .map((filePath) =>
-        deleteStorageFile(filePath).catch(() => undefined),
-      ),
+      .map(async (filePath) => {
+        try {
+          await deleteStorageFile(filePath);
+        } catch (error) {
+          console.error(
+            `[material-service] Gagal menghapus berkas materi ${filePath}:`,
+            error,
+          );
+        }
+      }),
   );
 }
 
@@ -457,8 +464,8 @@ export async function prepareMaterialPayload(
     }
     console.error("Gagal memproses materi:", error);
     throw new AdminActionError(
-      "Gagal memproses materi. Periksa kembali data dan berkas yang dikirim.",
-      400,
+      "Gagal memproses materi karena gangguan penyimpanan atau server. Coba lagi beberapa saat.",
+      500,
     );
   }
 }

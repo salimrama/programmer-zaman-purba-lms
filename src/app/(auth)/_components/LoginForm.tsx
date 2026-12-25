@@ -28,6 +28,7 @@ interface SessionUserPayload {
 
 interface SignInPayload {
   twoFactorRedirect?: boolean;
+  message?: string;
   user?: SessionUserPayload;
 }
 
@@ -87,6 +88,9 @@ export function LoginForm({
   const [formError, setFormError] = useState<FormErrorState | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingEmail, setPendingEmail] = useState(initialEmail);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [isResendingVerification, setIsResendingVerification] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   async function finishLogin(fallbackUser?: SessionUserPayload) {
     const sessionResponse = await fetch("/api/auth/get-session", {
@@ -152,6 +156,8 @@ export function LoginForm({
 
     setIsSubmitting(true);
     setFormError(null);
+    setUnverifiedEmail(null);
+    setResendMessage(null);
 
     try {
       const response = await fetch("/api/auth/sign-in/email", {
@@ -168,6 +174,18 @@ export function LoginForm({
 
       if (!response.ok) {
         const errorCode = getAuthErrorCode(payload);
+        const serverMessage = (payload?.message ?? "").toLowerCase();
+        if (
+          errorCode === "EMAIL_NOT_VERIFIED" ||
+          serverMessage.includes("not verified")
+        ) {
+          setUnverifiedEmail(trimmedEmail);
+          setFormError({
+            title: "Email belum diverifikasi",
+            description: `Buka tautan verifikasi yang kami kirim ke ${trimmedEmail}, lalu coba masuk lagi.`,
+          });
+          return;
+        }
         if (
           response.status === 401 ||
           response.status === 400 ||
@@ -211,6 +229,46 @@ export function LoginForm({
       });
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    if (!unverifiedEmail || isResendingVerification) {
+      return;
+    }
+    setIsResendingVerification(true);
+    setResendMessage(null);
+    try {
+      const response = await fetch("/api/auth/send-verification-email", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: unverifiedEmail,
+          callbackURL: "/onboarding",
+        }),
+      });
+      if (response.status === 429) {
+        setResendMessage(
+          "Terlalu banyak permintaan. Tunggu beberapa saat, lalu coba lagi.",
+        );
+        return;
+      }
+      if (!response.ok) {
+        setResendMessage(
+          "Tautan verifikasi belum dapat dikirim. Coba lagi beberapa saat.",
+        );
+        return;
+      }
+      setResendMessage(
+        "Jika email terdaftar dan belum terverifikasi, tautan verifikasi baru sudah kami kirim.",
+      );
+    } catch {
+      setResendMessage(
+        "Gagal mengirim ulang email verifikasi. Periksa koneksi lalu coba lagi.",
+      );
+    } finally {
+      setIsResendingVerification(false);
     }
   }
 
@@ -456,6 +514,28 @@ export function LoginForm({
           />
         ) : null}
 
+        {unverifiedEmail ? (
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              className="w-full"
+              onClick={handleResendVerification}
+              disabled={isResendingVerification}
+            >
+              {isResendingVerification
+                ? "Mengirim..."
+                : "Kirim ulang email verifikasi"}
+            </Button>
+            {resendMessage ? (
+              <p role="status" className="text-xs leading-relaxed text-muted">
+                {resendMessage}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         <motion.div variants={itemVariants} className="space-y-1.5">
           <label
             htmlFor="login-email"
@@ -474,6 +554,8 @@ export function LoginForm({
               setEmail(event.target.value);
               setEmailError(undefined);
               setFormError(null);
+              setUnverifiedEmail(null);
+              setResendMessage(null);
             }}
             error={emailError}
             containerClassName="space-y-0"

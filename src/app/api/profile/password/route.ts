@@ -101,11 +101,20 @@ export async function POST(request: Request) {
           400,
         );
       }
+      if (
+        lowerMessage.includes("same password") ||
+        lowerMessage.includes("same as")
+      ) {
+        throw new ApiError(
+          "Kata sandi baru harus berbeda dari kata sandi saat ini",
+          400,
+        );
+      }
 
       console.error("Gagal mengubah kata sandi:", error);
       throw new ApiError(
-        "Gagal mengubah kata sandi. Periksa kata sandi saat ini lalu coba lagi.",
-        400,
+        "Gagal mengubah kata sandi. Coba lagi beberapa saat.",
+        500,
       );
     }
 

@@ -67,6 +67,18 @@ export async function PATCH(
         throw new AdminActionError("Kelas tidak ditemukan", 404);
       }
 
+      if (data.status === "DRAFT") {
+        const publishedPackageCount = await tx.packageCourse.count({
+          where: { courseId: id, package: { status: "PUBLISHED" } },
+        });
+        if (publishedPackageCount > 0) {
+          throw new AdminActionError(
+            "Kelas tidak dapat diubah menjadi Draft karena masih tergabung dalam paket berstatus Terbit. Ubah paket tersebut terlebih dahulu.",
+            409,
+          );
+        }
+      }
+
       const requestedTemplateId =
         data.certificateTemplateId !== undefined
           ? data.certificateTemplateId
@@ -170,6 +182,9 @@ export async function DELETE(
 
   try {
     const files = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "course" WHERE id = ${id} FOR UPDATE
+      `;
       const course = await tx.course.findUnique({
         where: { id },
         include: {
@@ -195,15 +210,27 @@ export async function DELETE(
       }
 
       const orderCount = await tx.order.count({ where: { courseId: id } });
+      const orderCourseCount = await tx.orderCourse.count({
+        where: { courseId: id },
+      });
+      const packageCourseCount = await tx.packageCourse.count({
+        where: { courseId: id },
+      });
       const enrollmentCount = await tx.enrollment.count({
         where: { courseId: id },
       });
       const certificateCount = await tx.certificate.count({
         where: { courseId: id },
       });
-      if (orderCount + enrollmentCount + certificateCount > 0) {
+      if (orderCount + orderCourseCount + enrollmentCount + certificateCount > 0) {
         throw new AdminActionError(
           "Kelas tidak dapat dihapus karena sudah memiliki riwayat pesanan, enrollment, atau sertifikat.",
+          409,
+        );
+      }
+      if (packageCourseCount > 0) {
+        throw new AdminActionError(
+          "Kelas tidak dapat dihapus karena masih tergabung dalam paket. Keluarkan kelas dari paket terlebih dahulu.",
           409,
         );
       }
@@ -252,6 +279,20 @@ export async function DELETE(
       message: "Kelas berhasil dihapus permanen.",
     });
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: string }).code === "P2003"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Kelas tidak dapat dihapus karena masih direferensikan data lain.",
+        },
+        { status: 409 },
+      );
+    }
     return actionErrorResponse(
       error,
       "Gagal menghapus kelas. Coba lagi beberapa saat.",

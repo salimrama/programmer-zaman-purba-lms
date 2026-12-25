@@ -70,14 +70,16 @@ docker compose -f docker-compose.prod.yml exec app npx tsx prisma/seed.ts
 
 Catatan keamanan seed: `docker-compose.prod.yml` selalu meng-override `SEED_DEMO` menjadi `false`, sehingga data demo `siswa.demo@example.com` tidak dibuat di produksi. Seeding produksi selalu memvalidasi `ADMIN_DEFAULT_PASSWORD` (minimal 12 karakter, memuat huruf dan angka, serta bukan placeholder/default), walaupun `SEED_DEMO=true` disetel manual. Jangan pernah mengaktifkan `SEED_DEMO=true` di server produksi karena akun siswa demo memakai kata sandi umum yang diketahui untuk pengujian lokal.
 
+Catatan verifikasi email: pendaftaran siswa baru dan akun lama dengan `emailVerified = false` wajib membuka tautan verifikasi yang dikirim melalui SMTP sebelum dapat masuk. Pastikan `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, dan `SMTP_FROM` produksi sudah benar serta email uji dapat diterima sebelum go-live; akun admin hasil seed dan akun yang dibuat manual oleh admin sudah ditandai terverifikasi. Halaman masuk menyediakan tombol `Kirim ulang email verifikasi`.
+
 Cek kesehatan aplikasi:
 
 ```bash
-curl -I http://127.0.0.1:3000/
+curl -fsS http://127.0.0.1:3000/api/health
 docker compose -f docker-compose.prod.yml logs app --tail=100
 ```
 
-Service `app` hanya bind ke `127.0.0.1:3000`; trafik publik masuk melalui reverse proxy HTTPS.
+Endpoint `/api/health` mengembalikan HTTP `200` dengan JSON `{"status":"ok","database":"ok"}` saat aplikasi dan database sehat, atau HTTP `503` dengan `{"status":"error","database":"unavailable"}` bila koneksi database gagal (respons selalu `Cache-Control: no-store`). Healthcheck Docker pada `docker-compose.yml` dan `docker-compose.prod.yml` memanggil endpoint ini dan menganggap container sehat hanya saat status `200`. Service `app` hanya bind ke `127.0.0.1:3000`; trafik publik masuk melalui reverse proxy HTTPS.
 
 ## 4. Reverse Proxy HTTPS
 
@@ -139,6 +141,16 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
+    location /api/profile/avatar {
+        client_max_body_size 3m;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     location /api/admin/ {
         client_max_body_size 500m;
         proxy_pass http://127.0.0.1:3000;
@@ -169,6 +181,8 @@ sudo certbot --nginx -d domain-anda.id
 sudo systemctl reload nginx
 ```
 
+Batas `client_max_body_size 32k` di level server berlaku untuk request JSON/form biasa. Unggahan bukti transfer (`/api/orders/.../proof`) dan avatar (`/api/profile/avatar`, maks. 2 MB) memakai batas 3 MB, sedangkan unggahan media panel admin di bawah `/api/admin/` memakai batas 500 MB.
+
 Pastikan `BETTER_AUTH_URL` memakai `https://domain-anda.id` tanpa trailing slash. Reverse proxy wajib menimpa header `X-Real-IP` dan `X-Forwarded-For` dengan alamat klien asli (contoh Caddy dan Nginx di atas sudah melakukannya). Rate limit aplikasi membaca entri valid terakhir dari `X-Forwarded-For` dan mengabaikan `X-Real-IP` kecuali `TRUST_X_REAL_IP=true`; jangan meneruskan header kiriman klien tanpa ditimpa proxy.
 
 ## 5. Backup Harian dan Restore
@@ -189,7 +203,7 @@ sudo crontab -e
 30 2 * * * cd /opt/programmer-zaman-purba && BACKUP_DIR=/var/backups/programmer-zaman-purba ./scripts/backup.sh backup >> /var/log/pzp-backup.log 2>&1
 ```
 
-Script memakai `umask 077`, memilih `docker-compose.prod.yml` secara default bila tersedia (override dengan `COMPOSE_FILE` atau `USE_DEV_COMPOSE=true`), membuat arsip ber-timestamp, dan menulis checksum SHA-256 ke file `.sha256` bila `sha256sum` tersedia. Pastikan file backup disalin ke penyimpanan off-site terenkripsi dan retensi lama dibersihkan berkala.
+Script memakai `umask 077`, memilih `docker-compose.prod.yml` secara default bila tersedia (override dengan `COMPOSE_FILE` atau `USE_DEV_COMPOSE=true`), membuat arsip ber-timestamp, dan wajib menulis checksum SHA-256 ke file `.sha256` (gagal bila `sha256sum` tidak tersedia). Pastikan file backup beserta `.sha256` disalin ke penyimpanan off-site terenkripsi dan retensi lama dibersihkan berkala.
 
 Simpan salinan off-site (S3/Backblaze/VPS lain) secara terenkripsi, dan uji restore berkala di lingkungan staging.
 
@@ -199,7 +213,7 @@ Restore membutuhkan konfirmasi eksplisit:
 BACKUP_DIR=/var/backups/programmer-zaman-purba ./scripts/backup.sh restore 20261217-023000 --yes
 ```
 
-Lakukan restore dalam maintenance window: hentikan trafik publik/tulis aplikasi terlebih dahulu, jalankan restore, lalu nyalakan kembali `app` dan cek log.
+Lakukan restore dalam maintenance window: hentikan trafik publik/tulis aplikasi terlebih dahulu, jalankan restore, lalu nyalakan kembali `app` dan cek log. Script menolak timestamp di luar pola `YYYYMMDD-HHMMSS`, mewajibkan verifikasi checksum `.sha256` sebelum restore, memvalidasi arsip `storage/` agar tidak memuat path absolut, komponen `..`, symlink/hardlink, atau tipe berkas khusus, lalu mengekstrak `storage` ke direktori staging sebelum menukarnya secara aman.
 
 ## 6. Rotasi Secret
 
@@ -217,6 +231,7 @@ Lakukan rotasi minimal setiap 90 hari atau segera setelah ada indikasi kebocoran
 - [ ] Sertifikat HTTPS aktif dan redirect HTTP ke HTTPS berjalan.
 - [ ] `.env` produksi berisi secret acak minimal 32 karakter dan tidak ikut Git.
 - [ ] `BETTER_AUTH_URL` memakai `https://` tanpa trailing slash dan `SEED_DEMO=false`.
+- [ ] SMTP produksi (`SMTP_HOST`/`SMTP_PORT`/kredensial/`SMTP_FROM`) teruji menerima email verifikasi dan reset kata sandi.
 - [ ] `POSTGRES_PASSWORD` bukan nilai default `postgres`.
 - [ ] `ADMIN_DEFAULT_PASSWORD` bukan placeholder/default dan minimal 12 karakter dengan huruf serta angka.
 - [ ] Port `5432` dan `1025`/`8025` tidak terbuka ke publik.

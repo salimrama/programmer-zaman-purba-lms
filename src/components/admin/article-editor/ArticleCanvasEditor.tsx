@@ -294,6 +294,7 @@ export function ArticleCanvasEditor({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const slideInputRef = useRef<HTMLInputElement | null>(null);
   const sessionUploadedPathsRef = useRef<Set<string>>(new Set());
+  const documentPathsRef = useRef<Set<string>>(new Set());
   const pendingInsertPosRef = useRef<number | null>(null);
   const slashOpenRef = useRef(false);
   const slashRangeRef = useRef<SlashRange | null>(null);
@@ -332,22 +333,6 @@ export function ArticleCanvasEditor({
     insertMenuOpenRef.current = false;
     setInsertMenuOpen(false);
     setInsertMenuIndex(0);
-  }, []);
-
-  const discardSessionPaths = useCallback((paths: string[]) => {
-    const uniquePaths = Array.from(new Set(paths)).filter(Boolean);
-    if (uniquePaths.length === 0) {
-      return;
-    }
-    for (const filePath of uniquePaths) {
-      sessionUploadedPathsRef.current.delete(filePath);
-    }
-    void fetch("/api/admin/article-media", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ paths: uniquePaths }),
-      keepalive: true,
-    }).catch(() => undefined);
   }, []);
 
   const insertMediaBlock = useCallback(
@@ -459,23 +444,11 @@ export function ArticleCanvasEditor({
     [],
   );
 
-  const syncRemovedSessionPaths = useCallback(
-    (editorInstance: Editor) => {
-      if (sessionUploadedPathsRef.current.size === 0) {
-        return;
-      }
-      const currentPaths = new Set(
-        collectArticleMediaPaths(editorInstance.getJSON()),
-      );
-      const removedPaths = Array.from(
-        sessionUploadedPathsRef.current,
-      ).filter((filePath) => !currentPaths.has(filePath));
-      if (removedPaths.length > 0) {
-        discardSessionPaths(removedPaths);
-      }
-    },
-    [discardSessionPaths],
-  );
+  const syncDocumentPaths = useCallback((editorInstance: Editor) => {
+    documentPathsRef.current = new Set(
+      collectArticleMediaPaths(editorInstance.getJSON()),
+    );
+  }, []);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -497,11 +470,12 @@ export function ArticleCanvasEditor({
     },
     onCreate: ({ editor: createdEditor }) => {
       editorRef.current = createdEditor;
+      syncDocumentPaths(createdEditor);
     },
     onUpdate: ({ editor: currentEditor }) => {
       editorRef.current = currentEditor;
       onChange(currentEditor.getJSON() as Record<string, unknown>);
-      syncRemovedSessionPaths(currentEditor);
+      syncDocumentPaths(currentEditor);
 
       if (!currentEditor.state.selection.empty) {
         closeSlashMenu();
@@ -583,15 +557,23 @@ export function ArticleCanvasEditor({
   useEffect(() => {
     const uploadedPaths = sessionUploadedPathsRef.current;
     return () => {
-      const remainingPaths = Array.from(uploadedPaths);
-      if (remainingPaths.length > 0) {
-        uploadedPaths.clear();
+      const referencedPaths = documentPathsRef.current;
+      const pendingPaths = Array.from(uploadedPaths).filter(
+        (filePath) => !referencedPaths.has(filePath),
+      );
+      uploadedPaths.clear();
+      if (pendingPaths.length > 0) {
         void fetch("/api/admin/article-media", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ paths: remainingPaths }),
+          body: JSON.stringify({ paths: pendingPaths }),
           keepalive: true,
-        }).catch(() => undefined);
+        }).catch((error: unknown) => {
+          console.error(
+            "Gagal membersihkan media artikel sementara:",
+            error,
+          );
+        });
       }
     };
   }, []);

@@ -14,6 +14,7 @@ import {
   removeHostStorageFiles,
   runInAppContainer,
   sqlLiteral,
+  waitForMailpitLink,
   waitForMailpitMessage,
 } from "./helpers";
 
@@ -513,6 +514,36 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     );
     await studentPage.locator("#register-password").fill(studentPassword);
     await studentPage.getByRole("button", { name: "Buat akun" }).click();
+    await expect(
+      studentPage.getByText("Pendaftaran diterima"),
+    ).toBeVisible();
+    const duplicateSignup = await request.post(
+      `${BASE_URL}/api/auth/sign-up/email`,
+      {
+        data: {
+          name: studentName,
+          email: studentEmail,
+          password: studentPassword,
+        },
+      },
+    );
+    expect(duplicateSignup.status()).toBe(200);
+    const duplicatePayload = (await duplicateSignup.json()) as {
+      token?: unknown;
+      user?: unknown;
+      message?: unknown;
+    };
+    expect(duplicatePayload.token).toBeNull();
+    expect(duplicatePayload.user).toBeNull();
+    expect(String(duplicatePayload.message ?? "")).not.toMatch(
+      /sudah terdaftar|already exists/i,
+    );
+    const verificationUrl = await waitForMailpitLink(
+      studentEmail,
+      "Verifikasi alamat email",
+      /https?:\/\/[^\s"'<>]+\/api\/auth\/verify-email\?[^\s"'<>]+/,
+    );
+    await studentPage.goto(verificationUrl);
     await studentPage.waitForURL((url) => url.pathname === "/onboarding");
 
     await studentPage

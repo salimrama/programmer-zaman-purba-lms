@@ -7,6 +7,7 @@ import {
 import { getCertificateFontDefinition } from "@/lib/certificate-fonts";
 import {
   CERTIFICATE_FIELD_KEYS,
+  normalizeCertificateFieldText,
   parseCertificateLayoutConfig,
   type CertificateFieldKey,
 } from "@/lib/certificate-template";
@@ -80,37 +81,58 @@ interface LoadedTemplateBackground {
 
 async function loadTemplateBackground(
   template: CertificateImageTemplateInput,
-): Promise<LoadedTemplateBackground | null> {
+): Promise<LoadedTemplateBackground> {
+  if (
+    !template.bgImagePath.startsWith("templates/") ||
+    !Number.isInteger(template.bgWidth) ||
+    !Number.isInteger(template.bgHeight) ||
+    template.bgWidth <= 0 ||
+    template.bgHeight <= 0 ||
+    template.bgWidth > 4096 ||
+    template.bgHeight > 4096
+  ) {
+    console.error(
+      "[certificate-image] Konfigurasi background template tidak valid:",
+      {
+        bgImagePath: template.bgImagePath,
+        bgWidth: template.bgWidth,
+        bgHeight: template.bgHeight,
+      },
+    );
+    throw new Error("Konfigurasi background template sertifikat tidak valid");
+  }
+
+  let buffer: Buffer;
   try {
-    if (
-      !template.bgImagePath.startsWith("templates/") ||
-      !Number.isInteger(template.bgWidth) ||
-      !Number.isInteger(template.bgHeight) ||
-      template.bgWidth <= 0 ||
-      template.bgHeight <= 0 ||
-      template.bgWidth > 4096 ||
-      template.bgHeight > 4096
-    ) {
-      return null;
-    }
-    const buffer = await readStorageFile(template.bgImagePath);
-    const mimeType = detectSupportedImageMime(buffer);
-    const dimensions = parseImageDimensions(buffer);
-    if (!mimeType || !dimensions) {
-      return null;
-    }
-    return {
-      dataUrl: `data:${mimeType};base64,${buffer.toString("base64")}`,
-      width: dimensions.width,
-      height: dimensions.height,
-    };
+    buffer = await readStorageFile(template.bgImagePath);
   } catch (error) {
-    console.warn(
-      "[certificate-image] Background template tidak dapat dibaca, memakai desain default:",
+    console.error(
+      "[certificate-image] Gagal membaca background template:",
+      template.bgImagePath,
       error,
     );
-    return null;
+    throw new Error(
+      "Gambar background template sertifikat tidak dapat dibaca dari penyimpanan",
+    );
   }
+
+  const mimeType = detectSupportedImageMime(buffer);
+  const dimensions = parseImageDimensions(buffer);
+  if (!mimeType || !dimensions) {
+    console.error(
+      "[certificate-image] Format gambar background template tidak valid:",
+      template.bgImagePath,
+    );
+    throw new Error(
+      "Format gambar background template sertifikat tidak valid. Gunakan PNG atau JPG asli.",
+    );
+  }
+
+  return {
+    dataUrl: `data:${mimeType};base64,${buffer.toString("base64")}`,
+    width: dimensions.width,
+    height: dimensions.height,
+  };
 }
 
 function buildCustomCertificateHtml(input: {
@@ -125,10 +147,10 @@ function buildCustomCertificateHtml(input: {
   const backgroundHeight = input.background.height;
   const fontScale = backgroundWidth / input.template.bgWidth;
   const dynamicTexts: Record<CertificateFieldKey, string> = {
-    name: input.data.studentName.trim(),
-    course: input.data.courseName.trim(),
-    code: input.data.certificateCode.trim(),
-    date: input.data.issueDate.trim(),
+    name: normalizeCertificateFieldText(input.data.studentName),
+    course: normalizeCertificateFieldText(input.data.courseName),
+    code: normalizeCertificateFieldText(input.data.certificateCode),
+    date: normalizeCertificateFieldText(input.data.issueDate),
   };
 
   const fieldsHtml = CERTIFICATE_FIELD_KEYS.map((key) => {
@@ -137,7 +159,7 @@ function buildCustomCertificateHtml(input: {
       return "";
     }
     const rawText = input.fieldTexts?.[key] ?? dynamicTexts[key];
-    const safeText = escapeHtml((rawText ?? "").trim());
+    const safeText = escapeHtml(normalizeCertificateFieldText(rawText ?? ""));
     const fontSize = Math.max(8, field.fontSizePx * fontScale);
     return `<div class="cert-field" style="left:${field.xPercent}%;top:${field.yPercent}%;width:${field.maxWidthPercent}%;font-family:${fontFallback(field.fontFamily)};font-size:${fontSize}px;font-weight:${field.fontWeight};color:${field.color};text-align:${field.align};">${safeText}</div>`;
   })
@@ -178,7 +200,7 @@ function buildCustomCertificateHtml(input: {
     .cert-field {
       position: absolute;
       line-height: 1.15;
-      white-space: pre-wrap;
+      white-space: normal;
       overflow-wrap: anywhere;
       word-break: break-word;
       padding: 0;

@@ -5,13 +5,16 @@ import {
   cleanupStorageFiles,
   prepareMaterialPayload,
 } from "@/app/admin/_lib/material-service";
-import { bindArticleMediaReferences } from "@/app/admin/_lib/article-media";
+import {
+  bindArticleMediaReferences,
+} from "@/app/admin/_lib/article-media";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import {
   readFormDataBodyLimited,
   requireSameOrigin,
 } from "@/lib/security/http";
+import { recalculateCourseEnrollments } from "@/app/api/learning/_lib/learning";
 
 const MATERIAL_REQUEST_MAX_BYTES = 520 * 1024 * 1024;
 
@@ -92,6 +95,8 @@ export async function POST(
           admin.id,
         );
       }
+
+      await recalculateCourseEnrollments(tx, chapter.course.id);
 
       await createAuditLog(
         {

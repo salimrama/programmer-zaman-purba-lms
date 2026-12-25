@@ -13,6 +13,168 @@ export interface GenerateCertificatePdfInput {
   issuedAt: Date;
 }
 
+export interface CertificateTemplateSnapshot {
+  id: string;
+  name: string;
+  bgImagePath: string;
+  bgWidth: number;
+  bgHeight: number;
+  layoutConfig: unknown;
+}
+
+export interface CertificateMetadataSnapshot {
+  studentName: string;
+  courseTitle: string;
+  certificateCode: string;
+  issuedAt: string;
+}
+
+export interface CertificateArchiveEntry {
+  archivedAt: string;
+  reason: "regenerate";
+  metadata: CertificateMetadataSnapshot;
+  templateSnapshot: CertificateTemplateSnapshot | null;
+  certificateTemplateId: string | null;
+  previousPdfPath: string;
+  previousImagePath: string | null;
+  previousMimeType: string | null;
+  previousIssuedAt: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export function buildCertificateTemplateSnapshot(template: {
+  id: string;
+  name: string;
+  bgImagePath: string;
+  bgWidth: number;
+  bgHeight: number;
+  layoutConfig: unknown;
+}): CertificateTemplateSnapshot {
+  return {
+    id: template.id,
+    name: template.name,
+    bgImagePath: template.bgImagePath,
+    bgWidth: template.bgWidth,
+    bgHeight: template.bgHeight,
+    layoutConfig: template.layoutConfig,
+  };
+}
+
+export function parseCertificateTemplateSnapshot(
+  value: unknown,
+): CertificateTemplateSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (
+    typeof value.id !== "string" ||
+    typeof value.name !== "string" ||
+    typeof value.bgImagePath !== "string" ||
+    typeof value.bgWidth !== "number" ||
+    typeof value.bgHeight !== "number"
+  ) {
+    return null;
+  }
+  return {
+    id: value.id,
+    name: value.name,
+    bgImagePath: value.bgImagePath,
+    bgWidth: value.bgWidth,
+    bgHeight: value.bgHeight,
+    layoutConfig: value.layoutConfig ?? null,
+  };
+}
+
+export function buildCertificateMetadataSnapshot(input: {
+  studentName: string;
+  courseTitle: string;
+  certificateCode: string;
+  issuedAt: Date | string;
+}): CertificateMetadataSnapshot {
+  return {
+    studentName: input.studentName.trim(),
+    courseTitle: input.courseTitle.trim(),
+    certificateCode: input.certificateCode.trim(),
+    issuedAt:
+      typeof input.issuedAt === "string"
+        ? input.issuedAt
+        : input.issuedAt.toISOString(),
+  };
+}
+
+export function resolveCertificateMetadataSnapshot(
+  value: unknown,
+  fallback: CertificateMetadataSnapshot,
+): CertificateMetadataSnapshot {
+  const record = isRecord(value) ? value : {};
+  const pick = (
+    key: keyof CertificateMetadataSnapshot,
+  ): string => {
+    const candidate = record[key];
+    return typeof candidate === "string" && candidate.trim()
+      ? candidate
+      : fallback[key];
+  };
+  return {
+    studentName: pick("studentName"),
+    courseTitle: pick("courseTitle"),
+    certificateCode: pick("certificateCode"),
+    issuedAt: pick("issuedAt"),
+  };
+}
+
+export function readCertificateArchiveHistory(value: unknown): unknown[] {
+  return Array.isArray(value) ? [...value] : [];
+}
+
+function extractCertificatePathVersion(path: string | null | undefined) {
+  if (!path) {
+    return 0;
+  }
+  const match = /-v(\d+)\.[A-Za-z0-9]+$/.exec(path);
+  if (!match) {
+    return 0;
+  }
+  const version = Number(match[1]);
+  return Number.isInteger(version) && version > 0 ? version : 0;
+}
+
+export function resolveNextCertificateVersion(input: {
+  currentPdfPath: string;
+  currentImagePath: string | null;
+  archiveHistory: readonly unknown[];
+}) {
+  let maxVersion = Math.max(
+    1,
+    extractCertificatePathVersion(input.currentPdfPath),
+    extractCertificatePathVersion(input.currentImagePath),
+  );
+  for (const entry of input.archiveHistory) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const previousPaths = [
+      entry.previousPdfPath,
+      entry.previousImagePath,
+      entry.pdfPath,
+      entry.imagePath,
+    ];
+    for (const previousPath of previousPaths) {
+      if (typeof previousPath !== "string") {
+        continue;
+      }
+      maxVersion = Math.max(
+        maxVersion,
+        extractCertificatePathVersion(previousPath),
+      );
+    }
+  }
+  return Math.max(2, maxVersion + 1);
+}
+
 export async function generateCertificatePdf(
   input: GenerateCertificatePdfInput,
 ): Promise<Buffer> {
@@ -55,14 +217,21 @@ export async function saveCertificatePdf(input: GenerateCertificatePdfInput) {
 export interface GenerateCertificateImageInput
   extends GenerateCertificatePdfInput {
   template?: CertificateImageTemplateInput | null;
+  version?: number;
 }
 
-export function buildCertificateImageStoragePath(certificateCode: string) {
+export function buildCertificateImageStoragePath(
+  certificateCode: string,
+  version?: number,
+) {
   const safeCode =
     certificateCode
       .trim()
       .replace(/[^A-Za-z0-9._-]/g, "-")
       .replace(/^-+|-+$/g, "") || "sertifikat";
+  if (typeof version === "number" && Number.isInteger(version) && version >= 2) {
+    return `certificates/${safeCode}-v${version}.png`;
+  }
   return `certificates/${safeCode}.png`;
 }
 
@@ -78,7 +247,10 @@ export async function saveCertificateImagePng(
     },
     template: input.template,
   });
-  const imagePath = buildCertificateImageStoragePath(input.certificateCode);
+  const imagePath = buildCertificateImageStoragePath(
+    input.certificateCode,
+    input.version,
+  );
   await writeStorageFile(imagePath, rendered.pngBytes);
   return {
     imagePath,

@@ -46,6 +46,29 @@ function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
 
+function isNextPrerenderInterrupt(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    (error as { digest?: unknown }).digest === "HANGING_PROMISE_REJECTION"
+  );
+}
+
+function isInvalidSessionError(error: unknown) {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const candidate = error as { status?: unknown; statusCode?: unknown };
+  const statusCode =
+    typeof candidate.statusCode === "number"
+      ? candidate.statusCode
+      : typeof candidate.status === "number"
+        ? candidate.status
+        : null;
+  return statusCode !== null && statusCode >= 400 && statusCode < 500;
+}
+
 async function getSessionUser(request: Request): Promise<SessionUser | null> {
   try {
     const session = await auth.api.getSession({
@@ -67,8 +90,15 @@ async function getSessionUser(request: Request): Promise<SessionUser | null> {
       status: user.status,
       banned: user.banned,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    if (isInvalidSessionError(error)) {
+      return null;
+    }
+    if (isNextPrerenderInterrupt(error)) {
+      throw error;
+    }
+    console.error("Gagal memeriksa sesi pengguna untuk akses berkas:", error);
+    throw error;
   }
 }
 
@@ -432,7 +462,19 @@ export async function GET(
   }
 
   const dir = relativePath.split("/")[0] as StorageDir;
-  const user = await getSessionUser(request);
+  let user: SessionUser | null;
+  try {
+    user = await getSessionUser(request);
+  } catch (error) {
+    console.error(
+      "Gagal memverifikasi sesi untuk akses berkas:",
+      error,
+    );
+    return jsonError(
+      "Gagal memeriksa sesi pengguna. Coba lagi beberapa saat.",
+      500,
+    );
+  }
 
   const access = await authorizeFile(relativePath, dir, user);
   if (!access.allowed) {
@@ -442,7 +484,16 @@ export async function GET(
     return jsonError("Kamu tidak memiliki akses ke berkas ini", 403);
   }
 
-  const fileInfo = await statStorageFile(relativePath);
+  let fileInfo;
+  try {
+    fileInfo = await statStorageFile(relativePath);
+  } catch (error) {
+    console.error(
+      `Gagal membaca metadata berkas ${relativePath}:`,
+      error,
+    );
+    return jsonError("Gagal membaca berkas. Coba lagi beberapa saat.", 500);
+  }
   if (!fileInfo) {
     return jsonError("Berkas tidak ditemukan", 404);
   }

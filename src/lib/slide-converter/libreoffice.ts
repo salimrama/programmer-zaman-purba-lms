@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PDFDocument } from "pdf-lib";
+import { isStorageFileNotFoundError } from "@/lib/storage";
 
 export interface ConvertOfficeOptions {
   timeoutMs?: number;
@@ -120,7 +121,13 @@ export async function convertOfficeBufferToPdf(
     let pdfBuffer: Buffer;
     try {
       pdfBuffer = await fs.readFile(expectedPdfPath);
-    } catch {
+    } catch (error) {
+      if (!isStorageFileNotFoundError(error)) {
+        console.error(
+          "[slide-converter] Gagal membaca PDF hasil konversi:",
+          error,
+        );
+      }
       throw new Error(
         "File PDF hasil konversi tidak ditemukan. Periksa kembali berkas presentasi.",
       );
@@ -132,7 +139,14 @@ export async function convertOfficeBufferToPdf(
 
     return pdfBuffer;
   } finally {
-    await fs.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    try {
+      await fs.rm(workDir, { recursive: true, force: true });
+    } catch (error) {
+      console.error(
+        "[slide-converter] Gagal membersihkan direktori sementara:",
+        error,
+      );
+    }
   }
 }
 

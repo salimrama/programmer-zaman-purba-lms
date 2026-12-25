@@ -27,6 +27,9 @@ export function MaterialDiscussion({
   const [posting, setPosting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [likingIds, setLikingIds] = useState<Set<string>>(new Set());
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replyErrors, setReplyErrors] = useState<Record<string, string>>({});
+  const [replyingIds, setReplyingIds] = useState<Set<string>>(new Set());
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,6 +69,86 @@ export function MaterialDiscussion({
       toast.error("Gagal mengirim pertanyaan", { description: message });
     } finally {
       setPosting(false);
+    }
+  }
+
+  async function handleReplySubmit(
+    event: FormEvent<HTMLFormElement>,
+    threadId: string,
+  ) {
+    event.preventDefault();
+    if (replyingIds.has(threadId)) {
+      return;
+    }
+    const draft = (replyDrafts[threadId] ?? "").trim();
+    if (draft.length < 2) {
+      setReplyErrors((current) => ({
+        ...current,
+        [threadId]: "Balasan minimal 2 karakter.",
+      }));
+      return;
+    }
+
+    setReplyingIds((current) => new Set(current).add(threadId));
+    setReplyErrors((current) => {
+      const next = { ...current };
+      delete next[threadId];
+      return next;
+    });
+    try {
+      const response = await fetch(
+        `/api/forum/threads/${threadId}/replies`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ content: draft }),
+        },
+      );
+      const payload = (await response.json().catch(() => null)) as
+        | {
+            reply?: ForumThreadItem["replies"][number];
+            isAnsweredByAdmin?: boolean;
+            error?: string;
+          }
+        | null;
+      if (!response.ok || !payload?.reply) {
+        throw new Error(payload?.error ?? "Gagal mengirim balasan");
+      }
+      const createdReply = payload.reply;
+      const nextAnsweredByAdmin =
+        typeof payload.isAnsweredByAdmin === "boolean"
+          ? payload.isAnsweredByAdmin
+          : null;
+      setThreads((current) =>
+        current.map((thread) =>
+          thread.id === threadId
+            ? {
+                ...thread,
+                replies: [...thread.replies, createdReply],
+                isAnsweredByAdmin:
+                  nextAnsweredByAdmin ?? thread.isAnsweredByAdmin,
+              }
+            : thread,
+        ),
+      );
+      setReplyDrafts((current) => {
+        const next = { ...current };
+        delete next[threadId];
+        return next;
+      });
+      toast.success("Balasan terkirim");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Gagal mengirim balasan";
+      setReplyErrors((current) => ({ ...current, [threadId]: message }));
+      toast.error("Gagal mengirim balasan", { description: message });
+    } finally {
+      setReplyingIds((current) => {
+        const next = new Set(current);
+        next.delete(threadId);
+        return next;
+      });
     }
   }
 
@@ -328,6 +411,84 @@ export function MaterialDiscussion({
                   <span className="mt-2.5 inline-flex items-center rounded-full border border-subtle bg-surface px-2.5 py-1 text-[11px] text-muted">
                     Menunggu jawaban admin
                   </span>
+                )}
+
+                {canPost && (
+                  <form
+                    onSubmit={(event) => void handleReplySubmit(event, thread.id)}
+                    className="mt-3 space-y-1.5 border-t border-subtle pt-3"
+                    noValidate
+                  >
+                    <label
+                      htmlFor={`balasan-${thread.id}`}
+                      className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted"
+                    >
+                      Tulis balasan
+                    </label>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <textarea
+                        id={`balasan-${thread.id}`}
+                        rows={2}
+                        value={replyDrafts[thread.id] ?? ""}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setReplyDrafts((current) => ({
+                            ...current,
+                            [thread.id]: value,
+                          }));
+                          if (replyErrors[thread.id]) {
+                            setReplyErrors((current) => {
+                              const next = { ...current };
+                              delete next[thread.id];
+                              return next;
+                            });
+                          }
+                        }}
+                        placeholder="Tulis balasan untuk diskusi ini..."
+                        aria-invalid={
+                          replyErrors[thread.id] ? true : undefined
+                        }
+                        aria-describedby={
+                          replyErrors[thread.id]
+                            ? `balasan-${thread.id}-error`
+                            : undefined
+                        }
+                        className={cn(
+                          "min-h-10 w-full flex-1 resize-y rounded-xl border bg-surface px-3 py-2 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+                          replyErrors[thread.id]
+                            ? "border-[#a6261e]"
+                            : "border-subtle",
+                        )}
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={replyingIds.has(thread.id)}
+                        className="shrink-0 self-end sm:self-auto"
+                      >
+                        {replyingIds.has(thread.id) ? (
+                          <>
+                            <Loader2
+                              aria-hidden="true"
+                              className="h-4 w-4 animate-spin"
+                            />
+                            Mengirim...
+                          </>
+                        ) : (
+                          "Balas"
+                        )}
+                      </Button>
+                    </div>
+                    {replyErrors[thread.id] && (
+                      <p
+                        id={`balasan-${thread.id}-error`}
+                        role="alert"
+                        className="text-xs text-[#a6261e]"
+                      >
+                        {replyErrors[thread.id]}
+                      </p>
+                    )}
+                  </form>
                 )}
               </article>
             );

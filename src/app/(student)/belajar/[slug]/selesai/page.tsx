@@ -15,7 +15,6 @@ import {
   requireStudentSession,
 } from "@/components/student/server-session";
 import { CourseOutline } from "@/components/player/CourseOutline";
-import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
 import { buttonVariants } from "@/components/ui/Button";
 import type { CourseCardTheme, OutlineChapter } from "@/components/player/types";
 import { prisma } from "@/lib/db";
@@ -96,6 +95,7 @@ export default async function BelajarSelesaiPage({
       status: true,
       progressPercent: true,
       completedAt: true,
+      resetAt: true,
     },
   });
 
@@ -144,12 +144,18 @@ export default async function BelajarSelesaiPage({
   });
   const completedSet = new Set(progressRows.map((row) => row.materialId));
 
-  const flatMaterials = course.chapters.flatMap((chapter) =>
+  const allMaterials = course.chapters.flatMap((chapter) =>
     chapter.materials.map((material) => ({
       ...material,
       chapterTitle: chapter.title,
+      isRequired: !(
+        material.type === "QUIZ" && material._count.quizQuestions === 0
+      ),
       isCompleted: completedSet.has(material.id),
     })),
+  );
+  const flatMaterials = allMaterials.filter(
+    (material) => material.isRequired,
   );
 
   const totalMaterials = flatMaterials.length;
@@ -157,10 +163,7 @@ export default async function BelajarSelesaiPage({
     (material) => material.isCompleted,
   ).length;
   const isCompleted =
-    totalMaterials > 0 &&
-    (completedMaterials === totalMaterials ||
-      enrollment.progressPercent >= 100 ||
-      enrollment.completedAt !== null);
+    totalMaterials > 0 && completedMaterials === totalMaterials;
 
   if (!isCompleted) {
     redirect(`/belajar/${course.slug}`);
@@ -173,6 +176,7 @@ export default async function BelajarSelesaiPage({
     userId: user.id,
     courseId: course.id,
     enrollmentId: enrollment.id,
+    resetAt: enrollment.resetAt,
   });
 
   let certificate = await prisma.certificate.findFirst({
@@ -408,19 +412,22 @@ export default async function BelajarSelesaiPage({
                       />
                     </div>
                   ) : (
-                    <CertificateTemplate
-                      studentName={user.name}
-                      courseName={course.title}
-                      issueDate={formatDateId(certificate.issuedAt)}
-                      certificateCode={certificate.certificateCode}
-                      signerName={
-                        process.env.CERT_SIGNER_NAME?.trim() || "Salim Ramadhan"
-                      }
-                      signerTitle={
-                        process.env.CERT_SIGNER_TITLE?.trim() ||
-                        "Founder, Programmer Zaman Purba"
-                      }
-                    />
+                    <div className="space-y-3">
+                      <div className="overflow-hidden rounded-xl border-[1.5px] border-ink bg-cream shadow-hard-sm">
+                        <iframe
+                          src={certificateUrl}
+                          title={`Pratinjau sertifikat PDF ${certificate.certificateCode}`}
+                          width="100%"
+                          height={560}
+                          className="h-[520px] w-full sm:h-[560px]"
+                        />
+                      </div>
+                      <p className="text-xs text-muted">
+                        Sertifikat ini diterbitkan dalam format PDF lama.
+                        Pratinjau di atas menampilkan berkas PDF asli yang
+                        tersimpan.
+                      </p>
+                    </div>
                   )}
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">

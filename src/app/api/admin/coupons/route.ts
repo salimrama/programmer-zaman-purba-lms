@@ -105,6 +105,7 @@ export async function POST(request: Request) {
   const targetIds = normalizeCouponTargets(data.scope, data.targetIds);
 
   try {
+    const promoCode = data.promoCode.trim().toUpperCase();
     const { validFrom, validUntil } = await validateCouponPayload({
       type: data.type,
       value: data.value,
@@ -115,8 +116,8 @@ export async function POST(request: Request) {
       maxUsage: data.maxUsage,
     });
 
-    const existing = await prisma.coupon.findUnique({
-      where: { promoCode: data.promoCode },
+    const existing = await prisma.coupon.findFirst({
+      where: { promoCode: { equals: promoCode, mode: "insensitive" } },
       select: { id: true },
     });
     if (existing) {
@@ -132,7 +133,7 @@ export async function POST(request: Request) {
       const created = await tx.coupon.create({
         data: {
           code,
-          promoCode: data.promoCode,
+          promoCode,
           type: data.type,
           value: data.value,
           scope: data.scope,

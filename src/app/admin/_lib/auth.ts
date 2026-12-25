@@ -28,6 +28,7 @@ const ADMIN_SELECT = {
   email: true,
   role: true,
   status: true,
+  banned: true,
   phone: true,
   city: true,
   createdAt: true,
@@ -36,6 +37,32 @@ const ADMIN_SELECT = {
   prefAdminPaymentReceived: true,
   prefAdminDailySummary: true,
 } as const;
+
+function isNextPrerenderInterrupt(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    (error as { digest?: unknown }).digest === "HANGING_PROMISE_REJECTION"
+  );
+}
+
+function isInvalidSessionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const candidate = error as {
+    status?: unknown;
+    statusCode?: unknown;
+  };
+  const statusCode =
+    typeof candidate.statusCode === "number"
+      ? candidate.statusCode
+      : typeof candidate.status === "number"
+        ? candidate.status
+        : null;
+  return statusCode !== null && statusCode >= 400 && statusCode < 500;
+}
 
 export async function getSessionAdmin(): Promise<AdminSessionUser | null> {
   try {
@@ -52,9 +79,20 @@ export async function getSessionAdmin(): Promise<AdminSessionUser | null> {
     if (!user) {
       return null;
     }
-    return user;
-  } catch {
-    return null;
+    const { banned, ...admin } = user;
+    return {
+      ...admin,
+      status: banned ? "SUSPENDED" : admin.status,
+    };
+  } catch (error) {
+    if (isInvalidSessionError(error)) {
+      return null;
+    }
+    if (isNextPrerenderInterrupt(error)) {
+      throw error;
+    }
+    console.error("[admin-auth] Gagal memverifikasi sesi admin:", error);
+    throw error;
   }
 }
 
@@ -67,11 +105,11 @@ export async function requireAdminPage(): Promise<AdminSessionUser> {
   if (!user) {
     redirect("/admin/masuk");
   }
-  if (!isAdminRole(user.role)) {
-    redirect("/admin/masuk?alasan=akses");
-  }
   if (user.status !== "ACTIVE") {
     redirect("/sesi-berakhir");
+  }
+  if (!isAdminRole(user.role)) {
+    redirect("/admin/masuk?alasan=akses");
   }
   return user;
 }
@@ -123,7 +161,10 @@ export async function requireSuperAdminApi(): Promise<ApiAuthResult> {
   if (result.admin.role !== "SUPER_ADMIN") {
     return {
       ok: false,
-      response: apiError("Hanya admin utama yang dapat mengelola akun admin.", 403),
+      response: apiError(
+        "Hanya admin utama yang dapat mengelola akun admin.",
+        403,
+      ),
     };
   }
   return result;

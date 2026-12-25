@@ -1,4 +1,8 @@
 import { prisma } from "@/lib/db";
+import {
+  CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
+  isQuizScorePassing,
+} from "@/lib/learning-rules";
 
 const PAID_STATUSES = new Set([
   "APPROVED",
@@ -6,6 +10,14 @@ const PAID_STATUSES = new Set([
   "REFUND_PROCESSING",
   "REFUND_REJECTED",
 ]);
+
+export interface StudentQuizBestScore {
+  materialId: string;
+  title: string;
+  bestScore: number | null;
+  requiredScore: number;
+  passed: boolean;
+}
 
 export interface StudentEnrollmentSummary {
   id: string;
@@ -16,10 +28,17 @@ export interface StudentEnrollmentSummary {
   status: "ACTIVE" | "REVOKED";
   progressPercent: number;
   completedAt: Date | null;
+  resetAt: Date | null;
   createdAt: Date;
   lastAccessedAt: Date | null;
   completedMaterials: number;
   totalMaterials: number;
+  quizBestScores: StudentQuizBestScore[];
+  eligibility: {
+    materialsCompleted: boolean;
+    eligible: boolean;
+    incompleteQuizzes: StudentQuizBestScore[];
+  };
 }
 
 export interface StudentTimelineEvent {
@@ -63,12 +82,11 @@ export interface StudentOverview {
 export function enrollmentDisplayStatus(enrollment: {
   status: string;
   progressPercent: number;
-  completedAt: Date | null;
 }) {
   if (enrollment.status === "REVOKED") {
     return "REVOKED";
   }
-  if (enrollment.progressPercent >= 100 || enrollment.completedAt) {
+  if (enrollment.progressPercent >= 100) {
     return "COMPLETED";
   }
   return "ACTIVE";
@@ -99,6 +117,7 @@ export async function getStudentOverview(
           status: true,
           progressPercent: true,
           completedAt: true,
+          resetAt: true,
           createdAt: true,
           lastAccessedAt: true,
           course: {
@@ -106,7 +125,7 @@ export async function getStudentOverview(
           },
           materialProgresses: {
             where: { isCompleted: true },
-            select: { id: true },
+            select: { materialId: true },
           },
         },
       },
@@ -138,34 +157,151 @@ export async function getStudentOverview(
     courseIds.length > 0
       ? await prisma.material.findMany({
           where: { chapter: { courseId: { in: courseIds } } },
-          select: { chapter: { select: { courseId: true } } },
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            order: true,
+            quizVersion: true,
+            chapter: {
+              select: { courseId: true, order: true },
+            },
+            _count: { select: { quizQuestions: true } },
+          },
         })
       : [];
 
-  const materialCountByCourse = new Map<string, number>();
+  const materialsByCourse = new Map<
+    string,
+    Array<{
+      id: string;
+      title: string;
+      type: string;
+      order: number;
+      quizVersion: number;
+      chapterOrder: number;
+      quizQuestionCount: number;
+    }>
+  >();
   for (const material of materials) {
     const courseId = material.chapter.courseId;
-    materialCountByCourse.set(
-      courseId,
-      (materialCountByCourse.get(courseId) ?? 0) + 1,
-    );
+    const list = materialsByCourse.get(courseId) ?? [];
+    list.push({
+      id: material.id,
+      title: material.title,
+      type: material.type,
+      order: material.order,
+      quizVersion: material.quizVersion,
+      chapterOrder: material.chapter.order,
+      quizQuestionCount: material._count.quizQuestions,
+    });
+    materialsByCourse.set(courseId, list);
   }
 
+  const requiredMaterialsByCourse = new Map(
+    Array.from(materialsByCourse.entries()).map(([courseId, items]) => [
+      courseId,
+      items.filter(
+        (material) =>
+          material.type !== "QUIZ" || material.quizQuestionCount > 0,
+      ),
+    ]),
+  );
+  const quizMaterialIds = Array.from(requiredMaterialsByCourse.values())
+    .flat()
+    .filter((material) => material.type === "QUIZ")
+    .map((material) => material.id);
+  const quizAttempts =
+    quizMaterialIds.length > 0
+      ? await prisma.quizAttempt.findMany({
+          where: {
+            userId: student.id,
+            materialId: { in: quizMaterialIds },
+          },
+          select: {
+            materialId: true,
+            scorePercent: true,
+            quizVersion: true,
+            createdAt: true,
+          },
+        })
+      : [];
+
   const enrollments: StudentEnrollmentSummary[] = student.enrollments.map(
-    (enrollment) => ({
-      id: enrollment.id,
-      courseId: enrollment.courseId,
-      courseTitle: enrollment.course.title,
-      courseCategory: enrollment.course.category,
-      courseSlug: enrollment.course.slug,
-      status: enrollment.status,
-      progressPercent: enrollment.progressPercent,
-      completedAt: enrollment.completedAt,
-      createdAt: enrollment.createdAt,
-      lastAccessedAt: enrollment.lastAccessedAt,
-      completedMaterials: enrollment.materialProgresses.length,
-      totalMaterials: materialCountByCourse.get(enrollment.courseId) ?? 0,
-    }),
+    (enrollment) => {
+      const requiredMaterials =
+        requiredMaterialsByCourse.get(enrollment.courseId) ?? [];
+      const completedSet = new Set(
+        enrollment.materialProgresses.map((progress) => progress.materialId),
+      );
+      const totalMaterials = requiredMaterials.length;
+      const completedMaterials = requiredMaterials.filter((material) =>
+        completedSet.has(material.id),
+      ).length;
+      const progressPercent =
+        totalMaterials > 0
+          ? Math.min(
+              100,
+              Math.round((completedMaterials / totalMaterials) * 100),
+            )
+          : 0;
+      const quizMaterials = requiredMaterials
+        .filter((material) => material.type === "QUIZ")
+        .sort(
+          (a, b) => a.chapterOrder - b.chapterOrder || a.order - b.order,
+        );
+      const quizBestScores: StudentQuizBestScore[] = quizMaterials.map(
+        (material) => {
+          let bestScore: number | null = null;
+          for (const attempt of quizAttempts) {
+            if (
+              attempt.materialId !== material.id ||
+              attempt.quizVersion !== material.quizVersion
+            ) {
+              continue;
+            }
+            if (enrollment.resetAt && attempt.createdAt < enrollment.resetAt) {
+              continue;
+            }
+            if (bestScore === null || attempt.scorePercent > bestScore) {
+              bestScore = attempt.scorePercent;
+            }
+          }
+          return {
+            materialId: material.id,
+            title: material.title,
+            bestScore,
+            requiredScore: CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
+            passed: bestScore !== null && isQuizScorePassing(bestScore),
+          };
+        },
+      );
+      const incompleteQuizzes = quizBestScores.filter((quiz) => !quiz.passed);
+      const materialsCompleted =
+        totalMaterials > 0 && completedMaterials === totalMaterials;
+
+      return {
+        id: enrollment.id,
+        courseId: enrollment.courseId,
+        courseTitle: enrollment.course.title,
+        courseCategory: enrollment.course.category,
+        courseSlug: enrollment.course.slug,
+        status: enrollment.status,
+        progressPercent,
+        completedAt: enrollment.completedAt,
+        resetAt: enrollment.resetAt,
+        createdAt: enrollment.createdAt,
+        lastAccessedAt: enrollment.lastAccessedAt,
+        completedMaterials,
+        totalMaterials,
+        quizBestScores,
+        eligibility: {
+          materialsCompleted,
+          eligible: materialsCompleted && incompleteQuizzes.length === 0,
+          incompleteQuizzes,
+        },
+      };
+    },
   );
 
   const orders = student.orders.map((order) => ({

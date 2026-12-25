@@ -149,6 +149,8 @@ export async function PATCH(
           where: { id: refund.id },
           data: {
             status: "REJECTED",
+            approvedPercent: null,
+            refundedAmount: null,
             adminNote: adminNote.trim(),
             processedAt: now,
             processedById: admin.id,

@@ -36,16 +36,13 @@ export async function POST(
     return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
   }
 
-  const initialOrder = await prisma.order.findUnique({
-    where: { invoiceNumber: invoice },
-    select: { id: true, userId: true },
+  const initialOrder = await prisma.order.findFirst({
+    where: { invoiceNumber: invoice, userId: student.id },
+    select: { id: true },
   });
 
   if (!initialOrder) {
     return jsonError("Pesanan tidak ditemukan.", 404);
-  }
-  if (initialOrder.userId !== student.id) {
-    return jsonError("Kamu tidak memiliki akses ke pesanan ini.", 403);
   }
 
   try {
@@ -59,7 +56,6 @@ export async function POST(
         select: {
           id: true,
           invoiceNumber: true,
-          userId: true,
           status: true,
           timelineLogs: true,
         },
@@ -67,12 +63,6 @@ export async function POST(
 
       if (!current) {
         throw new CancelOrderError("Pesanan tidak ditemukan.", 404);
-      }
-      if (current.userId !== student.id) {
-        throw new CancelOrderError(
-          "Kamu tidak memiliki akses ke pesanan ini.",
-          403,
-        );
       }
       if (!CANCELLABLE_STATUSES.has(current.status)) {
         const statusLabel = getOrderStatusMeta(current.status).label.toLowerCase();

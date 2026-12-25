@@ -24,10 +24,11 @@
 - **Masuk (`/masuk`) & Daftar (`/daftar`):**
   - Menggunakan tata letak *split-card* 2 kolom (`01` kartu limau untuk Masuk; `02` kartu ungu untuk Daftar).
   - Validasi kata sandi wajib minimal 8 karakter dengan kombinasi huruf dan angka.
+  - Pendaftaran mengirim email verifikasi (`email_verification`) dan akun baru dapat masuk setelah tautan verifikasi dibuka; respons pendaftaran selalu generik (termasuk bila email sudah terdaftar) untuk mencegah enumerasi akun. Halaman masuk menyediakan `Kirim ulang email verifikasi` bila email belum terverifikasi.
   - Jika siswa mengaktifkan **Verifikasi dua langkah (2FA)**, sistem menampilkan langkah verifikasi kode OTP 6 digit setelah email & kata sandi valid. Pengguna juga dapat memakai kode cadangan melalui opsi "Gunakan kode cadangan" bila perangkat TOTP tidak tersedia.
   - Halaman `/lupa-sandi` mengirim tautan reset ke email terdaftar (pesan respons generik anti-enumerasi), dan `/reset-password` memungkinkan pembuatan kata sandi baru minimal 8 karakter huruf dan angka; semua sesi lama diakhiri setelah reset.
 - **Onboarding 4 Langkah (`/onboarding`):**
-  - Ditampilkan otomatis setelah registrasi berhasil, dilengkapi tombol `Lewati dulu` di pojok kanan atas:
+  - Ditampilkan setelah verifikasi email berhasil dan pengguna masuk (tautan verifikasi mengarah ke `/onboarding`), dilengkapi tombol `Lewati dulu` di pojok kanan atas:
     1. **Fokus / Tujuan Belajar:** Pilih 1 fokus (`Dasar Pemrograman`, `Backend Development`, `Frontend Development`, `Fullstack Web Development`, `DevOps & Cloud`).
     2. **Tingkat Pengalaman:** Pilih tingkat pengalaman coding saat ini.
     3. **Minat Teknologi:** Pilih maksimal 3 bahasa/teknologi yang diminati.
@@ -68,8 +69,8 @@
 - **Halaman Checkout (`/checkout`):**
   1. Menampilkan ringkasan produk (kelas satuan atau paket *bundling*).
   2. Memilih salah satu rekening bank aktif (`BankAccount`) beserta tombol `Salin` nomor rekening.
-  3. Kolom kode kupon (`Terapkan`) dengan validasi server: kupon aktif, berada di rentang `validFrom`–`validUntil`, `usedCount < maxUsage`, memenuhi `minPurchase`, dan cocok dengan cakupan produk (`ALL` / `SPECIFIC_COURSES` / `SPECIFIC_PACKAGES`). Mendukung potongan `PERCENT` maupun `NOMINAL`.
-  4. Klik `Lanjutkan ke pembayaran` membuat record `Order` baru dengan `invoiceNumber` unik (`INV-YYMM-XXXX`), `status = PENDING_PAYMENT`, dan **`expiresAt = createdAt + 24 jam`**.
+  3. Kolom kode kupon (`Terapkan`) dengan validasi server: kupon aktif, berada di rentang `validFrom`–`validUntil`, `usedCount < maxUsage`, memenuhi `minPurchase` (dihitung dari harga setelah diskon produk/paket), dan cocok dengan cakupan produk (`ALL` / `SPECIFIC_COURSES` / `SPECIFIC_PACKAGES`). Mendukung potongan `PERCENT` maupun `NOMINAL`; kode promo unik tanpa membedakan huruf besar/kecil.
+  4. Klik `Lanjutkan ke pembayaran` membuat record `Order` baru dengan `invoiceNumber` unik (`INV-YYMM-XXXX`) dan **`expiresAt = createdAt + 24 jam`**. Bila total setelah kupon `Rp0`, pesanan langsung dibuat `APPROVED` (`verifiedAt` terisi, tanpa instruksi transfer), snapshot `OrderCourse` dan `Coupon.usedCount` dicatat, seluruh `Enrollment` target langsung `ACTIVE`, notifikasi + email `access_granted` dikirim, dan UI mengarahkan ke detail pesanan; selain itu status `PENDING_PAYMENT`.
   5. Sebelum `Order` dibuat, server menjalankan pengecekan konflik lintas kelas/paket dan menolak dengan **`409 Conflict`** bila target beririsan dengan akses atau pesanan aktif (rincian di 4.4).
 
 ### 4.2 Unggah Bukti Transfer & Verifikasi
@@ -78,6 +79,7 @@
   - Sebelum dikirim, siswa dapat melihat pratinjau gambar bukti, menekan `Ganti foto`, atau `Hapus bukti`.
   - Setelah dikirim, status pesanan berubah menjadi `PENDING_VERIFICATION` dan tampil halaman konfirmasi **`Pembayaran terkirim`** berisi *stepper* 3 langkah (`Pembayaran dikirim` -> `Verifikasi admin` -> `Akses kelas aktif`).
   - Jika admin menolak pembayaran (`REJECTED`), status bersifat final: siswa tidak dapat mengunggah ulang bukti, tidak melihat tombol unggah ulang, dan diarahkan membuat pesanan baru.
+  - Saat admin menyetujui pembayaran, enrollment `REVOKED` pada pembelian ulang direset (`progressPercent = 0`, `completedAt = null`, `resetAt = now`), `MaterialProgress` lama dihapus, dan sertifikat aktif lama ditandai `revokedAt`/`activeKey = null` agar sertifikat baru dapat diterbitkan; enrollment `ACTIVE` dengan order lama tetap dipertahankan.
 
 ### 4.3 Pesanan Saya & Pengajuan Refund
 - **Pesanan Saya (`/pesanan`):**
@@ -134,13 +136,13 @@
   - Tersedia di bawah setiap materi. Siswa dapat mengirim pertanyaan baru dan menekan tombol `Suka` pada pertanyaan lain. Balasan dari admin ditampilkan dalam kotak berbingkai tegas dengan badge hitam `Admin`.
 
 ### 5.3 Kelulusan & Sertifikat PNG (`/belajar/[slug]/selesai`)
-- **Syarat Klaim Sertifikat:** Seluruh materi selesai (`progressPercent === 100`) **dan** skor terbaik (*best attempt*) setiap kuis minimal **85%**. Kelas tanpa kuis tetap dapat menerbitkan sertifikat setelah seluruh materi selesai.
+- **Syarat Klaim Sertifikat:** Seluruh materi wajib selesai (`progressPercent === 100`) **dan** skor terbaik (*best attempt*) setiap kuis minimal **85%**. Kelas tanpa kuis tetap dapat menerbitkan sertifikat setelah seluruh materi selesai. Materi `QUIZ` lama tanpa soal dikecualikan dari materi wajib, syarat skor, dan rantai penguncian serta ditampilkan dengan pesan bahwa kuis belum memiliki soal. Setelah re-enroll (`Enrollment.resetAt`), hanya `QuizAttempt` pasca-reset yang dihitung untuk eligibility sertifikat baru.
 - Validasi syarat 85% ditegakkan di server (bukan hanya UI). Endpoint klaim `POST /api/learning/certificate` dan proses penerbitan menolak permintaan dengan status `400` bila materi belum 100% atau `403` bila skor kuis belum memenuhi 85%, disertai pesan Bahasa Indonesia yang jelas.
 - Jika seluruh syarat terpenuhi, sistem menjalankan penerbitan dalam dua transaksi pendek dengan render PNG di luar transaksi lock enrollment:
   1. Menghasilkan kode unik `{certPrefix}-XXXX` (contoh: `PZP-GO-2026-0001`).
   2. Merender gambar PNG menggunakan Playwright/Chromium dengan viewport tepat sebesar `bgWidth × bgHeight` dari template kustom kelas (background di `storage/templates/` dan 4 field teks pada `layoutConfig`), atau memakai fallback desain default Programmer Zaman Purba `1123 × 794` bila kelas belum memiliki `CertificateTemplate` kustom, lalu menyimpannya ke `storage/certificates/{safeCode}.png`.
-  3. Membuat record `Certificate` (`imagePath`, `mimeType = image/png`, dan `pdfPath` diisi path PNG yang sama), mengirim notifikasi dalam aplikasi, dan mengantrekan email `certificate_issued`. Record lama dengan `pdfPath` PDF tetap dapat diunduh.
-- Perubahan template atau penugasan template kelas hanya berlaku untuk sertifikat lulusan baru; sertifikat yang sudah terbit tidak otomatis ditimpa. Rendering ulang hanya terjadi jika admin menjalankan aksi `Regenerate` (per sertifikat atau massal) yang mengubah record menjadi PNG dengan template terbaru kelas.
+  3. Membuat record `Certificate` (`imagePath`, `mimeType = image/png`, `pdfPath` diisi path PNG yang sama, `certificateTemplateId`, `templateSnapshot`, `metadataSnapshot`, `archiveHistory` awal), mengirim notifikasi dalam aplikasi, dan mengantrekan email `certificate_issued`. Record lama dengan `pdfPath` PDF tetap dapat diunduh dan ditampilkan sebagai pratinjau PDF asli di halaman kelulusan.
+- Perubahan template atau penugasan template kelas hanya berlaku untuk sertifikat lulusan baru; sertifikat yang sudah terbit tidak otomatis ditimpa. Rendering ulang hanya terjadi jika admin menjalankan aksi `Regenerate` (per sertifikat atau massal) yang mengubah record menjadi PNG dengan template terbaru kelas, menulis file berversi baru (`certificates/{safeCode}-v{n}.png`), dan mengarsipkan metadata/template/path lama ke `archiveHistory` tanpa menghapus file arsip lama.
 - Halaman kelulusan menampilkan banner limau `Selamat, kelas selesai!`. Bila syarat kuis belum terpenuhi, halaman menampilkan status **`Sertifikat belum bisa diklaim`** beserta skor terbaik saat ini, target minimal 85%, daftar kuis yang belum memenuhi target, dan tombol cepat `Ulangi kuis`. Bila sudah memenuhi, halaman menampilkan pratinjau gambar PNG langsung (atau fallback pratinjau/link PDF untuk record lama) dengan tombol `Unduh sertifikat` & `Lihat sertifikat`, ringkasan jumlah materi/bab/kuis, serta 2 kartu rekomendasi kelas berikutnya.
 
 ### 5.4 Notifikasi & Profil Siswa
@@ -163,14 +165,14 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware se
      - Progres `0%` $\rightarrow$ Rekomendasi **`100%`**
      - Progres `1% – 20%` $\rightarrow$ Rekomendasi **`50%`**
      - Progres `> 20%` $\rightarrow$ Rekomendasi **`0%`**
-   - Admin dapat menerima angka rekomendasi atau memasukkan persentase/nominal akhir sesuai kebijakan, lalu memproses status (`Diproses` $\rightarrow$ `Selesai` atau `Ditolak`). Saat status menjadi `Selesai` (`REFUNDED`), sistem otomatis mencabut akses belajar siswa (`EnrollmentStatus.REVOKED`), menandai sertifikat terkait `revokedAt`/`activeKey = null` tanpa menghapus riwayat, dan mengembalikan kuota kupon terpakai secara atomik.
+   - Admin dapat menerima angka rekomendasi atau memasukkan persentase/nominal akhir sesuai kebijakan, lalu memproses status (`Diproses` $\rightarrow$ `Selesai` atau `Ditolak`). Saat status menjadi `Selesai` (`REFUNDED`), sistem otomatis mencabut akses belajar siswa (`EnrollmentStatus.REVOKED`), menandai sertifikat terkait `revokedAt`/`activeKey = null` tanpa menghapus riwayat, dan mengembalikan kuota kupon terpakai secara atomik. Saat refund ditolak (`REJECTED`), `approvedPercent` dan `refundedAmount` dikosongkan kembali dan UI menampilkan status penolakan tanpa nominal pengembalian.
 4. **Manajemen Kelas & Materi (`/admin/kelas`, `/tambah`, `/[id]/edit`):**
    - Form metadata kelas (`ID kelas` terkunci otomatis `KLS-YYMM-XXXX`, nama kelas, kategori, level, harga normal, tema kartu, status `Draft`/`Terbit`, deskripsi singkat).
    - **Metode Diskon Kelas:** Pilihan `Tanpa diskon`, `Potongan nominal (Rp)`, `Potongan persen (%)`, atau `Harga langsung (Rp)` dengan pratinjau harga akhir dan badge `Gratis (Rp0)` bila harga akhir 0. Validasi server menyimpan `price` (>= 0) dan `discountPrice` opsional (0 sampai lebih kecil dari harga normal).
    - **Sertifikat Kelas:** Relasi 1 template : N kelas dan 1 kelas : maks 1 template melalui `Course.certificateTemplateId` nullable; `hasCertificateTemplate` selalu disinkronkan dalam transaksi yang sama. Status `Terbit` hanya bisa dipilih jika `certificateTemplateId !== null`. Bagian Sertifikat kelas memakai dropdown `Template sertifikat` (1 pilihan), tombol `Edit desain` dan `+ Buat baru` ke editor visual dengan `?courseId=...`, pratinjau thumbnail template terpilih di bawah form, serta keterangan bahwa perubahan template hanya berlaku untuk lulusan baru.
-   - **BAB & Materi:** Tambah/hapus/urutkan BAB (dengan tombol `Sembunyikan`/`Tampilkan` isi bab), tambah/edit 4 tipe materi (`Video` lokal/YouTube + toggle `Free preview`, `Artikel` editor kanvas ala Notion dengan menu `/`, Callout tip/info/warning, Foto maks. 5 MB, Video YouTube/MP4 maks. 100 MB, Slide PDF/PPT/PPTX maks. 20 MB, dan gambar sampul, `Kuis` bank soal + 4 pilihan + kunci + pembahasan, `Slide` unggah PDF/PPTX + konversi otomatis ke PDF).
+   - **BAB & Materi:** Tambah/hapus/urutkan BAB (dengan tombol `Sembunyikan`/`Tampilkan` isi bab), tambah/edit 4 tipe materi (`Video` lokal/YouTube + toggle `Free preview`, `Artikel` editor kanvas ala Notion dengan menu `/`, Callout tip/info/warning, Foto maks. 5 MB, Video YouTube/MP4 maks. 100 MB, Slide PDF/PPT/PPTX maks. 20 MB, dan gambar sampul, `Kuis` bank soal + 4 pilihan + kunci + pembahasan, `Slide` unggah PDF/PPTX + konversi otomatis ke PDF). Setiap perubahan materi atau bab menghitung ulang progres enrollment secara idempoten; media artikel hanya boleh memakai path storage relatif `/api/files/...` (URL YouTube resmi tetap didukung untuk video), dan perubahan bank soal menaikkan `quizVersion`.
 5. **Manajemen Paket (`/admin/paket`, `/tambah`, `/[id]/edit`):**
-   - Kelola paket *bundling* (`PKT-YYMM-XXXX`), pilih kelas-kelas di dalam paket, aktifkan penanda `Paling lengkap`, dan pilih 3 metode harga (`Potongan nominal`, `Diskon persen`, atau `Harga tetap`).
+   - Kelola paket *bundling* (`PKT-YYMM-XXXX`), pilih kelas-kelas di dalam paket, aktifkan penanda `Paling lengkap`, dan pilih 3 metode harga (`Potongan nominal`, `Diskon persen`, atau `Harga tetap`). Paket hanya dapat berstatus `PUBLISHED` bila seluruh kelasnya `PUBLISHED`; paket yang memiliki riwayat pesanan tidak dapat dihapus permanen (`409`), dan perubahan komposisi paket tidak mengubah snapshot `OrderCourse` pesanan lama.
 6. **Manajemen Siswa (`/admin/siswa`, `/[id]`, `/[id]/kelas`):**
    - KPI (`Total siswa`, `Siswa aktif`, `Siswa baru 7 hari`), pencarian, filter status & kelas, tambah siswa manual, aktif/nonaktifkan akun siswa, serta halaman rincian kelas dan progres belajar per siswa.
 7. **Manajemen Admin (`/admin/admin`, `/tambah`, `/[id]/edit`) — Khusus `SUPER_ADMIN`:**
@@ -204,6 +206,6 @@ Seluruh rute di bawah `/admin` (kecuali `/admin/masuk`) dilindungi middleware se
   - Setiap hari pukul 02.00 WIB: menghapus data `AuditLog` yang berusia lebih dari 90 hari.
   - Setiap hari pukul 02.30 WIB: menghapus `ArticleMedia` orphan (`materialId = null`) yang berusia lebih dari 24 jam beserta file storage yang tidak lagi direferensikan, dilindungi advisory lock transaksi.
 - **Email Transaksional (`nodemailer` -> Mailpit di Docker / SMTP di produksi):**
-  - Mencatat setiap pengiriman di `EmailLog`. `src/lib/mailer.ts` mendukung template transaksional `order_created`, `access_granted`, `certificate_issued`, dan `password_reset` (terhubung ke alur lupa/reset kata sandi Better Auth), serta email operasional admin/refund seperti `admin_invitation`, `admin_account_updated`, `refund_processed`, dan `admin_notification`.
+  - Mencatat setiap pengiriman di `EmailLog`. `src/lib/mailer.ts` mendukung template transaksional `order_created`, `access_granted`, `certificate_issued`, `password_reset`, dan `email_verification` (terhubung ke alur verifikasi email Better Auth), serta email operasional admin/refund seperti `admin_invitation`, `admin_account_updated`, `refund_processed`, dan `admin_notification`.
   - Pengiriman SMTP memakai timeout eksplisit dan antrean non-blocking: `EmailLog` dibuat `PENDING`, pengiriman berjalan di latar belakang, lalu status akhir selalu di-update ke `SENT` atau `FAILED` tanpa menggagalkan request utama.
   - Status pengiriman dicatat sebagai `PENDING`, `SENT`, atau `FAILED` dengan pesan galat bila gagal.

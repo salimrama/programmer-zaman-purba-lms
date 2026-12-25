@@ -12,6 +12,7 @@ import {
 import { collectArticleMediaPaths } from "@/lib/article-media/document";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import { recalculateCourseEnrollments } from "@/app/api/learning/_lib/learning";
 import {
   readFormDataBodyLimited,
   requireSameOrigin,
@@ -252,6 +253,7 @@ export async function PATCH(
         prepared!.articleMediaReferences,
         admin.id,
       );
+      await recalculateCourseEnrollments(tx, existing.chapter.course.id);
       await createAuditLog(
         {
           actorId: admin.id,
@@ -263,7 +265,7 @@ export async function PATCH(
       );
       return stalePaths;
     }, {
-      timeout: 15_000,
+      timeout: 20_000,
       maxWait: 5_000,
     });
 
@@ -309,7 +311,7 @@ export async function DELETE(
           chapter: {
             select: {
               title: true,
-              course: { select: { title: true } },
+              course: { select: { id: true, title: true } },
             },
           },
           articleMedia: { select: { path: true } },
@@ -341,6 +343,7 @@ export async function DELETE(
       }
 
       await tx.material.delete({ where: { id } });
+      await recalculateCourseEnrollments(tx, material.chapter.course.id);
       await createAuditLog(
         {
           actorId: admin.id,
@@ -351,6 +354,9 @@ export async function DELETE(
         tx,
       );
       return filePaths;
+    }, {
+      timeout: 20_000,
+      maxWait: 5_000,
     });
 
     await cleanupUnreferencedFiles(files);

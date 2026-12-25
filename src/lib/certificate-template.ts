@@ -217,6 +217,12 @@ export function parseCertificateLayoutConfig(
   };
 }
 
+// Teks field disimpan satu baris dengan spasi tunggal agar pratinjau Konva
+// dan hasil render Chromium memakai aturan whitespace serta wrap yang sama.
+export function normalizeCertificateFieldText(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
 export function cloneCertificateLayout(
   layout: CertificateLayoutConfig,
 ): CertificateLayoutConfig {

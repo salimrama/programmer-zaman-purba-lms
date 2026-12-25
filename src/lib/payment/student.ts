@@ -20,6 +20,32 @@ interface RawSession {
   } | null;
 }
 
+function isNextPrerenderInterrupt(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    (error as { digest?: unknown }).digest === "HANGING_PROMISE_REJECTION"
+  );
+}
+
+function isInvalidSessionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const candidate = error as {
+    status?: unknown;
+    statusCode?: unknown;
+  };
+  const statusCode =
+    typeof candidate.statusCode === "number"
+      ? candidate.statusCode
+      : typeof candidate.status === "number"
+        ? candidate.status
+        : null;
+  return statusCode !== null && statusCode >= 400 && statusCode < 500;
+}
+
 function mapSessionUser(session: RawSession | null | undefined) {
   const user = session?.user;
   if (
@@ -49,31 +75,63 @@ async function resolveFreshStudent(
   }
   const user = await prisma.user.findUnique({
     where: { id: mapped.id },
-    select: { id: true, name: true, email: true, role: true, status: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      status: true,
+      banned: true,
+    },
   });
-  return user;
+  if (!user) {
+    return null;
+  }
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.banned ? "SUSPENDED" : user.status,
+  };
+}
+
+async function loadFreshStudent(
+  loadSession: () => Promise<RawSession | null>,
+): Promise<StudentSessionUser | null> {
+  try {
+    const session = await loadSession();
+    return await resolveFreshStudent(session);
+  } catch (error) {
+    if (isInvalidSessionError(error)) {
+      return null;
+    }
+    if (isNextPrerenderInterrupt(error)) {
+      throw error;
+    }
+    console.error("[payment/student] Gagal memverifikasi sesi siswa:", error);
+    throw error;
+  }
 }
 
 export async function getCurrentStudent(): Promise<StudentSessionUser | null> {
-  try {
-    const session = await auth.api.getSession({ headers: await headers() });
-    return resolveFreshStudent(session as RawSession | null);
-  } catch {
-    return null;
-  }
+  return loadFreshStudent(
+    async () =>
+      (await auth.api.getSession({
+        headers: await headers(),
+      })) as RawSession | null,
+  );
 }
 
 export async function getRequestStudent(
   request: Request,
 ): Promise<StudentSessionUser | null> {
-  try {
-    const session = await auth.api.getSession({
-      headers: new Headers(request.headers),
-    });
-    return resolveFreshStudent(session as RawSession | null);
-  } catch {
-    return null;
-  }
+  return loadFreshStudent(
+    async () =>
+      (await auth.api.getSession({
+        headers: new Headers(request.headers),
+      })) as RawSession | null,
+  );
 }
 
 export async function getNavbarUser(user: StudentSessionUser) {

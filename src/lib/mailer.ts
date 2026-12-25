@@ -5,13 +5,15 @@ export type EmailTemplate =
   | "order_created"
   | "access_granted"
   | "certificate_issued"
-  | "password_reset";
+  | "password_reset"
+  | "email_verification";
 
 export const EMAIL_TEMPLATES: readonly EmailTemplate[] = [
   "order_created",
   "access_granted",
   "certificate_issued",
   "password_reset",
+  "email_verification",
 ];
 
 export interface SendEmailInput {
@@ -235,6 +237,21 @@ export async function sendTemplateEmail(
            <p>Jika kamu tidak meminta perubahan ini, abaikan email ini.</p>`,
         ),
         text: `Atur ulang kata sandi akun ${safe("email")}: ${resetUrl}`,
+      });
+    }
+    case "email_verification": {
+      const verifyUrl = safe("verifyUrl");
+      return sendEmail({
+        template,
+        recipient,
+        subject: "Verifikasi alamat email akun kamu",
+        html: wrapEmailBody(
+          "Verifikasi email",
+          `<p>Halo ${safe("name")}, terima kasih sudah mendaftar di Programmer Zaman Purba.</p>
+           <p>Buka tautan berikut untuk memverifikasi alamat email akunmu: <a href="${verifyUrl}" style="color:#182218;font-weight:700;">Verifikasi email</a></p>
+           <p>Jika kamu tidak merasa membuat akun ini, abaikan email ini.</p>`,
+        ),
+        text: `Halo ${safe("name")}, verifikasi email akun kamu di ${verifyUrl}`,
       });
     }
   }

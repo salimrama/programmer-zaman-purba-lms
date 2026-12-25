@@ -1,3 +1,5 @@
+import { extractYouTubeEmbedUrl } from "./youtube";
+
 export type ArticleMediaKindValue = "IMAGE" | "VIDEO" | "SLIDE";
 
 export const ARTICLE_IMAGE_SIZES = ["sm", "md", "full"] as const;
@@ -76,20 +78,66 @@ export function isSafeStorageRelativePath(path: string) {
   return articleMediaKindForPath(path) !== null;
 }
 
-function pushStoragePath(target: Set<string>, value: unknown) {
+export function normalizeArticleMediaPath(value: unknown): string | null {
   if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (
+    !trimmed ||
+    trimmed.includes("\\") ||
+    trimmed.includes("\0") ||
+    trimmed.startsWith("//")
+  ) {
+    return null;
+  }
+
+  let candidate = trimmed;
+  if (candidate.startsWith("/api/files/")) {
+    const rawSegments = candidate.slice("/api/files/".length).split("/");
+    try {
+      candidate = rawSegments
+        .map((segment) => decodeURIComponent(segment))
+        .join("/");
+    } catch {
+      return null;
+    }
+  } else if (candidate.startsWith("/")) {
+    return null;
+  }
+
+  return isSafeStorageRelativePath(candidate) ? candidate : null;
+}
+
+interface MediaCollectionResult {
+  paths: Set<string>;
+  hasInvalidMediaUrl: boolean;
+}
+
+function collectStoragePath(result: MediaCollectionResult, value: unknown) {
+  if (value === undefined || value === null) {
+    return;
+  }
+  if (typeof value !== "string") {
+    result.hasInvalidMediaUrl = true;
     return;
   }
   const trimmed = value.trim();
-  if (isSafeStorageRelativePath(trimmed)) {
-    target.add(trimmed);
+  if (!trimmed) {
+    return;
+  }
+  const normalized = normalizeArticleMediaPath(trimmed);
+  if (normalized) {
+    result.paths.add(normalized);
+  } else {
+    result.hasInvalidMediaUrl = true;
   }
 }
 
-function collectFromUnknown(value: unknown, target: Set<string>) {
+function collectFromUnknown(value: unknown, result: MediaCollectionResult) {
   if (Array.isArray(value)) {
     for (const item of value) {
-      collectFromUnknown(item, target);
+      collectFromUnknown(item, result);
     }
     return;
   }
@@ -103,16 +151,21 @@ function collectFromUnknown(value: unknown, target: Set<string>) {
   switch (node.type) {
     case "articleImage":
     case "image":
-      pushStoragePath(target, attrs.src);
+      collectStoragePath(result, attrs.src);
       break;
-    case "articleVideo":
+    case "articleVideo": {
       if (attrs.source === "LOCAL") {
-        pushStoragePath(target, attrs.url);
+        collectStoragePath(result, attrs.url);
+      } else if (typeof attrs.url === "string" && attrs.url.trim()) {
+        if (!extractYouTubeEmbedUrl(attrs.url)) {
+          result.hasInvalidMediaUrl = true;
+        }
       }
       break;
+    }
     case "articleSlide":
-      pushStoragePath(target, attrs.pdfPath);
-      pushStoragePath(target, attrs.originalPath);
+      collectStoragePath(result, attrs.pdfPath);
+      collectStoragePath(result, attrs.originalPath);
       break;
     default:
       break;
@@ -120,21 +173,34 @@ function collectFromUnknown(value: unknown, target: Set<string>) {
 
   if (Array.isArray(node.content)) {
     for (const child of node.content) {
-      collectFromUnknown(child, target);
+      collectFromUnknown(child, result);
     }
   }
 }
 
 export function collectArticleMediaPaths(value: unknown): string[] {
-  const paths = new Set<string>();
-  collectFromUnknown(value, paths);
-  return Array.from(paths);
+  const result: MediaCollectionResult = {
+    paths: new Set<string>(),
+    hasInvalidMediaUrl: false,
+  };
+  collectFromUnknown(value, result);
+  return Array.from(result.paths);
 }
 
 export function collectArticleMediaReferences(
   value: unknown,
 ): ArticleMediaReference[] {
-  return collectArticleMediaPaths(value)
+  const result: MediaCollectionResult = {
+    paths: new Set<string>(),
+    hasInvalidMediaUrl: false,
+  };
+  collectFromUnknown(value, result);
+  if (result.hasInvalidMediaUrl) {
+    throw new Error(
+      "Konten artikel memuat URL media eksternal atau tidak diizinkan.",
+    );
+  }
+  return Array.from(result.paths)
     .map((path) => {
       const kind = articleMediaKindForPath(path);
       return kind ? { path, kind } : null;
@@ -173,15 +239,20 @@ function nodeHasMedia(value: unknown): boolean {
   const type = typeof value.type === "string" ? value.type : "";
   const attrs = isRecord(value.attrs) ? value.attrs : {};
   if (type === "articleImage" || type === "image") {
-    return typeof attrs.src === "string" && attrs.src.trim().length > 0;
+    return normalizeArticleMediaPath(attrs.src) !== null;
   }
   if (type === "articleVideo") {
-    return typeof attrs.url === "string" && attrs.url.trim().length > 0;
+    if (attrs.source === "LOCAL") {
+      return normalizeArticleMediaPath(attrs.url) !== null;
+    }
+    return (
+      typeof attrs.url === "string" &&
+      attrs.url.trim().length > 0 &&
+      extractYouTubeEmbedUrl(attrs.url) !== null
+    );
   }
   if (type === "articleSlide") {
-    return (
-      typeof attrs.pdfPath === "string" && attrs.pdfPath.trim().length > 0
-    );
+    return normalizeArticleMediaPath(attrs.pdfPath) !== null;
   }
   if (Array.isArray(value.content)) {
     return value.content.some((item) => nodeHasMedia(item));

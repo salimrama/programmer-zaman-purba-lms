@@ -34,11 +34,20 @@ export async function POST(request: Request) {
       const uniqueCourseIds = Array.from(new Set(data.courseIds));
       const courses = await tx.course.findMany({
         where: { id: { in: uniqueCourseIds } },
-        select: { id: true, price: true, discountPrice: true },
+        select: { id: true, price: true, discountPrice: true, status: true },
       });
       if (courses.length !== uniqueCourseIds.length) {
         throw new AdminActionError(
           "Ada kelas yang dipilih tidak ditemukan",
+          400,
+        );
+      }
+      if (
+        data.status === "PUBLISHED" &&
+        courses.some((course) => course.status !== "PUBLISHED")
+      ) {
+        throw new AdminActionError(
+          "Paket hanya dapat diterbitkan jika semua kelas di dalamnya berstatus Terbit",
           400,
         );
       }

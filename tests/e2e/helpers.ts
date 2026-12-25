@@ -98,6 +98,59 @@ export async function waitForMailpitMessage(
   );
 }
 
+export async function waitForMailpitLink(
+  recipient: string,
+  subjectPart: string,
+  linkPattern: RegExp,
+) {
+  const deadline = Date.now() + 12_000;
+  const flags = linkPattern.flags.includes("g")
+    ? linkPattern.flags
+    : `${linkPattern.flags}g`;
+  const matcher = new RegExp(linkPattern.source, flags);
+  while (Date.now() < deadline) {
+    const messages = await getMailpitMessages();
+    for (const message of messages) {
+      const matchesRecipient = (message.To ?? []).some(
+        (target) =>
+          (target.Address ?? "").toLowerCase() === recipient.toLowerCase(),
+      );
+      if (!message.Subject.includes(subjectPart) || !matchesRecipient) {
+        continue;
+      }
+      const detailResponse = await fetch(
+        `${MAILPIT_URL}/api/v1/message/${encodeURIComponent(message.ID)}`,
+      );
+      if (!detailResponse.ok) {
+        continue;
+      }
+      const detail = (await detailResponse.json()) as {
+        HTML?: string;
+        Text?: string;
+      };
+      const content = `${detail.HTML ?? ""}\n${detail.Text ?? ""}`.replaceAll(
+        "&amp;",
+        "&",
+      );
+      for (const match of content.matchAll(matcher)) {
+        const candidate = (match[0] ?? "").replace(/[),.;]+$/, "");
+        if (!candidate) {
+          continue;
+        }
+        try {
+          return new URL(candidate).toString();
+        } catch {
+          continue;
+        }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(
+    `Tautan dengan pola ${linkPattern} untuk ${recipient} tidak ditemukan di email Mailpit`,
+  );
+}
+
 export function hostStoragePath(relativePath: string) {
   const storageRoot = path.resolve(ROOT, "storage");
   const absolutePath = path.resolve(storageRoot, relativePath.replace(/^\/+/, ""));

@@ -1,5 +1,9 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import {
+  computePackagePricing,
+  effectiveCoursePrice,
+} from "@/lib/payment/package-pricing";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -38,13 +42,13 @@ export interface PackageProductLookup {
 
 function resolveEffectivePrice(price: number, discountPrice: number | null) {
   const regularPrice = Math.max(price, 0);
-  const hasDiscount =
-    discountPrice !== null &&
-    discountPrice >= 0 &&
-    discountPrice < regularPrice;
+  const effectivePrice = effectiveCoursePrice({
+    price: regularPrice,
+    discountPrice,
+  });
   return {
     regularPrice,
-    effectivePrice: hasDiscount ? (discountPrice as number) : regularPrice,
+    effectivePrice,
   };
 }
 
@@ -179,11 +183,15 @@ export async function loadPackageProduct(
   const courses = Array.from(courseMap.values());
   const courseIds = courses.map((course) => course.courseId);
   const basePrice = Math.max(bundlePackage.finalPrice, 0);
-  const sumRegularPrice = bundlePackage.packageCourses.reduce(
-    (total, item) => total + Math.max(item.course.price, 0),
-    0,
-  );
-  const regularPrice = Math.max(sumRegularPrice, basePrice);
+  const pricing = computePackagePricing({
+    finalPrice: basePrice,
+    courses: courses.map((course) => ({
+      price: course.price,
+      discountPrice:
+        course.effectivePrice < course.price ? course.effectivePrice : null,
+    })),
+  });
+  const regularPrice = pricing.originalPrice;
 
   return {
     productType: "package",
@@ -192,7 +200,7 @@ export async function loadPackageProduct(
     title: bundlePackage.title,
     meta: `${courseIds.length} kelas · akses selamanya`,
     regularPrice,
-    productDiscount: regularPrice - basePrice,
+    productDiscount: pricing.savings,
     basePrice,
     discountLabel: "Diskon paket",
     courseIds,

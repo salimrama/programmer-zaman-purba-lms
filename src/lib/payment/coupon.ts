@@ -150,7 +150,11 @@ export async function validateCouponForProduct(
     }
   }
 
-  if (coupon.value <= 0) {
+  if (
+    !Number.isInteger(coupon.value) ||
+    coupon.value <= 0 ||
+    (coupon.type === "PERCENT" && coupon.value > 100)
+  ) {
     return { valid: false, error: "Nilai potongan kupon tidak valid." };
   }
 

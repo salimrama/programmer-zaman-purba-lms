@@ -78,17 +78,25 @@ export async function POST(
 
   const { reason, studentBankInfo } = parsed.data;
 
+  const ownedOrder = await prisma.order.findFirst({
+    where: { invoiceNumber: invoice, userId: student.id },
+    select: { id: true },
+  });
+  if (!ownedOrder) {
+    return jsonError("Pesanan tidak ditemukan.", 404);
+  }
+
   try {
     const result = await prisma.$transaction(async (tx) => {
       const lockedOrder = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM "order" WHERE "invoiceNumber" = ${invoice} FOR UPDATE
+        SELECT id FROM "order" WHERE id = ${ownedOrder.id} FOR UPDATE
       `;
       if (lockedOrder.length === 0) {
         throw new RefundRequestError("Pesanan tidak ditemukan.", 404);
       }
 
       const order = await tx.order.findUnique({
-        where: { invoiceNumber: invoice },
+        where: { id: ownedOrder.id },
         include: {
           course: { select: { id: true, title: true } },
           package: {
@@ -123,10 +131,7 @@ export async function POST(
         throw new RefundRequestError("Pesanan tidak ditemukan.", 404);
       }
       if (order.userId !== student.id) {
-        throw new RefundRequestError(
-          "Kamu tidak memiliki akses ke pesanan ini.",
-          403,
-        );
+        throw new RefundRequestError("Pesanan tidak ditemukan.", 404);
       }
       if (order.refundRequest) {
         throw new RefundRequestError(

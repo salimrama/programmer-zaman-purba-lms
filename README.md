@@ -6,9 +6,11 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 
 - **Editor Artikel ala Notion:** kanvas Tiptap terpadu dengan blok **Callout** (`tip`/`info`/`warning`), menu `/` (*slash command*), serta penyisipan **Foto** (maks. 5 MB lewat tombol, paste, atau drag-drop), **Video** (YouTube atau MP4 lokal maks. 100 MB dengan HTTP Range `206` + Vidstack), dan **Slide** (PDF/PPT/PPTX maks. 20 MB dengan konversi LibreOffice headless + `react-pdf`). Media disimpan sebagai referensi path di `ArticleMedia` (tanpa Base64 di JSON) dan media orphan berusia > 24 jam dibersihkan otomatis setiap pukul 02.30 WIB.
 - **Pencegahan Pesanan Ganda Lintas Kelas & Paket:** backend (`409 Conflict`) dan UI (`/kelas/[slug]`, `/paket/[slug]`, `/checkout`) memblokir pemesanan yang beririsan dengan `Enrollment` berstatus `ACTIVE` atau order aktif (`PENDING_PAYMENT` yang belum kedaluwarsa / `PENDING_VERIFICATION`), baik untuk kelas satuan maupun paket bundling.
-- **Pembayaran Manual & Refund:** transfer bank dengan batas bayar 24 jam, verifikasi admin, serta refund berbasis progres belajar.
-- **Sequential Learning, Kuis & Forum:** materi berurutan, kuis dengan timer server-side 5 menit per soal dan batas lulus 85%, serta forum tanya-jawab.
-- **Sertifikat & Panel Admin:** sertifikat PNG dengan editor template visual `react-konva`, katalog kelas/paket, kupon, siswa, laporan pendapatan, audit log, dan inbox pesan kontak.
+- **Pembayaran Manual & Refund:** transfer bank dengan batas bayar 24 jam, pesanan total Rp0 aktif otomatis tanpa transfer, verifikasi admin, serta refund berbasis progres belajar dengan pencabutan akses dan arsip sertifikat.
+- **Sequential Learning, Kuis & Forum:** materi berurutan, kuis dengan timer server-side 5 menit per soal dan batas lulus 85%, reset progres saat re-enroll, serta forum tanya-jawab dengan balasan siswa dan notifikasi.
+- **Sertifikat & Panel Admin:** sertifikat PNG dengan editor template visual `react-konva`, snapshot/arsip riwayat regenerasi berversi, katalog kelas/paket, kupon, siswa, laporan pendapatan, audit log, dan inbox pesan kontak.
+- **Autentikasi & Verifikasi Email:** Better Auth dengan verifikasi email wajib sebelum masuk, respons pendaftaran generik anti-enumerasi, kirim ulang tautan verifikasi, dan 2FA TOTP.
+- **Operasional:** endpoint kesehatan `/api/health`, healthcheck Docker, pipeline backup `.sha256` yang wajib diverifikasi, serta validasi arsip restore.
 
 ## Ringkasan Proyek & Tech Stack
 
@@ -77,6 +79,7 @@ Image Docker memiliki default `AUTO_DB_PUSH=false` dan `AUTO_SEED=false`, sehing
 - Halaman masuk siswa: `http://localhost:3000/masuk`
 - Panel admin: `http://localhost:3000/admin/masuk` (gunakan `ADMIN_DEFAULT_EMAIL` / `ADMIN_DEFAULT_PASSWORD` dari `.env`)
 - Sesi API: `http://localhost:3000/api/auth/get-session`
+- Kesehatan aplikasi & database: `http://localhost:3000/api/health` (`200` saat sehat, `503` bila database tidak tersedia)
 - Mailpit (UI email lokal): `http://localhost:8025` (SMTP `127.0.0.1:1025`)
 
 Pada `SEED_DEMO="true"`, seed membuat akun siswa demo `siswa.demo@example.com` serta data contoh kelas dan paket. Seed membaca aset contoh resmi dari `prisma/seed-assets/` (PNG, PPTX, PDF, MP4) lalu menyalinnya ke `STORAGE_ROOT` hanya jika file tujuan belum ada.
@@ -171,7 +174,7 @@ Script akan menghentikan stack dev, mengosongkan `docker-data/` dan subfolder ru
   ```bash
   USE_DEV_COMPOSE=true ./scripts/backup.sh restore <timestamp> --yes
   ```
-- Skrip backup default memakai `docker-compose.prod.yml` bila file tersebut ada. Log skrip akan menampilkan file compose yang dipakai dan mengingatkan `USE_DEV_COMPOSE=true` untuk lokal.
+- Skrip backup default memakai `docker-compose.prod.yml` bila file tersebut ada. Log skrip akan menampilkan file compose yang dipakai dan mengingatkan `USE_DEV_COMPOSE=true` untuk lokal. Script mewajibkan `sha256sum` untuk membuat file checksum `backup-<timestamp>.sha256` dan memverifikasinya sebelum restore, memvalidasi timestamp serta isi arsip `storage/` (menolak path absolut, `..`, symlink/hardlink, dan tipe khusus), serta mem-parse `.env` tanpa `source`/evaluasi shell.
 - **Deployment produksi:** lihat `docs/DEPLOYMENT.md` dan `docker-compose.prod.yml`. Di produksi pastikan `SEED_DEMO` nonaktif (`false`), `BETTER_AUTH_SECRET` minimal 32 karakter, dan `ADMIN_DEFAULT_PASSWORD` kuat. `prisma db push` dan seed produksi dijalankan manual setelah backup.
 
 ## Izin Penyimpanan Linux
@@ -260,7 +263,10 @@ Catatan:
   Container berjalan sebagai `uid=1000(node)`. Jalankan `sudo chown -R 1000:1000 storage` di host Linux, lalu restart stack.
 
 - **HTTP 500 sebelum skema siap**
-  Pada Docker Compose pengembangan, entrypoint menunggu DB lalu menjalankan `prisma db push` + seed otomatis. Cek `docker compose ps` dan `docker compose logs app`. Untuk inisialisasi manual gunakan `docker compose exec app npx prisma db push`.
+  Pada Docker Compose pengembangan, entrypoint menunggu DB lalu menjalankan `prisma db push` + seed otomatis. Cek `docker compose ps`, `docker compose logs app`, dan endpoint `/api/health`. Untuk inisialisasi manual gunakan `docker compose exec app npx prisma db push`.
+
+- **Akun baru belum bisa masuk (`Email belum diverifikasi`)**
+  Buka tautan verifikasi yang dikirim ke email terdaftar (Mailpit di lokal: `http://localhost:8025`). Bila email tidak diterima, gunakan tombol `Kirim ulang email verifikasi` di halaman masuk; pastikan `SMTP_HOST`/`SMTP_PORT` dan kredensial SMTP benar. Akun yang dibuat manual oleh admin atau seed sudah berstatus terverifikasi.
 
 - **Warning Next.js `middleware` deprecated → `proxy`**
   Warning ini non-blocking dan sengaja dibiarkan sampai migrasi `middleware.ts` → `proxy` diuji terpisah terhadap perilaku cookie-only auth dan security headers Tahap 3.

@@ -67,9 +67,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const session = await auth.api
-    .getSession({ headers: await headers() })
-    .catch(() => null);
+  let session;
+  try {
+    session = await auth.api.getSession({ headers: await headers() });
+  } catch (error) {
+    console.error("Gagal memeriksa sesi onboarding:", error);
+    return NextResponse.json(
+      { error: "Gagal memeriksa sesi. Coba lagi beberapa saat." },
+      { status: 500 },
+    );
+  }
   if (!session?.user) {
     return NextResponse.json(
       { error: "Silakan masuk terlebih dahulu." },
@@ -78,12 +85,19 @@ export async function POST(request: Request) {
   }
 
   const user = session.user as SessionUserShape;
-  const dbUser = await prisma.user
-    .findUnique({
+  let dbUser;
+  try {
+    dbUser = await prisma.user.findUnique({
       where: { id: user.id },
       select: { role: true, status: true },
-    })
-    .catch(() => null);
+    });
+  } catch (error) {
+    console.error("Gagal memuat akun onboarding:", error);
+    return NextResponse.json(
+      { error: "Gagal memuat data akun. Coba lagi beberapa saat." },
+      { status: 500 },
+    );
+  }
 
   if (!dbUser) {
     return NextResponse.json(
@@ -123,7 +137,8 @@ export async function POST(request: Request) {
       where: { id: user.id },
       data: { onboardingData },
     });
-  } catch {
+  } catch (error) {
+    console.error("Gagal menyimpan jawaban onboarding:", error);
     return NextResponse.json(
       { error: "Gagal menyimpan jawaban onboarding. Coba lagi." },
       { status: 500 },

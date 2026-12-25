@@ -32,11 +32,14 @@ import {
   ARTICLE_SIZE_LABELS,
   CALLOUT_VARIANTS,
   CALLOUT_VARIANT_LABELS,
+  articleMediaKindForPath,
   getArticleAlign,
   getArticleSize,
   getCalloutVariant,
+  normalizeArticleMediaPath,
   type ArticleBlockAlign,
   type ArticleImageSize,
+  type ArticleMediaKindValue,
   type CalloutVariant,
 } from "@/lib/article-media/document";
 import { extractYouTubeEmbedUrl } from "@/lib/article-media/youtube";
@@ -84,6 +87,17 @@ const controlButtonClass =
 
 const controlSelectClass =
   "min-h-9 rounded-lg border border-subtle bg-surface px-2 text-xs text-ink focus:border-ink focus:outline-none";
+
+function articleMediaPreviewUrl(
+  rawPath: unknown,
+  expectedKind: ArticleMediaKindValue,
+) {
+  const normalized = normalizeArticleMediaPath(rawPath);
+  if (!normalized || articleMediaKindForPath(normalized) !== expectedKind) {
+    return null;
+  }
+  return storageFileUrl(normalized);
+}
 
 function formatSlideSize(bytes: number | null | undefined) {
   if (!bytes || bytes <= 0) {
@@ -252,7 +266,7 @@ export function ArticleImageNodeView({
   updateAttributes,
 }: NodeViewProps) {
   const rawSrc = typeof node.attrs.src === "string" ? node.attrs.src : "";
-  const src = storageFileUrl(rawSrc);
+  const src = articleMediaPreviewUrl(rawSrc, "IMAGE");
   const size = getArticleSize(node.attrs.size);
   const align = getArticleAlign(node.attrs.align);
   const caption = typeof node.attrs.caption === "string" ? node.attrs.caption : "";
@@ -311,10 +325,7 @@ export function LegacyImageNodeView({
   selected,
 }: NodeViewProps) {
   const rawSrc = typeof node.attrs.src === "string" ? node.attrs.src : "";
-  const safeSrc =
-    rawSrc.startsWith("http://") || rawSrc.startsWith("https://")
-      ? rawSrc
-      : storageFileUrl(rawSrc);
+  const safeSrc = articleMediaPreviewUrl(rawSrc, "IMAGE");
   const alt =
     typeof node.attrs.alt === "string" && node.attrs.alt.trim()
       ? node.attrs.alt
@@ -359,7 +370,8 @@ export function ArticleVideoNodeView({
   const size = getArticleSize(node.attrs.size);
   const align = getArticleAlign(node.attrs.align);
   const caption = typeof node.attrs.caption === "string" ? node.attrs.caption : "";
-  const localSrc = source === "LOCAL" ? storageFileUrl(rawUrl) : null;
+  const localSrc =
+    source === "LOCAL" ? articleMediaPreviewUrl(rawUrl, "VIDEO") : null;
   const embedUrl =
     source === "YOUTUBE" ? extractYouTubeEmbedUrl(rawUrl) : null;
 
@@ -444,7 +456,7 @@ export function ArticleSlideNodeView({
       : null;
   const allowDownload = node.attrs.allowDownload !== false;
   const caption = typeof node.attrs.caption === "string" ? node.attrs.caption : "";
-  const pdfUrl = storageFileUrl(pdfPath);
+  const pdfUrl = articleMediaPreviewUrl(pdfPath, "SLIDE");
   const size = getArticleSize(node.attrs.size);
   const align = getArticleAlign(node.attrs.align);
   const sizeLabel = formatSlideSize(fileSizeBytes);

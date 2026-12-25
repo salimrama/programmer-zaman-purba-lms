@@ -34,7 +34,7 @@ const PACKAGE_FAQS = [
   {
     question: "Bisakah saya membeli paket setelah membeli satu kelas?",
     answer:
-      "Bisa, tetapi pembelian kelas sebelumnya tidak otomatis mengurangi harga paket. Hubungi admin sebelum membayar bila ingin menanyakan pilihan terbaik.",
+      "Tidak. Paket belum bisa dipesan jika salah satu kelas di dalamnya sudah kamu miliki dengan akses aktif atau masih tertahan di pesanan lain yang menunggu pembayaran atau verifikasi. Selesaikan atau batalkan pesanan tersebut, lalu pilih kelas satuan lain di katalog.",
   },
 ];
 

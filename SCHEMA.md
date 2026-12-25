@@ -313,6 +313,7 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `status` (`EnrollmentStatus @default(ACTIVE)`)
   - `progressPercent` (`Int @default(0)`)
   - `completedAt` (`DateTime?`)
+  - `resetAt` (`DateTime?`) — Waktu reset progres saat re-enroll setelah `REVOKED`; menjadi batas bawah `QuizAttempt.createdAt` yang dihitung untuk eligibility sertifikat baru
   - `lastAccessedAt` (`DateTime?`)
   - `createdAt` (`DateTime @default(now())`)
   - `@@unique([userId, courseId])`
@@ -349,8 +350,13 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `id`, `certificateCode @unique`, `userId`, `courseId`, `pdfPath`, `imagePath?`, `mimeType?`, `issuedAt`
   - `revokedAt` (`DateTime?`) — diisi saat akses sertifikat dicabut (mis. refund `COMPLETED`); record dipertahankan sebagai riwayat
   - `activeKey` (`String? @unique`) — `${userId}:${courseId}` untuk sertifikat aktif; `null` setelah dicabut
-  - `@@index([userId, courseId])`, `@@index([courseId])`; beberapa record riwayat diperbolehkan untuk user+course yang sama, dengan satu aktif (`activeKey`)
-  - `pdfPath` berisi path PNG yang sama dengan `imagePath` untuk sertifikat baru; record lama tetap PDF
+  - `certificateTemplateId` (`String?`) — relasi opsional ke `CertificateTemplate` (`onDelete: SetNull`) untuk mencatat pemakaian template pada sertifikat historis
+  - `templateSnapshot` (`Json?`) — snapshot template saat sertifikat diterbitkan (`id`, `name`, `bgImagePath`, `bgWidth`, `bgHeight`, `layoutConfig`)
+  - `metadataSnapshot` (`Json?`) — snapshot metadata saat sertifikat diterbitkan (`studentName`, `courseTitle`, `certificateCode`, `issuedAt`)
+  - `archiveHistory` (`Json?`) — array riwayat arsip saat `Regenerate` (metadata, template, path, mime, dan `issuedAt` sebelumnya); record dan file arsip lama tidak ditimpa
+  - Relasi: `user`, `course`, `certificateTemplate?`; `@@index([userId, courseId])`, `@@index([courseId])`, `@@index([certificateTemplateId])`
+  - Beberapa record riwayat diperbolehkan untuk user+course yang sama, dengan satu aktif (`activeKey`)
+  - `pdfPath` berisi path PNG yang sama dengan `imagePath` untuk sertifikat baru; file hasil regenerasi memakai path berversi `certificates/{safeCode}-v{n}.png`, sedangkan record lama tetap dapat berupa PDF
 - **`CertificateTemplate`** (tabel baru, additive):
   - `id` (`String @id @default(cuid())`)
   - `name` (`String`)
@@ -360,6 +366,7 @@ Model berikut dipakai langsung oleh `better-auth` / generator nomor urut (`src/l
   - `isDefault` (`Boolean @default(false)`)
   - `createdAt` (`DateTime @default(now())`), `updatedAt` (`DateTime @updatedAt`)
   - `courses` (`Course[]`) — Relasi one-to-many: satu template dapat dipakai lintas kelas, dan setiap kelas hanya memiliki satu `Course.certificateTemplateId` nullable. Saat relasi berubah, `hasCertificateTemplate` disinkronkan dengan `Boolean(certificateTemplateId)` dalam transaksi yang sama.
+  - `certificates` (`Certificate[]`) — Relasi riwayat pemakaian template oleh sertifikat; penghapusan template ditolak `409` bila masih dipakai kelas `PUBLISHED` atau direferensikan sertifikat historis (`certificateTemplateId`).
 
 ### 3.7 Forum Tanya-Jawab, Notifikasi, Kontak Admin, Audit Log & Email
 - **`ForumThread`**:

@@ -25,6 +25,10 @@ import type {
 } from "@/components/player/types";
 import { prisma } from "@/lib/db";
 import { getQuizDurationMinutes } from "@/lib/quiz-config";
+import {
+  CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
+  isQuizScorePassing,
+} from "@/lib/learning-rules";
 import { cn } from "@/lib/utils";
 import {
   formatDurationText,
@@ -52,13 +56,23 @@ interface FlatMaterial {
   slidePageCount: number | null;
   slideFileSizeBytes: number | null;
   quizQuestionCount: number;
+  quizVersion: number;
   chapterId: string;
   chapterTitle: string;
   chapterNumber: number;
   position: number;
   index: number;
+  isRequired: boolean;
   isCompleted: boolean;
   isLocked: boolean;
+}
+
+interface QuizSummaryItem {
+  materialId: string;
+  title: string;
+  bestScore: number | null;
+  passed: boolean;
+  hasQuestions: boolean;
 }
 
 function buildMaterialMeta(material: FlatMaterial, totalMaterials: number) {
@@ -86,6 +100,8 @@ function buildMaterialMeta(material: FlatMaterial, totalMaterials: number) {
       parts.push(
         `${material.quizQuestionCount} soal · ${getQuizDurationMinutes(material.quizQuestionCount)} menit`,
       );
+    } else {
+      parts.push("Belum ada soal");
     }
   }
   return parts.join(" · ");
@@ -146,6 +162,7 @@ export default async function BelajarPage({
       status: true,
       progressPercent: true,
       completedAt: true,
+      resetAt: true,
       lastAccessedAt: true,
       createdAt: true,
     },
@@ -195,12 +212,17 @@ export default async function BelajarPage({
   const completedSet = new Set(progressRows.map((row) => row.materialId));
 
   const flatMaterials: FlatMaterial[] = [];
+  let previousRequiredMaterialId: string | null = null;
   for (const [chapterIndex, chapter] of course.chapters.entries()) {
     for (const material of chapter.materials) {
       const index = flatMaterials.length;
+      const quizQuestionCount = material._count.quizQuestions;
+      const isRequired = !(
+        material.type === "QUIZ" && quizQuestionCount === 0
+      );
       const isLocked =
-        index > 0 &&
-        !completedSet.has(flatMaterials[index - 1]?.id ?? "");
+        previousRequiredMaterialId !== null &&
+        !completedSet.has(previousRequiredMaterialId);
       flatMaterials.push({
         id: material.id,
         title: material.title,
@@ -216,20 +238,28 @@ export default async function BelajarPage({
         slidePdfPath: material.slidePdfPath,
         slidePageCount: material.slidePageCount,
         slideFileSizeBytes: material.slideFileSizeBytes,
-        quizQuestionCount: material._count.quizQuestions,
+        quizQuestionCount,
+        quizVersion: material.quizVersion,
         chapterId: chapter.id,
         chapterTitle: chapter.title,
         chapterNumber: chapterIndex + 1,
         position: index + 1,
         index,
-        isCompleted: completedSet.has(material.id),
+        isRequired,
+        isCompleted: isRequired && completedSet.has(material.id),
         isLocked,
       });
+      if (isRequired) {
+        previousRequiredMaterialId = material.id;
+      }
     }
   }
 
-  const totalMaterials = flatMaterials.length;
-  const completedMaterials = flatMaterials.filter(
+  const requiredMaterials = flatMaterials.filter(
+    (material) => material.isRequired,
+  );
+  const totalMaterials = requiredMaterials.length;
+  const completedMaterials = requiredMaterials.filter(
     (material) => material.isCompleted,
   ).length;
   const progressPercent =
@@ -242,6 +272,59 @@ export default async function BelajarPage({
   const courseCompleted =
     totalMaterials > 0 && completedMaterials === totalMaterials;
 
+  const quizMaterials = flatMaterials.filter(
+    (material) => material.type === "QUIZ",
+  );
+  const quizAttempts =
+    quizMaterials.length > 0
+      ? await prisma.quizAttempt.findMany({
+          where: {
+            userId: user.id,
+            materialId: {
+              in: quizMaterials.map((material) => material.id),
+            },
+            ...(enrollment.resetAt
+              ? { createdAt: { gte: enrollment.resetAt } }
+              : {}),
+          },
+          select: {
+            materialId: true,
+            scorePercent: true,
+            quizVersion: true,
+          },
+        })
+      : [];
+  const bestScoreByQuizMaterial = new Map<string, number>();
+  const quizVersionByMaterial = new Map(
+    quizMaterials.map((material) => [material.id, material.quizVersion]),
+  );
+  for (const attempt of quizAttempts) {
+    const currentVersion = quizVersionByMaterial.get(attempt.materialId);
+    if (
+      currentVersion === undefined ||
+      attempt.quizVersion !== currentVersion
+    ) {
+      continue;
+    }
+    const previousBest = bestScoreByQuizMaterial.get(attempt.materialId);
+    if (previousBest === undefined || attempt.scorePercent > previousBest) {
+      bestScoreByQuizMaterial.set(attempt.materialId, attempt.scorePercent);
+    }
+  }
+  const quizSummary: QuizSummaryItem[] = quizMaterials.map((material) => {
+    const hasQuestions = material.quizQuestionCount > 0;
+    const bestScore = hasQuestions
+      ? (bestScoreByQuizMaterial.get(material.id) ?? null)
+      : null;
+    return {
+      materialId: material.id,
+      title: material.title,
+      bestScore,
+      passed: bestScore !== null && isQuizScorePassing(bestScore),
+      hasQuestions,
+    };
+  });
+
   const requestedId = Array.isArray(materi) ? materi[0] : materi;
   const requestedMaterial = requestedId
     ? flatMaterials.find((material) => material.id === requestedId)
@@ -249,6 +332,10 @@ export default async function BelajarPage({
 
   const activeMaterial: FlatMaterial | null =
     requestedMaterial ??
+    flatMaterials.find(
+      (material) =>
+        material.isRequired && !material.isCompleted && !material.isLocked,
+    ) ??
     flatMaterials.find(
       (material) => !material.isCompleted && !material.isLocked,
     ) ??
@@ -535,9 +622,8 @@ export default async function BelajarPage({
                       </h2>
                       <p className="mt-1 text-xs text-muted">
                         {activeMaterial.quizQuestionCount > 0
-                          ? `${activeMaterial.quizQuestionCount} soal · Batas waktu ${getQuizDurationMinutes(activeMaterial.quizQuestionCount)} menit`
-                          : "Belum ada soal"}{" "}
-                        · Pilih satu jawaban yang paling tepat.
+                          ? `${activeMaterial.quizQuestionCount} soal · Batas waktu ${getQuizDurationMinutes(activeMaterial.quizQuestionCount)} menit · Pilih satu jawaban yang paling tepat.`
+                          : "Kuis ini belum memiliki soal. Admin perlu menambahkan soal terlebih dahulu; kamu dapat melanjutkan ke materi berikutnya."}
                       </p>
                     </div>
                     <QuizPlayer
@@ -620,6 +706,74 @@ export default async function BelajarPage({
               <p className="mt-2 text-xs text-muted">
                 {completedMaterials} dari {totalMaterials} materi selesai
               </p>
+            </section>
+
+            <section
+              aria-labelledby="syarat-sertifikat-heading"
+              className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2
+                  id="syarat-sertifikat-heading"
+                  className="text-sm font-semibold text-ink"
+                >
+                  Syarat sertifikat
+                </h2>
+                <span className="inline-flex min-h-7 items-center rounded-full border border-ink bg-sand px-2.5 text-[11px] font-semibold text-ink">
+                  Target {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-muted">
+                Selesaikan semua materi dan capai skor terbaik setiap kuis
+                minimal {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%.
+              </p>
+              {quizSummary.length === 0 ? (
+                <p className="mt-3 text-xs text-muted">
+                  Kelas ini tidak memiliki kuis. Sertifikat tersedia setelah
+                  seluruh materi selesai.
+                </p>
+              ) : (
+                <ul className="mt-3 space-y-2">
+                  {quizSummary.map((quiz) => (
+                    <li
+                      key={quiz.materialId}
+                      className="rounded-xl border border-subtle bg-cream px-3 py-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 text-xs font-medium text-ink">
+                          {quiz.title}
+                        </p>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                            !quiz.hasQuestions
+                              ? "bg-sand text-muted"
+                              : quiz.passed
+                                ? "bg-[#e3f1d8] text-[#265c2b]"
+                                : "bg-[#f7dcd8] text-[#a6261e]",
+                          )}
+                        >
+                          {!quiz.hasQuestions
+                            ? "Belum ada soal"
+                            : quiz.passed
+                              ? "Memenuhi target"
+                              : "Belum memenuhi target"}
+                        </span>
+                      </div>
+                      {quiz.hasQuestions && (
+                        <p className="mt-1 text-[11px] text-muted">
+                          Skor terbaik:{" "}
+                          <strong className="font-semibold text-ink">
+                            {quiz.bestScore === null
+                              ? "Belum dikerjakan"
+                              : `${quiz.bestScore}%`}
+                          </strong>
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
 
             <CourseOutline

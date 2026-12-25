@@ -67,13 +67,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const session = await auth.api
-    .getSession({ headers: await headers() })
-    .catch(() => null);
-  const userId =
-    session?.user && typeof session.user.id === "string"
-      ? session.user.id
-      : null;
+  let userId: string | null = null;
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    userId =
+      session?.user && typeof session.user.id === "string"
+        ? session.user.id
+        : null;
+  } catch (error) {
+    console.error("Gagal membaca sesi pada form kontak:", error);
+  }
 
   try {
     await prisma.supportMessage.create({
@@ -86,7 +89,8 @@ export async function POST(request: Request) {
         isResolved: false,
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("Gagal menyimpan pesan kontak:", error);
     return NextResponse.json(
       { error: "Pesan gagal disimpan. Coba lagi beberapa saat." },
       { status: 500 },

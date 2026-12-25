@@ -129,11 +129,32 @@ export const auth = betterAuth({
   advanced: {
     useSecureCookies,
   },
+  emailVerification: {
+    sendOnSignUp: true,
+    sendOnSignIn: true,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }) => {
+      try {
+        const result = await sendTemplateEmail("email_verification", user.email, {
+          name: user.name ?? "",
+          verifyUrl: url,
+        });
+        if (!result.success) {
+          console.error("[auth] Gagal mengantrekan email verifikasi.");
+        }
+      } catch (error) {
+        console.error(
+          "[auth] Gagal memproses email verifikasi:",
+          error instanceof Error ? error.message : "kesalahan tidak diketahui",
+        );
+      }
+    },
+  },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
     maxPasswordLength: 128,
-    requireEmailVerification: false,
+    requireEmailVerification: true,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, token }, request) => {
       const baseUrl = getAppBaseUrl(request);

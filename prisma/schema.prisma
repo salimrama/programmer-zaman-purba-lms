@@ -478,6 +478,7 @@ model Enrollment {
   status          EnrollmentStatus @default(ACTIVE)
   progressPercent Int              @default(0)
   completedAt     DateTime?
+  resetAt         DateTime?
   lastAccessedAt  DateTime?
   createdAt       DateTime         @default(now())
 
@@ -555,15 +556,21 @@ model Certificate {
   pdfPath         String
   imagePath       String?
   mimeType        String?
-  issuedAt        DateTime @default(now())
-  revokedAt       DateTime?
-  activeKey       String?  @unique
+  issuedAt                DateTime   @default(now())
+  revokedAt               DateTime?
+  activeKey               String?    @unique
+  certificateTemplateId   String?
+  templateSnapshot        Json?
+  metadataSnapshot        Json?
+  archiveHistory          Json?
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course              Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
 
   @@index([userId, courseId])
   @@index([courseId])
+  @@index([certificateTemplateId])
   @@map("certificate")
 }
 
@@ -578,7 +585,8 @@ model CertificateTemplate {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  courses Course[]
+  courses      Course[]
+  certificates Certificate[]
 
   @@map("certificate_template")
 }

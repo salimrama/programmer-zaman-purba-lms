@@ -1,8 +1,12 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { sendTemplateEmail } from "@/lib/mailer";
 import { generateCertificateCode } from "@/lib/sequence";
-import { saveCertificateImagePng } from "@/lib/pdf/certificate";
+import {
+  buildCertificateMetadataSnapshot,
+  buildCertificateTemplateSnapshot,
+  saveCertificateImagePng,
+} from "@/lib/pdf/certificate";
 import { deleteStorageFile } from "@/lib/storage";
 import {
   CERTIFICATE_MIN_QUIZ_SCORE_PERCENT,
@@ -67,42 +71,32 @@ export interface CertificateEligibility {
   eligible: boolean;
 }
 
+// Materi kuis lama tanpa soal tidak dapat dikerjakan; karenanya tidak
+// dihitung sebagai syarat progres maupun skor agar kelas tidak macet permanen.
+export const REQUIRED_MATERIAL_WHERE = {
+  OR: [{ type: { not: "QUIZ" } }, { quizQuestions: { some: {} } }],
+} satisfies Prisma.MaterialWhereInput;
+
 export async function getCertificateEligibility(
   db: Prisma.TransactionClient,
   input: {
     userId: string;
     courseId: string;
     enrollmentId: string;
+    resetAt?: Date | null;
   },
 ): Promise<CertificateEligibility> {
-  const totalMaterials = await db.material.count({
+  const requiredMaterials = await db.material.findMany({
     where: {
       chapter: {
         courseId: input.courseId,
       },
-    },
-  });
-  const completedMaterials = await db.materialProgress.count({
-    where: {
-      enrollmentId: input.enrollmentId,
-      isCompleted: true,
-      material: {
-        chapter: {
-          courseId: input.courseId,
-        },
-      },
-    },
-  });
-  const quizMaterials = await db.material.findMany({
-    where: {
-      type: "QUIZ",
-      chapter: {
-        courseId: input.courseId,
-      },
+      ...REQUIRED_MATERIAL_WHERE,
     },
     select: {
       id: true,
       title: true,
+      type: true,
       order: true,
       quizVersion: true,
       chapter: {
@@ -112,21 +106,47 @@ export async function getCertificateEligibility(
       },
     },
   });
-  const attempts = await db.quizAttempt.findMany({
-    where: {
-      userId: input.userId,
-      material: {
-        chapter: {
-          courseId: input.courseId,
-        },
-      },
-    },
-    select: {
-      materialId: true,
-      scorePercent: true,
-      quizVersion: true,
-    },
-  });
+  const requiredMaterialIds = requiredMaterials.map((material) => material.id);
+  const totalMaterials = requiredMaterials.length;
+  const completedMaterials =
+    requiredMaterialIds.length > 0
+      ? await db.materialProgress.count({
+          where: {
+            enrollmentId: input.enrollmentId,
+            isCompleted: true,
+            materialId: { in: requiredMaterialIds },
+          },
+        })
+      : 0;
+
+  let resetAt = input.resetAt;
+  if (resetAt === undefined) {
+    const enrollment = await db.enrollment.findUnique({
+      where: { id: input.enrollmentId },
+      select: { resetAt: true },
+    });
+    resetAt = enrollment?.resetAt ?? null;
+  }
+
+  const quizMaterials = requiredMaterials.filter(
+    (material) => material.type === "QUIZ",
+  );
+  const quizMaterialIds = quizMaterials.map((material) => material.id);
+  const attempts =
+    quizMaterialIds.length > 0
+      ? await db.quizAttempt.findMany({
+          where: {
+            userId: input.userId,
+            materialId: { in: quizMaterialIds },
+            ...(resetAt ? { createdAt: { gte: resetAt } } : {}),
+          },
+          select: {
+            materialId: true,
+            scorePercent: true,
+            quizVersion: true,
+          },
+        })
+      : [];
 
   const quizVersionByMaterial = new Map(
     quizMaterials.map((material) => [material.id, material.quizVersion]),
@@ -214,7 +234,11 @@ export async function assertMaterialAccessible(
                 select: {
                   materials: {
                     orderBy: { order: "asc" },
-                    select: { id: true },
+                    select: {
+                      id: true,
+                      type: true,
+                      _count: { select: { quizQuestions: true } },
+                    },
                   },
                 },
               },
@@ -251,19 +275,32 @@ export async function assertMaterialAccessible(
     throw new ApiError("Kamu tidak memiliki akses aktif ke kelas ini", 403);
   }
 
-  const flatMaterialIds = material.chapter.course.chapters.flatMap((chapter) =>
-    chapter.materials.map((item) => item.id),
+  const flatMaterials = material.chapter.course.chapters.flatMap((chapter) =>
+    chapter.materials.map((item) => ({
+      id: item.id,
+      isRequired: !(
+        item.type === "QUIZ" && item._count.quizQuestions === 0
+      ),
+    })),
   );
-  const materialIndex = flatMaterialIds.indexOf(material.id);
-  const totalMaterials = flatMaterialIds.length;
+  const materialIndex = flatMaterials.findIndex(
+    (item) => item.id === material.id,
+  );
+  const totalMaterials = flatMaterials.filter((item) => item.isRequired).length;
+  let previousRequiredId: string | null = null;
+  for (let index = materialIndex - 1; index >= 0; index -= 1) {
+    if (flatMaterials[index]?.isRequired) {
+      previousRequiredId = flatMaterials[index].id;
+      break;
+    }
+  }
 
-  if (materialIndex > 0) {
-    const previousMaterialId = flatMaterialIds[materialIndex - 1];
+  if (previousRequiredId) {
     const previousProgress = await prisma.materialProgress.findUnique({
       where: {
         enrollmentId_materialId: {
           enrollmentId: enrollment.id,
-          materialId: previousMaterialId,
+          materialId: previousRequiredId,
         },
       },
       select: { isCompleted: true },
@@ -318,24 +355,27 @@ export async function recalculateEnrollmentProgress(
     throw new ApiError("Data akses kelas tidak ditemukan", 404);
   }
 
-  const totalMaterials = await tx.material.count({
+  const requiredMaterials = await tx.material.findMany({
     where: {
       chapter: {
         courseId: enrollment.courseId,
       },
+      ...REQUIRED_MATERIAL_WHERE,
     },
+    select: { id: true },
   });
-  const completedMaterials = await tx.materialProgress.count({
-    where: {
-      enrollmentId: enrollment.id,
-      isCompleted: true,
-      material: {
-        chapter: {
-          courseId: enrollment.courseId,
-        },
-      },
-    },
-  });
+  const requiredMaterialIds = requiredMaterials.map((material) => material.id);
+  const totalMaterials = requiredMaterialIds.length;
+  const completedMaterials =
+    requiredMaterialIds.length > 0
+      ? await tx.materialProgress.count({
+          where: {
+            enrollmentId: enrollment.id,
+            isCompleted: true,
+            materialId: { in: requiredMaterialIds },
+          },
+        })
+      : 0;
 
   const progressPercent =
     totalMaterials > 0
@@ -366,6 +406,68 @@ export async function recalculateEnrollmentProgress(
     totalMaterials,
     completedAt: updated.completedAt,
   };
+}
+
+export async function recalculateCourseEnrollments(
+  tx: Prisma.TransactionClient,
+  courseId: string,
+): Promise<{ updated: number; totalMaterials: number }> {
+  const requiredMaterials = await tx.material.findMany({
+    where: {
+      chapter: {
+        courseId,
+      },
+      ...REQUIRED_MATERIAL_WHERE,
+    },
+    select: { id: true },
+  });
+  const requiredMaterialIds = requiredMaterials.map((material) => material.id);
+  const totalMaterials = requiredMaterialIds.length;
+  const enrollments = await tx.enrollment.findMany({
+    where: { courseId },
+    select: { id: true, completedAt: true },
+  });
+  if (enrollments.length === 0) {
+    return { updated: 0, totalMaterials };
+  }
+
+  const completedGroups =
+    requiredMaterialIds.length > 0
+      ? await tx.materialProgress.groupBy({
+          by: ["enrollmentId"],
+          where: {
+            enrollmentId: { in: enrollments.map((enrollment) => enrollment.id) },
+            isCompleted: true,
+            materialId: { in: requiredMaterialIds },
+          },
+          _count: { _all: true },
+        })
+      : [];
+  const completedByEnrollment = new Map(
+    completedGroups.map((group) => [group.enrollmentId, group._count._all]),
+  );
+  const completedAtFallback = new Date();
+
+  for (const enrollment of enrollments) {
+    const completedMaterials = completedByEnrollment.get(enrollment.id) ?? 0;
+    const progressPercent =
+      totalMaterials > 0
+        ? Math.min(100, Math.round((completedMaterials / totalMaterials) * 100))
+        : 0;
+    const completedAt =
+      progressPercent === 100 && totalMaterials > 0
+        ? (enrollment.completedAt ?? completedAtFallback)
+        : enrollment.completedAt;
+    await tx.enrollment.update({
+      where: { id: enrollment.id },
+      data: {
+        progressPercent,
+        completedAt,
+      },
+    });
+  }
+
+  return { updated: enrollments.length, totalMaterials };
 }
 
 const CERTIFICATE_RECORD_SELECT = {
@@ -445,6 +547,7 @@ export async function issueCertificateIfMissing(
           courseId: true,
           status: true,
           completedAt: true,
+          resetAt: true,
         },
       });
 
@@ -477,6 +580,8 @@ export async function issueCertificateIfMissing(
           hasCertificateTemplate: true,
           certificateTemplate: {
             select: {
+              id: true,
+              name: true,
               bgImagePath: true,
               bgWidth: true,
               bgHeight: true,
@@ -502,6 +607,7 @@ export async function issueCertificateIfMissing(
         userId,
         courseId,
         enrollmentId: enrollment.id,
+        resetAt: enrollment.resetAt,
       });
 
       if (!eligibility.materialsCompleted) {
@@ -535,12 +641,24 @@ export async function issueCertificateIfMissing(
       const issuedAt = new Date();
       const certPrefix = course.certPrefix.trim() || "PZP-KLS";
       const certificateCode = await generateCertificateCode(certPrefix, { tx });
+      const templateSnapshot = course.certificateTemplate
+        ? buildCertificateTemplateSnapshot(course.certificateTemplate)
+        : null;
+      const metadataSnapshot = buildCertificateMetadataSnapshot({
+        studentName: user.name,
+        courseTitle: course.title,
+        certificateCode,
+        issuedAt,
+      });
 
       return {
         kind: "ready" as const,
         issuedAt,
         certificateCode,
         certificateTemplate: course.certificateTemplate ?? null,
+        certificateTemplateId: course.certificateTemplate?.id ?? null,
+        templateSnapshot,
+        metadataSnapshot,
         completionSnapshot: {
           userId,
           courseId,
@@ -616,6 +734,13 @@ export async function issueCertificateIfMissing(
             mimeType: saved.mimeType,
             issuedAt: prepared.issuedAt,
             activeKey: `${userId}:${courseId}`,
+            certificateTemplateId: prepared.certificateTemplateId,
+            templateSnapshot: prepared.templateSnapshot
+              ? (prepared.templateSnapshot as unknown as Prisma.InputJsonValue)
+              : Prisma.DbNull,
+            metadataSnapshot:
+              prepared.metadataSnapshot as unknown as Prisma.InputJsonValue,
+            archiveHistory: [] as unknown as Prisma.InputJsonValue,
           },
           select: CERTIFICATE_RECORD_SELECT,
         });

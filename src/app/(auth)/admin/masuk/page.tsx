@@ -40,9 +40,7 @@ async function AdminMasukContent({ searchParams }: AdminMasukPageProps) {
     : params.alasan;
   const safeNext = getSafeNextPath(nextValue);
 
-  const session = await auth.api
-    .getSession({ headers: await headers() })
-    .catch(() => null);
+  const session = await auth.api.getSession({ headers: await headers() });
   if (session?.user) {
     const user = session.user as SessionUserShape;
     if (

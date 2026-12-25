@@ -13,6 +13,7 @@ import { chapterUpdateSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { requireSameOrigin } from "@/lib/security/http";
 import { prisma } from "@/lib/db";
+import { recalculateCourseEnrollments } from "@/app/api/learning/_lib/learning";
 
 export async function PATCH(
   request: Request,
@@ -97,7 +98,7 @@ export async function DELETE(
       const chapter = await tx.chapter.findUnique({
         where: { id },
         include: {
-          course: { select: { title: true } },
+          course: { select: { id: true, title: true } },
           materials: {
             select: {
               videoPathOrUrl: true,
@@ -139,6 +140,7 @@ export async function DELETE(
       }
 
       await tx.chapter.delete({ where: { id } });
+      await recalculateCourseEnrollments(tx, chapter.course.id);
       await createAuditLog(
         {
           actorId: admin.id,
@@ -149,6 +151,9 @@ export async function DELETE(
         tx,
       );
       return filePaths;
+    }, {
+      timeout: 20_000,
+      maxWait: 5_000,
     });
 
     await cleanupUnreferencedFiles(files);

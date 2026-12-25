@@ -82,12 +82,11 @@ export async function POST(
     return jsonError("Ukuran unggahan terlalu besar. Maksimal 2 MB.", 413);
   }
 
-  const initialOrder = await prisma.order.findUnique({
-    where: { invoiceNumber: invoice },
+  const initialOrder = await prisma.order.findFirst({
+    where: { invoiceNumber: invoice, userId: student.id },
     select: {
       id: true,
       invoiceNumber: true,
-      userId: true,
       status: true,
       totalAmount: true,
     },
@@ -95,9 +94,6 @@ export async function POST(
 
   if (!initialOrder) {
     return jsonError("Pesanan tidak ditemukan.", 404);
-  }
-  if (initialOrder.userId !== student.id) {
-    return jsonError("Kamu tidak memiliki akses ke pesanan ini.", 403);
   }
 
   if (!ALLOWED_UPLOAD_STATUSES.has(initialOrder.status)) {
@@ -209,7 +205,6 @@ export async function POST(
         select: {
           id: true,
           invoiceNumber: true,
-          userId: true,
           status: true,
           expiresAt: true,
           paymentProofPath: true,
@@ -219,12 +214,6 @@ export async function POST(
 
       if (!current) {
         throw new ProofUploadError("Pesanan tidak ditemukan.", 404);
-      }
-      if (current.userId !== student.id) {
-        throw new ProofUploadError(
-          "Kamu tidak memiliki akses ke pesanan ini.",
-          403,
-        );
       }
 
       const freshNow = new Date();

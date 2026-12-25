@@ -40,7 +40,11 @@ export default async function KelasSayaPage() {
               id: true,
               materials: {
                 orderBy: { order: "asc" },
-                select: { id: true },
+                select: {
+                  id: true,
+                  type: true,
+                  _count: { select: { quizQuestions: true } },
+                },
               },
             },
           },
@@ -62,19 +66,29 @@ export default async function KelasSayaPage() {
   const items: KelasSayaCardItem[] = sortedEnrollments.map((enrollment) => {
     const course = enrollment.course;
     const materials = course.chapters.flatMap((chapter) => chapter.materials);
-    const totalMaterials = materials.length;
+    const requiredMaterials = materials.filter(
+      (material) =>
+        material.type !== "QUIZ" || material._count.quizQuestions > 0,
+    );
+    const totalMaterials = requiredMaterials.length;
     const completedSet = new Set(
       enrollment.materialProgresses.map((progress) => progress.materialId),
     );
-    const completedMaterials = materials.filter((material) =>
+    const completedMaterials = requiredMaterials.filter((material) =>
       completedSet.has(material.id),
     ).length;
+    const progressPercent =
+      totalMaterials > 0
+        ? Math.min(
+            100,
+            Math.round((completedMaterials / totalMaterials) * 100),
+          )
+        : 0;
     const isCompleted =
-      enrollment.progressPercent >= 100 ||
-      enrollment.completedAt !== null ||
-      (totalMaterials > 0 && completedMaterials === totalMaterials);
+      totalMaterials > 0 && completedMaterials === totalMaterials;
     const activeMaterial =
-      materials.find((material) => !completedSet.has(material.id)) ??
+      requiredMaterials.find((material) => !completedSet.has(material.id)) ??
+      requiredMaterials[0] ??
       materials[0] ??
       null;
 
@@ -84,13 +98,21 @@ export default async function KelasSayaPage() {
         ? `/belajar/${course.slug}?materi=${activeMaterial.id}`
         : `/belajar/${course.slug}`;
 
+    const lastAccessedAfterReset =
+      enrollment.lastAccessedAt &&
+      (!enrollment.resetAt || enrollment.lastAccessedAt >= enrollment.resetAt)
+        ? enrollment.lastAccessedAt
+        : null;
     const lastActivityLabel = isCompleted
       ? `Selesai ${formatDateId(
-          enrollment.completedAt ?? enrollment.lastAccessedAt ?? enrollment.createdAt,
+          enrollment.completedAt ??
+            lastAccessedAfterReset ??
+            enrollment.resetAt ??
+            enrollment.createdAt,
           { day: "numeric", month: "short", year: "numeric" },
         )}`
-      : enrollment.lastAccessedAt
-        ? `Terakhir dibuka ${formatRelativeTimeId(enrollment.lastAccessedAt)}`
+      : lastAccessedAfterReset
+        ? `Terakhir dibuka ${formatRelativeTimeId(lastAccessedAfterReset)}`
         : "Belum dimulai";
 
     const theme = (
@@ -109,7 +131,7 @@ export default async function KelasSayaPage() {
       theme,
       totalMaterials,
       completedMaterials,
-      progressPercent: Math.min(100, Math.max(0, enrollment.progressPercent)),
+      progressPercent,
       isCompleted,
       lastActivityLabel,
       actionHref,

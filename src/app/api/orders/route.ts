@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { createNotification } from "@/lib/notify";
-import { getPaymentGateway } from "@/lib/payment";
+import { sendTemplateEmail } from "@/lib/mailer";
+import { getPaymentGateway, type PaymentInstruction } from "@/lib/payment";
 import { checkProductAccess } from "@/lib/payment/access";
+import { activateOrderEnrollments } from "@/lib/payment/enrollments";
 import { findOrderConflict } from "@/lib/order-conflicts";
 import { validateCouponForProduct } from "@/lib/payment/coupon";
 import { jsonError } from "@/lib/payment/http";
@@ -74,6 +76,19 @@ class OrderError extends Error {
   }
 }
 
+interface CreateOrderResult {
+  order: {
+    id: string;
+    invoiceNumber: string;
+    status: string;
+    totalAmount: number;
+    expiresAt: Date;
+  };
+  paymentInstruction: PaymentInstruction | null;
+  productName: string;
+  isFreeOrder: boolean;
+}
+
 export async function POST(request: Request) {
   const originError = requireSameOrigin(request);
   if (originError) {
@@ -98,6 +113,12 @@ export async function POST(request: Request) {
   }
   if (student.status !== "ACTIVE") {
     return jsonError("Akun kamu tidak aktif. Hubungi admin untuk bantuan.", 403);
+  }
+  if (student.role !== "STUDENT") {
+    return jsonError(
+      "Hanya akun siswa yang dapat melakukan pembelian.",
+      403,
+    );
   }
 
   const bodyResult = await readJsonBodyLimited(request, 64 * 1024);
@@ -133,7 +154,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx): Promise<CreateOrderResult> => {
       await tx.$queryRaw`
         SELECT id FROM "user" WHERE id = ${student.id} FOR UPDATE
       `;
@@ -271,6 +292,117 @@ export async function POST(request: Request) {
         product.title,
       );
 
+      if (totalAmount === 0) {
+        if (couponId) {
+          const lockedCoupons = await tx.$queryRaw<
+            Array<{ id: string; usedCount: number; maxUsage: number }>
+          >`
+            SELECT id, "usedCount", "maxUsage" FROM "coupon"
+            WHERE id = ${couponId} FOR UPDATE
+          `;
+          const lockedCoupon = lockedCoupons[0];
+          if (
+            !lockedCoupon ||
+            lockedCoupon.usedCount >= lockedCoupon.maxUsage
+          ) {
+            throw new OrderError(
+              "Kuota kupon sudah habis. Silakan buat pesanan tanpa kupon.",
+              409,
+            );
+          }
+        }
+
+        const timelineLogs = appendTimelineLog(
+          [],
+          {
+            event: "Pesanan dibuat",
+            timestamp: now.toISOString(),
+            note: `Pesanan untuk ${productLabel} berhasil dibuat.`,
+          },
+          {
+            event: "Pesanan aktif otomatis",
+            timestamp: now.toISOString(),
+            note: "Pesanan gratis/aktif otomatis tanpa transfer.",
+          },
+        );
+
+        const order = await tx.order.create({
+          data: {
+            invoiceNumber,
+            userId: student.id,
+            courseId:
+              product.productType === "course" ? product.productId : null,
+            packageId:
+              product.productType === "package" ? product.productId : null,
+            bankAccountId: bankAccount.id,
+            couponId,
+            subtotal: product.regularPrice,
+            productDiscount: product.productDiscount,
+            couponDiscount,
+            totalAmount,
+            status: "APPROVED",
+            expiresAt,
+            verifiedAt: now,
+            verifiedById: null,
+            timelineLogs,
+            createdAt: now,
+          },
+          select: {
+            id: true,
+            invoiceNumber: true,
+            status: true,
+            totalAmount: true,
+            expiresAt: true,
+          },
+        });
+
+        if (product.courses.length > 0) {
+          await tx.orderCourse.createMany({
+            data: product.courses.map((course, index) => ({
+              orderId: order.id,
+              courseId: course.courseId,
+              orderIndex: index + 1,
+              titleSnapshot: course.title,
+              priceSnapshot: course.effectivePrice,
+              createdAt: now,
+            })),
+            skipDuplicates: true,
+          });
+        }
+
+        await activateOrderEnrollments({
+          tx,
+          userId: student.id,
+          courseIds: product.courseIds,
+          orderId: order.id,
+          now,
+        });
+
+        if (couponId) {
+          await tx.coupon.update({
+            where: { id: couponId },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+
+        await createNotification(
+          {
+            userId: student.id,
+            title: "Pesanan gratis aktif",
+            message: `Pesanan ${invoiceNumber} untuk ${productLabel} aktif otomatis tanpa transfer karena total Rp0. Akses kelas sudah bisa dibuka.`,
+            link: `/pesanan/${invoiceNumber}`,
+          },
+          tx,
+        );
+
+        return {
+          order,
+          paymentInstruction: null,
+          productName: product.title,
+          isFreeOrder: true,
+        };
+      }
+
       const gateway = getPaymentGateway();
       const paymentInstruction = gateway.createPaymentInstruction({
         invoiceNumber,
@@ -302,7 +434,8 @@ export async function POST(request: Request) {
         data: {
           invoiceNumber,
           userId: student.id,
-          courseId: product.productType === "course" ? product.productId : null,
+          courseId:
+            product.productType === "course" ? product.productId : null,
           packageId:
             product.productType === "package" ? product.productId : null,
           bankAccountId: bankAccount.id,
@@ -353,17 +486,30 @@ export async function POST(request: Request) {
         order,
         paymentInstruction,
         productName: product.title,
+        isFreeOrder: false,
       };
     });
 
-    await sendOrderCreatedEmail(
-      { name: student.name, email: student.email },
-      {
-        invoiceNumber: result.order.invoiceNumber,
-        totalAmount: result.order.totalAmount,
-      },
-      result.productName,
-    );
+    if (result.isFreeOrder) {
+      try {
+        await sendTemplateEmail("access_granted", student.email, {
+          studentName: student.name,
+          invoiceNumber: result.order.invoiceNumber,
+          courseTitle: result.productName,
+        });
+      } catch (error) {
+        console.error("Gagal mengirim email akses kelas gratis:", error);
+      }
+    } else {
+      await sendOrderCreatedEmail(
+        { name: student.name, email: student.email },
+        {
+          invoiceNumber: result.order.invoiceNumber,
+          totalAmount: result.order.totalAmount,
+        },
+        result.productName,
+      );
+    }
 
     return NextResponse.json(
       {
@@ -375,10 +521,12 @@ export async function POST(request: Request) {
           totalAmount: result.order.totalAmount,
           expiresAt: result.order.expiresAt.toISOString(),
         },
-        payment: {
-          ...result.paymentInstruction,
-          expiresAt: result.paymentInstruction.expiresAt.toISOString(),
-        },
+        payment: result.paymentInstruction
+          ? {
+              ...result.paymentInstruction,
+              expiresAt: result.paymentInstruction.expiresAt.toISOString(),
+            }
+          : null,
       },
       { status: 201 },
     );

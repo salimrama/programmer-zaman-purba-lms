@@ -39,7 +39,7 @@ function limitAuthRequest(request: Request, pathname: string) {
     return { allowed: true, remaining: 120, retryAfterSeconds: 0 };
   }
   const isCredentialEndpoint =
-    /sign-in|sign-up|two-factor|forget|reset|change-password|verify-password/i.test(
+    /sign-in|sign-up|two-factor|forget|reset|change-password|verify-password|send-verification-email|verify-email/i.test(
       pathname,
     );
   const ip = getClientIp(request);
@@ -131,7 +131,61 @@ async function handleAuthRequest(
     }
   }
 
-  return handlers[method](request);
+  const response = await handlers[method](request);
+  if (
+    method === "POST" &&
+    normalizedPath(pathname) === "/api/auth/sign-up/email" &&
+    response.ok
+  ) {
+    return NextResponse.json(
+      {
+        token: null,
+        user: null,
+        message:
+          "Pendaftaran kamu sedang diproses. Jika email belum terdaftar, kami sudah mengirim tautan verifikasi ke email tersebut.",
+      },
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
+  }
+  if (
+    method === "POST" &&
+    normalizedPath(pathname) === "/api/auth/sign-up/email" &&
+    (response.status === 422 || response.status === 409)
+  ) {
+    try {
+      const payload = (await response.clone().json()) as {
+        code?: unknown;
+        message?: unknown;
+      };
+      const code = typeof payload.code === "string" ? payload.code : "";
+      const message =
+        typeof payload.message === "string" ? payload.message.toLowerCase() : "";
+      if (
+        code === "USER_ALREADY_EXISTS" ||
+        code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
+        message.includes("already exists")
+      ) {
+        return NextResponse.json(
+          {
+            token: null,
+            user: null,
+            message:
+              "Pendaftaran kamu sedang diproses. Jika email belum terdaftar, kami sudah mengirim tautan verifikasi ke email tersebut.",
+          },
+          {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+          },
+        );
+      }
+    } catch {
+      // Bila body bukan JSON, kembalikan response asli.
+    }
+  }
+  return response;
 }
 
 export function GET(request: Request) {

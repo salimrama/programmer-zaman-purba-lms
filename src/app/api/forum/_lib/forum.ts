@@ -1,4 +1,6 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { createNotification } from "@/lib/notify";
 import { ApiError } from "@/app/api/learning/_lib/errors";
 import type {
   ForumReplyItem,
@@ -118,6 +120,44 @@ export function serializeReply(reply: ReplyShape): ForumReplyItem {
       name: reply.user.name,
     },
   };
+}
+
+export async function notifyForumReply(
+  tx: Prisma.TransactionClient,
+  input: {
+    threadOwnerId: string;
+    actorId: string;
+    actorName: string;
+    isAdminReply: boolean;
+    materialTitle: string;
+    materialId: string;
+    courseSlug: string;
+  },
+) {
+  if (input.threadOwnerId === input.actorId) {
+    return null;
+  }
+  const link = `/belajar/${input.courseSlug}?materi=${input.materialId}`;
+  if (input.isAdminReply) {
+    return createNotification(
+      {
+        userId: input.threadOwnerId,
+        title: "Admin membalas pertanyaanmu",
+        message: `Tim admin membalas pertanyaanmu di materi ${input.materialTitle}.`,
+        link,
+      },
+      tx,
+    );
+  }
+  return createNotification(
+    {
+      userId: input.threadOwnerId,
+      title: "Balasan baru di pertanyaanmu",
+      message: `${input.actorName} membalas pertanyaanmu di materi ${input.materialTitle}.`,
+      link,
+    },
+    tx,
+  );
 }
 
 export function serializeThread(thread: ThreadShape): ForumThreadItem {

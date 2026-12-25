@@ -11,6 +11,7 @@ import {
 import {
   assertForumMaterialAccess,
   isAdminRole,
+  notifyForumReply,
   serializeReply,
 } from "../../../_lib/forum";
 
@@ -76,6 +77,13 @@ export async function POST(
     const isAdminReply = isAdminRole(user.role);
 
     const reply = await prisma.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "forum_thread" WHERE id = ${threadId} FOR UPDATE
+      `;
+      if (lockedRows.length === 0) {
+        throw new ApiError("Pertanyaan tidak ditemukan", 404);
+      }
+
       const created = await tx.forumReply.create({
         data: {
           threadId,
@@ -88,29 +96,29 @@ export async function POST(
         },
       });
 
-      if (isAdminReply) {
-        await tx.forumThread.update({
-          where: { id: threadId },
-          data: { isAnsweredByAdmin: true },
-        });
+      await tx.forumThread.update({
+        where: { id: threadId },
+        data: { isAnsweredByAdmin: isAdminReply },
+      });
 
-        if (thread.userId !== user.id) {
-          await tx.notification.create({
-            data: {
-              userId: thread.userId,
-              title: "Admin membalas pertanyaanmu",
-              message: `Tim admin membalas pertanyaanmu di materi ${thread.material.title}.`,
-              link: `/belajar/${material.courseSlug}?materi=${thread.materialId}`,
-            },
-          });
-        }
-      }
+      await notifyForumReply(tx, {
+        threadOwnerId: thread.userId,
+        actorId: user.id,
+        actorName: user.name,
+        isAdminReply,
+        materialTitle: thread.material.title,
+        materialId: thread.materialId,
+        courseSlug: material.courseSlug,
+      });
 
       return created;
     });
 
     return NextResponse.json(
-      { reply: serializeReply(reply) },
+      {
+        reply: serializeReply(reply),
+        isAnsweredByAdmin: isAdminReply,
+      },
       { status: 201 },
     );
   } catch (error) {

@@ -42,14 +42,16 @@ interface OrderDetailPageProps {
   params: Promise<{ invoice: string }>;
 }
 
-function detailSubtitle(status: string) {
+function detailSubtitle(status: string, isFreeOrder = false) {
   switch (status) {
     case "PENDING_PAYMENT":
       return "Pesananmu menunggu pembayaran. Selesaikan pembayaran sebelum batas waktu.";
     case "PENDING_VERIFICATION":
       return "Bukti pembayaran sedang diverifikasi admin. Rincian transaksi dan status terbaru ada di bawah ini.";
     case "APPROVED":
-      return "Pembayaran sudah terverifikasi. Rincian transaksi dan akses kelas ada di bawah ini.";
+      return isFreeOrder
+        ? "Pesanan gratis sudah aktif otomatis tanpa transfer. Rincian transaksi dan akses kelas ada di bawah ini."
+        : "Pembayaran sudah terverifikasi. Rincian transaksi dan akses kelas ada di bawah ini.";
     case "REJECTED":
       return "Pembayaran ditolak dan pesanan ini sudah final. Buat pesanan baru untuk mencoba lagi.";
     case "EXPIRED":
@@ -214,6 +216,7 @@ export default async function OrderDetailPage({
     ? `/belajar/${order.course.slug}`
     : "/kelas-saya";
   const metodeBank = `Bank ${order.bankAccount.bankName}`;
+  const isFreeOrder = order.totalAmount === 0;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -227,7 +230,7 @@ export default async function OrderDetailPage({
             Detail pesanan
           </h1>
           <p className="mt-3 max-w-2xl text-sm text-muted sm:text-base">
-            {detailSubtitle(effectiveStatus)}
+            {detailSubtitle(effectiveStatus, isFreeOrder)}
           </p>
         </header>
 
@@ -570,11 +573,13 @@ export default async function OrderDetailPage({
                     Belum ada bukti pembayaran
                   </p>
                   <p className="mt-1 text-xs text-muted">
-                    {effectiveStatus === "PENDING_PAYMENT"
-                      ? "Unggah foto bukti transfer agar pesanan bisa diverifikasi admin."
-                      : order.status === "REJECTED"
-                        ? "Pembayaran ditolak dan pesanan ini sudah final. Buat pesanan baru untuk mencoba lagi."
-                        : "Bukti transfer tidak tersedia untuk pesanan ini."}
+                    {isFreeOrder && order.status === "APPROVED"
+                      ? "Pesanan gratis aktif otomatis tanpa transfer sehingga tidak memerlukan bukti pembayaran."
+                      : effectiveStatus === "PENDING_PAYMENT"
+                        ? "Unggah foto bukti transfer agar pesanan bisa diverifikasi admin."
+                        : order.status === "REJECTED"
+                          ? "Pembayaran ditolak dan pesanan ini sudah final. Buat pesanan baru untuk mencoba lagi."
+                          : "Bukti transfer tidak tersedia untuk pesanan ini."}
                   </p>
                   {effectiveStatus === "PENDING_PAYMENT" && (
                     <Link
@@ -659,7 +664,9 @@ export default async function OrderDetailPage({
                   {productLabel}
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-surface">
-                  Pembayaranmu sudah masuk. Akses kelas aktif sepenuhnya.
+                  {isFreeOrder
+                    ? "Pesanan gratis sudah aktif otomatis tanpa transfer. Akses kelas aktif sepenuhnya."
+                    : "Pembayaranmu sudah masuk. Akses kelas aktif sepenuhnya."}
                 </p>
                 <Link
                   href={accessHref}

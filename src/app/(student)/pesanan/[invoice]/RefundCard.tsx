@@ -163,6 +163,8 @@ export function RefundCard({
   }
 
   const refundMeta = refund ? getRefundStatusMeta(refund.status) : null;
+  const showApproval =
+    refund?.status === "COMPLETED" || refund?.status === "PROCESSING";
 
   return (
     <Card className="p-6">
@@ -203,7 +205,7 @@ export function RefundCard({
                 {refund.recommendedPercent}%
               </dd>
             </div>
-            {refund.approvedPercent !== null && (
+            {showApproval && refund.approvedPercent !== null && (
               <div className="flex items-start justify-between gap-3">
                 <dt className="text-muted">Disetujui admin</dt>
                 <dd className="text-right font-medium text-ink">
@@ -211,7 +213,7 @@ export function RefundCard({
                 </dd>
               </div>
             )}
-            {refund.refundedAmount !== null && (
+            {showApproval && refund.refundedAmount !== null && (
               <div className="flex items-start justify-between gap-3">
                 <dt className="text-muted">Nominal refund</dt>
                 <dd className="text-right font-medium text-ink">

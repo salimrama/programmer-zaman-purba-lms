@@ -144,14 +144,11 @@ export async function DELETE(
         const linkedCourseIds = currentlyLinkedCourses.map(
           (course) => course.id,
         );
-        const usedByCertificates =
-          linkedCourseIds.length > 0
-            ? await tx.certificate.count({
-                where: {
-                  courseId: { in: linkedCourseIds },
-                },
-              })
-            : 0;
+        const usedByCertificates = await tx.certificate.count({
+          where: {
+            certificateTemplateId: id,
+          },
+        });
         const deletion = evaluateCertificateTemplateDeletion({
           templateName: template.name,
           linkedCourses: currentlyLinkedCourses,

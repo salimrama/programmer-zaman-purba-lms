@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   motion,
   useReducedMotion,
@@ -29,7 +28,6 @@ export interface RegisterFormProps {
 }
 
 export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
-  const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
 
   const containerVariants: Variants = {
@@ -60,6 +58,7 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [agreeError, setAgreeError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -112,6 +111,7 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
 
     setIsSubmitting(true);
     setFormError(null);
+    setInfoMessage(null);
 
     try {
       const response = await fetch("/api/auth/sign-up/email", {
@@ -122,35 +122,32 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
           name: trimmedName,
           email: trimmedEmail,
           password,
+          callbackURL: "/onboarding",
         }),
       });
-      const payload = await readJsonSafe<{ code?: string; message?: string }>(
-        response,
-      );
+      const payload = await readJsonSafe<{
+        code?: string;
+        message?: string;
+      }>(response);
 
       if (!response.ok) {
         const errorCode = getAuthErrorCode(payload);
         const serverMessage = payload?.message ?? "";
 
-        if (
-          errorCode === "USER_ALREADY_EXISTS" ||
-          errorCode === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
-          response.status === 422 ||
-          serverMessage.toLowerCase().includes("already exists")
-        ) {
-          setEmailError({
-            message: "Email sudah terdaftar.",
-            showLoginLink: true,
-          });
+        if (response.status === 429) {
+          setFormError(
+            "Terlalu banyak percobaan pendaftaran. Tunggu beberapa saat, lalu coba lagi.",
+          );
           return;
         }
 
         if (
           errorCode === "PASSWORD_TOO_SHORT" ||
           errorCode === "PASSWORD_TOO_LONG" ||
+          errorCode === "INVALID_PASSWORD" ||
           serverMessage.toLowerCase().includes("password")
         ) {
-          setPasswordError(PASSWORD_REQUIREMENT);
+          setPasswordError(serverMessage || PASSWORD_REQUIREMENT);
           return;
         }
 
@@ -160,8 +157,10 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
         return;
       }
 
-      router.replace("/onboarding");
-      router.refresh();
+      setInfoMessage(
+        payload?.message ??
+          "Pendaftaran kamu sedang diproses. Jika email belum terdaftar, kami sudah mengirim tautan verifikasi ke email tersebut.",
+      );
     } catch {
       setFormError(
         "Pendaftaran gagal terkirim. Periksa koneksi internet lalu coba lagi.",
@@ -192,6 +191,24 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
       <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
         {formError ? (
           <FormAlert title="Pendaftaran gagal" description={formError} />
+        ) : null}
+        {infoMessage ? (
+          <>
+            <FormAlert
+              variant="success"
+              title="Pendaftaran diterima"
+              description={infoMessage}
+            />
+            <p className="text-sm text-muted">
+              Sudah memverifikasi email?{" "}
+              <Link
+                href="/masuk"
+                className="font-semibold text-ink underline underline-offset-2"
+              >
+                Masuk di sini
+              </Link>
+            </p>
+          </>
         ) : null}
 
         <motion.div variants={itemVariants} className="space-y-1.5">

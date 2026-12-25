@@ -57,6 +57,7 @@ interface CreateOrderResponse {
   continueHref?: string;
   order?: {
     invoiceNumber?: string;
+    status?: string;
   };
 }
 
@@ -90,6 +91,7 @@ export function CheckoutClient({
     bankAccounts.find((account) => account.id === selectedBankId) ?? null;
   const couponDiscount = appliedCoupon?.discount ?? 0;
   const totalAmount = Math.max(0, basePrice - couponDiscount);
+  const isFreeOrder = totalAmount === 0;
 
   async function handleCopyAccount(account: CheckoutBankAccount) {
     try {
@@ -233,6 +235,13 @@ export function CheckoutClient({
         return;
       }
 
+      if (payload.order.status === "APPROVED") {
+        toast.success("Pesanan gratis aktif", {
+          description: "Akses kelas langsung aktif tanpa transfer.",
+        });
+        router.push(`/pesanan/${payload.order.invoiceNumber}`);
+        return;
+      }
       router.push(`/pesanan/${payload.order.invoiceNumber}/bayar`);
     } catch {
       setSubmitError(
@@ -255,7 +264,9 @@ export function CheckoutClient({
               1. Pilih bank
             </h2>
             <p className="mt-1 text-sm text-muted">
-              Transfer ke rekening berikut, lalu lanjutkan ke pembayaran.
+              {isFreeOrder
+                ? "Total pesanan Rp0 sehingga tidak perlu transfer. Pilih rekening bank sebagai data pesanan."
+                : "Transfer ke rekening berikut, lalu lanjutkan ke pembayaran."}
             </p>
 
             <div
@@ -323,7 +334,9 @@ export function CheckoutClient({
             </div>
 
             <p className="mt-4 text-xs text-muted">
-              Pastikan nominal transfer sesuai total di ringkasan pembayaran.
+              {isFreeOrder
+                ? "Rekening bank hanya dicatat sebagai data pesanan karena total Rp0."
+                : "Pastikan nominal transfer sesuai total di ringkasan pembayaran."}
             </p>
           </Card>
 
@@ -332,7 +345,8 @@ export function CheckoutClient({
               2. Kode kupon
             </h2>
             <p className="mt-1 text-sm text-muted">
-              Masukkan kode promo untuk potongan tambahan.
+              Masukkan kode promo untuk potongan tambahan. Minimal belanja kupon
+              dihitung dari harga setelah diskon kelas atau paket.
             </p>
 
             <form
@@ -443,6 +457,16 @@ export function CheckoutClient({
               </span>
             </div>
 
+            {isFreeOrder && (
+              <p
+                role="status"
+                className="mt-3 rounded-xl border border-[#265c2b] bg-[#e3f1d8] px-3.5 py-2.5 text-xs leading-relaxed text-[#265c2b]"
+              >
+                Gratis dan aktif otomatis tanpa transfer. Pesanan langsung
+                berstatus terverifikasi setelah dibuat.
+              </p>
+            )}
+
             {submitError && (
               <p
                 role="alert"
@@ -460,7 +484,11 @@ export function CheckoutClient({
               disabled={submitting}
               onClick={() => void handleSubmitOrder()}
             >
-              {submitting ? "Memproses pesanan..." : "Lanjutkan ke pembayaran"}
+              {submitting
+                ? "Memproses pesanan..."
+                : isFreeOrder
+                  ? "Aktifkan pesanan gratis"
+                  : "Lanjutkan ke pembayaran"}
               {!submitting && (
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               )}
@@ -468,9 +496,11 @@ export function CheckoutClient({
 
             <p className="mt-3 text-xs text-muted">
               Metode:{" "}
-              {selectedBank
-                ? `Transfer bank ${selectedBank.bankName}`
-                : "Pilih rekening bank"}
+              {isFreeOrder
+                ? "Gratis (aktif otomatis)"
+                : selectedBank
+                  ? `Transfer bank ${selectedBank.bankName}`
+                  : "Pilih rekening bank"}
             </p>
           </div>
         </Card>

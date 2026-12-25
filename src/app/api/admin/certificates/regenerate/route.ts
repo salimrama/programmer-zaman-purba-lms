@@ -1,15 +1,26 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@/generated/prisma/client";
 import {
   actionErrorResponse,
   AdminActionError,
   parseJsonBody,
 } from "@/app/admin/_lib/api";
 import { requireAdminApi } from "@/app/admin/_lib/auth";
-import { cleanupStorageFiles } from "@/app/admin/_lib/material-service";
 import { certificateRegenerateSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
-import { saveCertificateImagePng } from "@/lib/pdf/certificate";
+import {
+  buildCertificateImageStoragePath,
+  buildCertificateMetadataSnapshot,
+  buildCertificateTemplateSnapshot,
+  parseCertificateTemplateSnapshot,
+  readCertificateArchiveHistory,
+  resolveCertificateMetadataSnapshot,
+  resolveNextCertificateVersion,
+  saveCertificateImagePng,
+  type CertificateArchiveEntry,
+} from "@/lib/pdf/certificate";
+import { deleteStorageFile, statStorageFile } from "@/lib/storage";
 
 export const maxDuration = 300;
 
@@ -35,13 +46,20 @@ export async function POST(request: Request) {
         certificateCode: true,
         pdfPath: true,
         imagePath: true,
+        mimeType: true,
         issuedAt: true,
+        certificateTemplateId: true,
+        templateSnapshot: true,
+        metadataSnapshot: true,
+        archiveHistory: true,
         user: { select: { name: true } },
         course: {
           select: {
             title: true,
             certificateTemplate: {
               select: {
+                id: true,
+                name: true,
                 bgImagePath: true,
                 bgWidth: true,
                 bgHeight: true,
@@ -57,19 +75,70 @@ export async function POST(request: Request) {
       throw new AdminActionError("Sertifikat tidak ditemukan", 404);
     }
 
-    const oldFilesToDelete: string[] = [];
     const failedCodes: string[] = [];
+    const regeneratedVersionDetails: string[] = [];
+    const regeneratedVersions: number[] = [];
     let regenerated = 0;
 
     for (const certificate of certificates) {
+      let newFilePath: string | null = null;
       try {
+        const currentTemplate = certificate.course.certificateTemplate;
+        const currentTemplateSnapshot = currentTemplate
+          ? buildCertificateTemplateSnapshot(currentTemplate)
+          : null;
+        const currentMetadata = buildCertificateMetadataSnapshot({
+          studentName: certificate.user.name,
+          courseTitle: certificate.course.title,
+          certificateCode: certificate.certificateCode,
+          issuedAt: certificate.issuedAt,
+        });
+        const previousMetadata = resolveCertificateMetadataSnapshot(
+          certificate.metadataSnapshot,
+          currentMetadata,
+        );
+        const previousTemplateSnapshot = parseCertificateTemplateSnapshot(
+          certificate.templateSnapshot,
+        );
+        const archiveHistory = readCertificateArchiveHistory(
+          certificate.archiveHistory,
+        );
+        let nextVersion = resolveNextCertificateVersion({
+          currentPdfPath: certificate.pdfPath,
+          currentImagePath: certificate.imagePath,
+          archiveHistory,
+        });
+        while (
+          await statStorageFile(
+            buildCertificateImageStoragePath(
+              certificate.certificateCode,
+              nextVersion,
+            ),
+          )
+        ) {
+          nextVersion += 1;
+        }
+        const archiveEntry: CertificateArchiveEntry = {
+          archivedAt: new Date().toISOString(),
+          reason: "regenerate",
+          metadata: previousMetadata,
+          templateSnapshot: previousTemplateSnapshot,
+          certificateTemplateId: certificate.certificateTemplateId,
+          previousPdfPath: certificate.pdfPath,
+          previousImagePath: certificate.imagePath,
+          previousMimeType: certificate.mimeType,
+          previousIssuedAt: certificate.issuedAt.toISOString(),
+        };
+
         const saved = await saveCertificateImagePng({
           studentName: certificate.user.name,
           courseTitle: certificate.course.title,
           certificateCode: certificate.certificateCode,
           issuedAt: certificate.issuedAt,
-          template: certificate.course.certificateTemplate ?? null,
+          template: currentTemplate ?? null,
+          version: nextVersion,
         });
+        newFilePath = saved.imagePath;
 
         await prisma.certificate.update({
           where: { id: certificate.id },
@@ -77,19 +146,38 @@ export async function POST(request: Request) {
             pdfPath: saved.pdfPath,
             imagePath: saved.imagePath,
             mimeType: saved.mimeType,
+            certificateTemplateId: currentTemplate?.id ?? null,
+            templateSnapshot: currentTemplateSnapshot
+              ? (currentTemplateSnapshot as unknown as Prisma.InputJsonValue)
+              : Prisma.DbNull,
+            metadataSnapshot:
+              currentMetadata as unknown as Prisma.InputJsonValue,
+            archiveHistory: [
+              ...archiveHistory,
+              archiveEntry,
+            ] as unknown as Prisma.InputJsonValue,
           },
         });
 
-        const previousPaths = [certificate.pdfPath, certificate.imagePath]
-          .filter((path): path is string => Boolean(path))
-          .filter((path) => path !== saved.imagePath && path.startsWith("certificates/"));
-        oldFilesToDelete.push(...previousPaths);
+        newFilePath = null;
         regenerated += 1;
+        regeneratedVersions.push(nextVersion);
+        regeneratedVersionDetails.push(
+          `${certificate.certificateCode} (versi ${nextVersion})`,
+        );
       } catch (error) {
         console.error(
           `Gagal meregenerasi sertifikat ${certificate.certificateCode}:`,
           error,
         );
+        if (newFilePath) {
+          await deleteStorageFile(newFilePath).catch((cleanupError) => {
+            console.error(
+              "Gagal membersihkan berkas sertifikat yatim:",
+              cleanupError,
+            );
+          });
+        }
         failedCodes.push(certificate.certificateCode);
       }
     }
@@ -102,11 +190,9 @@ export async function POST(request: Request) {
           ? `${certificates.length} sertifikat`
           : certificates[0]?.certificateCode ?? certificateId ?? "-",
       detail: all
-        ? `Regenerasi massal selesai: ${regenerated} berhasil, ${failedCodes.length} gagal${failedCodes.length > 0 ? ` (${failedCodes.join(", ")})` : ""}`
-        : `Sertifikat ${certificates[0]?.certificateCode ?? ""} diregenerasi menjadi PNG`,
+        ? `Regenerasi massal selesai: ${regenerated} berhasil${regeneratedVersionDetails.length > 0 ? ` (${regeneratedVersionDetails.join(", ")})` : ""}, ${failedCodes.length} gagal${failedCodes.length > 0 ? ` (${failedCodes.join(", ")})` : ""}. Arsip lama tetap disimpan.`
+        : `Sertifikat ${certificates[0]?.certificateCode ?? ""} diregenerasi menjadi PNG${regeneratedVersions[0] ? ` versi ${regeneratedVersions[0]}` : ""}; arsip lama tetap disimpan`,
     });
-
-    await cleanupStorageFiles(oldFilesToDelete);
 
     if (regenerated === 0) {
       throw new AdminActionError(

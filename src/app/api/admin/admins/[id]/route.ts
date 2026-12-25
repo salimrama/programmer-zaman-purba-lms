@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { hashPassword } from "better-auth/crypto";
 import {
@@ -9,6 +10,7 @@ import {
 import { requireSuperAdminApi } from "@/app/admin/_lib/auth";
 import { sendOperationalEmail } from "@/app/admin/_lib/email";
 import { adminUpdateSchema } from "@/app/admin/_lib/validation";
+import { auth } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { requireSameOrigin } from "@/lib/security/http";
 import { prisma } from "@/lib/db";
@@ -79,6 +81,23 @@ export async function PATCH(
     const newPasswordHash = data.password
       ? await hashPassword(data.password)
       : null;
+    let currentSessionId: string | null = null;
+    let currentSessionLookupFailed = false;
+    if (newPasswordHash && id === actingAdmin.id) {
+      try {
+        const currentSession = await auth.api.getSession({
+          headers: await headers(),
+        });
+        currentSessionId = currentSession?.session?.id ?? null;
+      } catch (error) {
+        currentSessionLookupFailed = true;
+        console.error(
+          "Gagal membaca sesi admin aktif untuk pencabutan sesi:",
+          error,
+        );
+      }
+    }
+    let sessionRevocationNote = "";
 
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`
@@ -147,13 +166,37 @@ export async function PATCH(
         }
       }
 
-      if (
-        (data.status !== "ACTIVE" ||
-          Boolean(newPasswordHash) ||
-          data.role !== existing.role) &&
-        id !== actingAdmin.id
-      ) {
-        await tx.session.deleteMany({ where: { userId: id } });
+      const requiresSessionRevocation =
+        data.status !== "ACTIVE" ||
+        Boolean(newPasswordHash) ||
+        data.role !== existing.role;
+      if (requiresSessionRevocation) {
+        if (id === actingAdmin.id) {
+          if (newPasswordHash) {
+            if (currentSessionId) {
+              await tx.session.deleteMany({
+                where: {
+                  userId: id,
+                  id: { not: currentSessionId },
+                },
+              });
+              sessionRevocationNote =
+                "Sesi lain milik admin ini diputus setelah perubahan kata sandi.";
+            } else {
+              const deletedSessions = await tx.session.deleteMany({
+                where: { userId: id },
+              });
+              sessionRevocationNote = currentSessionLookupFailed
+                ? `Sesi aktif tidak dapat diperiksa; seluruh ${deletedSessions.count} sesi admin diputus.`
+                : `Seluruh ${deletedSessions.count} sesi admin diputus.`;
+              console.warn(
+                `[admin] Sesi aktif admin ${id} tidak dapat diidentifikasi saat perubahan kata sandi; seluruh sesi diputus.`,
+              );
+            }
+          }
+        } else {
+          await tx.session.deleteMany({ where: { userId: id } });
+        }
       }
 
       const statusChanged = existing.status !== data.status;
@@ -162,9 +205,12 @@ export async function PATCH(
           ? "Mengaktifkan admin"
           : "Menonaktifkan admin"
         : "Memperbarui admin";
-      const detail = statusChanged
+      const baseDetail = statusChanged
         ? `Status akun ${data.name} menjadi ${data.status === "ACTIVE" ? "aktif" : "nonaktif"}`
         : `Data admin ${data.name} diperbarui (${data.role === "SUPER_ADMIN" ? "admin utama" : "admin"})`;
+      const detail = sessionRevocationNote
+        ? `${baseDetail}. ${sessionRevocationNote}`
+        : baseDetail;
 
       await createAuditLog(
         {

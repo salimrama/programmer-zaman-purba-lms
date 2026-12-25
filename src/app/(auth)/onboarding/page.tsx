@@ -28,9 +28,7 @@ function OnboardingFallback() {
 
 async function OnboardingGate() {
   await connection();
-  const session = await auth.api
-    .getSession({ headers: await headers() })
-    .catch(() => null);
+  const session = await auth.api.getSession({ headers: await headers() });
 
   if (!session?.user) {
     redirect(`/masuk?next=${encodeURIComponent("/onboarding")}`);

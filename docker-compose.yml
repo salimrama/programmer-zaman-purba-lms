@@ -31,7 +31,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "const req = require('node:http').get('http://127.0.0.1:3000/api/auth/get-session', (res) => process.exit(res.statusCode && res.statusCode < 500 ? 0 : 1)); req.on('error', () => process.exit(1)); req.setTimeout(4000, () => { req.destroy(); process.exit(1); });",
+          "const req = require('node:http').get('http://127.0.0.1:3000/api/health', (res) => process.exit(res.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1)); req.setTimeout(4000, () => { req.destroy(); process.exit(1); });",
         ]
       interval: 10s
       timeout: 5s

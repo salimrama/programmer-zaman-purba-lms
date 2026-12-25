@@ -40,6 +40,7 @@ export async function PATCH(
   }
   const data = parsed.data;
   const targetIds = normalizeTargets(data.scope, data.targetIds);
+  const promoCode = data.promoCode.trim().toUpperCase();
 
   try {
     if (data.type === "PERCENT" && (data.value < 1 || data.value > 100)) {
@@ -60,11 +61,14 @@ export async function PATCH(
       );
     }
 
-    const promoOwner = await prisma.coupon.findUnique({
-      where: { promoCode: data.promoCode },
+    const promoOwner = await prisma.coupon.findFirst({
+      where: {
+        promoCode: { equals: promoCode, mode: "insensitive" },
+        id: { not: id },
+      },
       select: { id: true },
     });
-    if (promoOwner && promoOwner.id !== id) {
+    if (promoOwner) {
       return NextResponse.json(
         { error: "Kode promo sudah dipakai kupon lain." },
         { status: 409 },
@@ -137,7 +141,7 @@ export async function PATCH(
       await tx.coupon.update({
         where: { id },
         data: {
-          promoCode: data.promoCode,
+          promoCode,
           type: data.type,
           value: data.value,
           scope: data.scope,
@@ -154,7 +158,7 @@ export async function PATCH(
         {
           actorId: admin.id,
           action: "Memperbarui kupon",
-          target: data.promoCode,
+          target: promoCode,
           detail: `Kupon ${existing.code} diperbarui (${data.isActive ? "aktif" : "nonaktif"})`,
         },
         tx,
@@ -162,7 +166,7 @@ export async function PATCH(
     });
 
     return NextResponse.json({
-      message: `Kupon ${data.promoCode} berhasil diperbarui.`,
+      message: `Kupon ${promoCode} berhasil diperbarui.`,
     });
   } catch (error) {
     if (isPrismaUniqueError(error)) {

@@ -6,7 +6,6 @@ import {
   ARTICLE_MEDIA_MAX_SIZES,
   createStorageFileName,
   deleteStorageFile,
-  normalizeStoragePath,
   saveUploadedFile,
   statStorageFile,
   validateFileUpload,
@@ -19,11 +18,53 @@ import {
 import {
   articleMediaKindForPath,
   collectArticleMediaPaths,
+  normalizeArticleMediaPath,
   type ArticleMediaKindValue,
   type ArticleMediaReference,
 } from "@/lib/article-media/document";
 
 type TransactionClient = Prisma.TransactionClient;
+type DbClient = TransactionClient | typeof prisma;
+
+const ARTICLE_MEDIA_LOCK_KEY = 728393;
+
+async function lockArticleMediaTransaction(tx: TransactionClient) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${ARTICLE_MEDIA_LOCK_KEY}::bigint)`;
+}
+
+async function removeStorageFileWithLog(
+  filePath: string,
+  context: string,
+): Promise<boolean> {
+  try {
+    await deleteStorageFile(filePath);
+    return true;
+  } catch (error) {
+    console.error(
+      `[article-media] ${context}: gagal menghapus berkas ${filePath}`,
+      error,
+    );
+    return false;
+  }
+}
+
+async function saveArticleUploadFile(
+  dir: "articles" | "videos" | "slides",
+  fileName: string,
+  buffer: Buffer,
+  maxSizeBytes: number,
+  failureMessage: string,
+) {
+  try {
+    return await saveUploadedFile(dir, fileName, buffer, { maxSizeBytes });
+  } catch (error) {
+    console.error(`[article-media] ${failureMessage}:`, error);
+    throw new AdminActionError(
+      `${failureMessage}. Coba lagi beberapa saat.`,
+      500,
+    );
+  }
+}
 
 export type ArticleMediaUploadKind = "image" | "video" | "slide";
 
@@ -65,7 +106,13 @@ export async function storeArticleMediaUpload(input: {
   uploadedById: string;
 }): Promise<StoredArticleMediaUpload> {
   const kind = ensureValidMediaKind(input.kind);
-  const fileName = input.fileName.trim() || (kind === "image" ? "foto.jpg" : kind === "video" ? "video.mp4" : "slide.pdf");
+  const fileName =
+    input.fileName.trim() ||
+    (kind === "image"
+      ? "foto.jpg"
+      : kind === "video"
+        ? "video.mp4"
+        : "slide.pdf");
   const buffer = input.buffer;
 
   if (kind === "image") {
@@ -79,16 +126,13 @@ export async function storeArticleMediaUpload(input: {
     if (!validation.valid) {
       throw new AdminActionError(validation.error, 400);
     }
-    const savedPath = await saveUploadedFile("articles", fileName, buffer, {
-      maxSizeBytes: ARTICLE_MEDIA_MAX_SIZES.image,
-    }).catch((error: unknown) => {
-      throw new AdminActionError(
-        error instanceof Error
-          ? error.message
-          : "Gagal menyimpan foto artikel",
-        400,
-      );
-    });
+    const savedPath = await saveArticleUploadFile(
+      "articles",
+      fileName,
+      buffer,
+      ARTICLE_MEDIA_MAX_SIZES.image,
+      "Gagal menyimpan foto artikel",
+    );
     try {
       await prisma.articleMedia.create({
         data: {
@@ -98,7 +142,8 @@ export async function storeArticleMediaUpload(input: {
         },
       });
     } catch (error) {
-      await deleteStorageFile(savedPath).catch(() => undefined);
+      console.error("[article-media] Gagal mencatat foto artikel:", error);
+      await removeStorageFileWithLog(savedPath, "rollback unggah foto");
       throw error;
     }
     return {
@@ -121,16 +166,13 @@ export async function storeArticleMediaUpload(input: {
     if (!validation.valid) {
       throw new AdminActionError(validation.error, 400);
     }
-    const savedPath = await saveUploadedFile("videos", fileName, buffer, {
-      maxSizeBytes: ARTICLE_MEDIA_MAX_SIZES.video,
-    }).catch((error: unknown) => {
-      throw new AdminActionError(
-        error instanceof Error
-          ? error.message
-          : "Gagal menyimpan video artikel",
-        400,
-      );
-    });
+    const savedPath = await saveArticleUploadFile(
+      "videos",
+      fileName,
+      buffer,
+      ARTICLE_MEDIA_MAX_SIZES.video,
+      "Gagal menyimpan video artikel",
+    );
     try {
       await prisma.articleMedia.create({
         data: {
@@ -140,7 +182,8 @@ export async function storeArticleMediaUpload(input: {
         },
       });
     } catch (error) {
-      await deleteStorageFile(savedPath).catch(() => undefined);
+      console.error("[article-media] Gagal mencatat video artikel:", error);
+      await removeStorageFileWithLog(savedPath, "rollback unggah video");
       throw error;
     }
     return {
@@ -170,16 +213,13 @@ export async function storeArticleMediaUpload(input: {
   const createdPaths: string[] = [];
 
   try {
-    const originalPath = await saveUploadedFile("slides", fileName, buffer, {
-      maxSizeBytes: ARTICLE_MEDIA_MAX_SIZES.slide,
-    }).catch((error: unknown) => {
-      throw new AdminActionError(
-        error instanceof Error
-          ? error.message
-          : "Gagal menyimpan berkas slide artikel",
-        400,
-      );
-    });
+    const originalPath = await saveArticleUploadFile(
+      "slides",
+      fileName,
+      buffer,
+      ARTICLE_MEDIA_MAX_SIZES.slide,
+      "Gagal menyimpan berkas slide artikel",
+    );
     createdPaths.push(originalPath);
 
     let pdfBuffer: Buffer;
@@ -203,7 +243,18 @@ export async function storeArticleMediaUpload(input: {
       const pdfFileName = createStorageFileName(
         fileName.replace(/\.[^.]+$/, ".pdf"),
       );
-      pdfPath = await writeStorageFile(`slides/${pdfFileName}`, pdfBuffer);
+      try {
+        pdfPath = await writeStorageFile(`slides/${pdfFileName}`, pdfBuffer);
+      } catch (error) {
+        console.error(
+          "[article-media] Gagal menyimpan hasil konversi slide artikel:",
+          error,
+        );
+        throw new AdminActionError(
+          "Gagal menyimpan berkas slide artikel. Coba lagi beberapa saat.",
+          500,
+        );
+      }
       createdPaths.push(pdfPath);
     }
 
@@ -211,12 +262,15 @@ export async function storeArticleMediaUpload(input: {
     try {
       pageCount = await countPdfPages(pdfBuffer);
     } catch (error) {
-      throw new AdminActionError(
+      const message =
         error instanceof Error
           ? error.message
-          : "Jumlah halaman slide tidak dapat dihitung",
-        400,
+          : "Jumlah halaman slide tidak dapat dihitung";
+      console.error(
+        "[article-media] Gagal menghitung halaman slide artikel:",
+        error,
       );
+      throw new AdminActionError(message, 400);
     }
 
     const rows = [
@@ -248,14 +302,19 @@ export async function storeArticleMediaUpload(input: {
     };
   } catch (error) {
     if (createdPaths.length > 0) {
-      await prisma.articleMedia
-        .deleteMany({
+      try {
+        await prisma.articleMedia.deleteMany({
           where: { path: { in: createdPaths }, materialId: null },
-        })
-        .catch(() => undefined);
+        });
+      } catch (cleanupError) {
+        console.error(
+          "[article-media] Gagal membersihkan baris media slide saat rollback:",
+          cleanupError,
+        );
+      }
       await Promise.all(
         createdPaths.map((filePath) =>
-          deleteStorageFile(filePath).catch(() => undefined),
+          removeStorageFileWithLog(filePath, "rollback unggah slide"),
         ),
       );
     }
@@ -263,16 +322,104 @@ export async function storeArticleMediaUpload(input: {
   }
 }
 
-export async function discardPendingArticleMedia(paths: string[]) {
+async function collectReferencedArticlePaths(
+  client: DbClient,
+  paths: string[],
+  options?: { excludeMaterialId?: string; excludePendingMediaRows?: boolean },
+) {
+  const referenced = new Set<string>();
+  const candidates = Array.from(new Set(paths.filter(Boolean)));
+  const candidateSet = new Set(candidates);
+  if (candidates.length === 0) {
+    return referenced;
+  }
+
+  const mediaWhere: Prisma.ArticleMediaWhereInput = {
+    path: { in: candidates },
+  };
+  if (options?.excludePendingMediaRows) {
+    mediaWhere.materialId = { not: null };
+  } else if (options?.excludeMaterialId) {
+    mediaWhere.OR = [
+      { materialId: null },
+      { materialId: { not: options.excludeMaterialId } },
+    ];
+  }
+  const mediaRows = await client.articleMedia.findMany({
+    where: mediaWhere,
+    select: { path: true },
+  });
+  for (const row of mediaRows) {
+    if (candidateSet.has(row.path)) {
+      referenced.add(row.path);
+    }
+  }
+
+  const materialScope: Prisma.MaterialWhereInput = options?.excludeMaterialId
+    ? { id: { not: options.excludeMaterialId } }
+    : {};
+  const directMaterials = await client.material.findMany({
+    where: {
+      ...materialScope,
+      OR: [
+        { videoPathOrUrl: { in: candidates } },
+        { articleImagePath: { in: candidates } },
+        { slideOriginalPath: { in: candidates } },
+        { slidePdfPath: { in: candidates } },
+      ],
+    },
+    select: {
+      videoPathOrUrl: true,
+      articleImagePath: true,
+      slideOriginalPath: true,
+      slidePdfPath: true,
+    },
+  });
+  for (const material of directMaterials) {
+    const values = [
+      material.videoPathOrUrl,
+      material.articleImagePath,
+      material.slideOriginalPath,
+      material.slidePdfPath,
+    ];
+    for (const value of values) {
+      if (value && candidateSet.has(value)) {
+        referenced.add(value);
+      }
+    }
+  }
+
+  const contentMaterials = await client.material.findMany({
+    where: {
+      ...materialScope,
+      articleContent: { not: Prisma.DbNull },
+    },
+    select: { articleContent: true },
+  });
+  for (const material of contentMaterials) {
+    for (const mediaPath of collectArticleMediaPaths(material.articleContent)) {
+      if (candidateSet.has(mediaPath)) {
+        referenced.add(mediaPath);
+      }
+    }
+  }
+
+  return referenced;
+}
+
+export interface DiscardPendingArticleMediaOptions {
+  tx?: TransactionClient;
+}
+
+export async function discardPendingArticleMedia(
+  paths: string[],
+  options?: DiscardPendingArticleMediaOptions,
+) {
   const normalized: string[] = [];
   for (const candidate of paths) {
-    try {
-      const safePath = normalizeStoragePath(candidate);
-      if (articleMediaKindForPath(safePath)) {
-        normalized.push(safePath);
-      }
-    } catch {
-      continue;
+    const safePath = normalizeArticleMediaPath(candidate);
+    if (safePath && articleMediaKindForPath(safePath)) {
+      normalized.push(safePath);
     }
   }
   const uniquePaths = Array.from(new Set(normalized));
@@ -280,43 +427,88 @@ export async function discardPendingArticleMedia(paths: string[]) {
     return [] as string[];
   }
 
-  const pendingRows = await prisma.articleMedia.findMany({
-    where: {
-      path: { in: uniquePaths },
-      materialId: null,
-    },
-    select: { path: true },
-  });
-  if (pendingRows.length === 0) {
-    return [] as string[];
+  const run = async (tx: TransactionClient) => {
+    await lockArticleMediaTransaction(tx);
+    const pendingRows = await tx.articleMedia.findMany({
+      where: {
+        path: { in: uniquePaths },
+        materialId: null,
+      },
+      select: { path: true },
+    });
+    if (pendingRows.length === 0) {
+      return [] as string[];
+    }
+    const pendingPaths = pendingRows.map((row) => row.path);
+    const referenced = await collectReferencedArticlePaths(tx, pendingPaths, {
+      excludePendingMediaRows: true,
+    });
+    const deletablePaths = pendingPaths.filter(
+      (filePath) => !referenced.has(filePath),
+    );
+    const skippedPaths = pendingPaths.filter((filePath) =>
+      referenced.has(filePath),
+    );
+    if (skippedPaths.length > 0) {
+      console.warn(
+        "[article-media] Melewati media sementara yang masih direferensikan:",
+        skippedPaths.join(", "),
+      );
+    }
+    if (deletablePaths.length === 0) {
+      return [] as string[];
+    }
+
+    const failedPaths: string[] = [];
+    for (const filePath of deletablePaths) {
+      const deleted = await removeStorageFileWithLog(
+        filePath,
+        "pembersihan media sementara",
+      );
+      if (!deleted) {
+        failedPaths.push(filePath);
+      }
+    }
+    if (failedPaths.length > 0) {
+      throw new AdminActionError(
+        "Gagal menghapus berkas media artikel sementara.",
+        500,
+      );
+    }
+
+    await tx.articleMedia.deleteMany({
+      where: {
+        path: { in: deletablePaths },
+        materialId: null,
+      },
+    });
+    return deletablePaths;
+  };
+
+  if (options?.tx) {
+    return run(options.tx);
   }
-  const deletablePaths = pendingRows.map((row) => row.path);
-  await prisma.articleMedia.deleteMany({
-    where: {
-      path: { in: deletablePaths },
-      materialId: null,
-    },
-  });
-  await Promise.all(
-    deletablePaths.map((filePath) =>
-      deleteStorageFile(filePath).catch(() => undefined),
-    ),
-  );
-  return deletablePaths;
+  return prisma.$transaction(run, { timeout: 15_000, maxWait: 5_000 });
 }
 
 export function addCoverReference(
   references: ArticleMediaReference[],
   coverPath: string | null,
 ) {
-  if (
-    coverPath &&
-    articleMediaKindForPath(coverPath) === "IMAGE" &&
-    !references.some((reference) => reference.path === coverPath)
-  ) {
-    return [...references, { path: coverPath, kind: "IMAGE" as const }];
+  if (!coverPath || !coverPath.trim()) {
+    return references;
   }
-  return references;
+  const safeCoverPath = normalizeArticleMediaPath(coverPath);
+  if (!safeCoverPath || articleMediaKindForPath(safeCoverPath) !== "IMAGE") {
+    throw new AdminActionError(
+      "Path sampul artikel tidak valid atau tidak diizinkan.",
+      400,
+    );
+  }
+  if (references.some((reference) => reference.path === safeCoverPath)) {
+    return references;
+  }
+  return [...references, { path: safeCoverPath, kind: "IMAGE" as const }];
 }
 
 export async function verifyArticleMediaReferences(
@@ -326,10 +518,8 @@ export async function verifyArticleMediaReferences(
   const seen = new Set<string>();
 
   for (const reference of references) {
-    let safePath: string;
-    try {
-      safePath = normalizeStoragePath(reference.path);
-    } catch {
+    const safePath = normalizeArticleMediaPath(reference.path);
+    if (!safePath) {
       throw new AdminActionError("Path media artikel tidak valid", 400);
     }
     const expectedKind = articleMediaKindForPath(safePath);
@@ -340,7 +530,19 @@ export async function verifyArticleMediaReferences(
       seen.add(safePath);
       normalized.push({ path: safePath, kind: expectedKind });
     }
-    const stat = await statStorageFile(safePath);
+    let stat;
+    try {
+      stat = await statStorageFile(safePath);
+    } catch (error) {
+      console.error(
+        `[article-media] Gagal memeriksa berkas media artikel ${safePath}:`,
+        error,
+      );
+      throw new AdminActionError(
+        "Gagal memeriksa berkas media artikel di penyimpanan.",
+        500,
+      );
+    }
     if (!stat) {
       throw new AdminActionError(
         "Berkas media artikel tidak ditemukan di penyimpanan",
@@ -358,6 +560,7 @@ export async function bindArticleMediaReferences(
   references: ArticleMediaReference[],
   uploadedById?: string | null,
 ) {
+  await lockArticleMediaTransaction(tx);
   for (const reference of references) {
     const existing = await tx.articleMedia.findUnique({
       where: { path: reference.path },
@@ -393,6 +596,7 @@ export async function syncArticleMediaReferences(
   references: ArticleMediaReference[],
   uploadedById?: string | null,
 ) {
+  await lockArticleMediaTransaction(tx);
   const currentRows = await tx.articleMedia.findMany({
     where: { materialId },
     select: { id: true, path: true },
@@ -418,68 +622,74 @@ export async function isStoragePathReferencedByAnotherMaterial(
   filePath: string,
   excludeMaterialId?: string,
 ) {
-  const mediaOwner = await prisma.articleMedia.findFirst({
-    where: {
-      path: filePath,
-      materialId: {
-        not: null,
-        ...(excludeMaterialId
-          ? { not: excludeMaterialId }
-          : {}),
-      },
-    },
-    select: { id: true },
-  });
-  if (mediaOwner) {
-    return true;
+  const safePath = normalizeArticleMediaPath(filePath);
+  if (!safePath) {
+    return false;
   }
-
-  const [material, contentMaterials] = await Promise.all([
-    prisma.material.findFirst({
-      where: {
-        ...(excludeMaterialId ? { id: { not: excludeMaterialId } } : {}),
-        OR: [
-          { videoPathOrUrl: filePath },
-          { articleImagePath: filePath },
-          { slideOriginalPath: filePath },
-          { slidePdfPath: filePath },
-        ],
-      },
-      select: { id: true },
-    }),
-    prisma.material.findMany({
-      where: {
-        ...(excludeMaterialId ? { id: { not: excludeMaterialId } } : {}),
-        articleContent: { not: Prisma.DbNull },
-      },
-      select: { articleContent: true },
-    }),
-  ]);
-  if (material) {
-    return true;
-  }
-  return contentMaterials.some((item) =>
-    collectArticleMediaPaths(item.articleContent).includes(filePath),
+  const referenced = await collectReferencedArticlePaths(
+    prisma,
+    [safePath],
+    { excludeMaterialId },
   );
+  return referenced.has(safePath);
 }
 
 export async function cleanupUnreferencedFiles(
   paths: string[],
   excludeMaterialId?: string,
 ) {
-  const unique = Array.from(new Set(paths.filter(Boolean)));
-  for (const filePath of unique) {
-    try {
-      const safePath = normalizeStoragePath(filePath);
-      const referenced = await isStoragePathReferencedByAnotherMaterial(
-        safePath,
-        excludeMaterialId,
-      );
-      if (!referenced) {
-        await deleteStorageFile(safePath).catch(() => undefined);
-      }
-    } catch {
+  const normalized: string[] = [];
+  for (const rawPath of paths) {
+    if (!rawPath) {
       continue;
     }
+    const safePath = normalizeArticleMediaPath(rawPath);
+    if (!safePath) {
+      console.warn(
+        "[article-media] Path media artikel tidak valid dilewati saat cleanup:",
+        rawPath,
+      );
+      continue;
+    }
+    normalized.push(safePath);
+  }
+  const unique = Array.from(new Set(normalized));
+  if (unique.length === 0) {
+    return;
+  }
+
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        await lockArticleMediaTransaction(tx);
+        const referenced = await collectReferencedArticlePaths(tx, unique, {
+          excludeMaterialId,
+        });
+        const deletable = unique.filter(
+          (filePath) => !referenced.has(filePath),
+        );
+        for (const filePath of deletable) {
+          try {
+            const stat = await statStorageFile(filePath);
+            if (!stat) {
+              continue;
+            }
+            await deleteStorageFile(filePath);
+          } catch (error) {
+            console.error(
+              `[article-media] Gagal menghapus berkas media artikel ${filePath}:`,
+              error,
+            );
+          }
+        }
+      },
+      { timeout: 30_000, maxWait: 5_000 },
+    );
+  } catch (error) {
+    console.error(
+      "[article-media] Gagal menjalankan pembersihan media artikel:",
+      error,
+    );
+    throw error;
   }
 }

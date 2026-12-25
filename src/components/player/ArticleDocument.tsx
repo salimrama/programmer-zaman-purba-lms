@@ -9,10 +9,12 @@ import { ArticleVideoPlayer } from "@/components/player/ArticleVideoPlayer";
 import { ArticleSlideEmbed } from "@/components/player/LazyArticleSlide";
 import { buildFileUrl } from "@/components/student/utils";
 import {
+  articleMediaKindForPath,
   getArticleAlign,
   getArticleSize,
   getCalloutVariant,
   getSafeTextAlign,
+  normalizeArticleMediaPath,
   type ArticleBlockAlign,
   type ArticleImageSize,
   type CalloutVariant,
@@ -334,7 +336,11 @@ function renderNode(node: TiptapNode, key: string): ReactNode {
     }
     case "articleImage": {
       const rawSrc = typeof attrs.src === "string" ? attrs.src : "";
-      const url = buildFileUrl(rawSrc);
+      const safePath = normalizeArticleMediaPath(rawSrc);
+      const url =
+        safePath && articleMediaKindForPath(safePath) === "IMAGE"
+          ? buildFileUrl(safePath)
+          : null;
       if (!url) {
         return null;
       }
@@ -367,7 +373,11 @@ function renderNode(node: TiptapNode, key: string): ReactNode {
     }
     case "image": {
       const rawSrc = typeof attrs.src === "string" ? attrs.src : "";
-      const url = buildFileUrl(rawSrc);
+      const safePath = normalizeArticleMediaPath(rawSrc);
+      const url =
+        safePath && articleMediaKindForPath(safePath) === "IMAGE"
+          ? buildFileUrl(safePath)
+          : null;
       if (!url) {
         return null;
       }
@@ -430,7 +440,11 @@ function renderNode(node: TiptapNode, key: string): ReactNode {
           ),
         });
       }
-      const localUrl = buildFileUrl(rawUrl);
+      const safeLocalPath = normalizeArticleMediaPath(rawUrl);
+      const localUrl =
+        safeLocalPath && articleMediaKindForPath(safeLocalPath) === "VIDEO"
+          ? buildFileUrl(safeLocalPath)
+          : null;
       if (!localUrl) {
         return (
           <div
@@ -457,7 +471,13 @@ function renderNode(node: TiptapNode, key: string): ReactNode {
       });
     }
     case "articleSlide": {
-      const pdfPath = typeof attrs.pdfPath === "string" ? attrs.pdfPath : "";
+      const rawPdfPath =
+        typeof attrs.pdfPath === "string" ? attrs.pdfPath : "";
+      const safePdfPath = normalizeArticleMediaPath(rawPdfPath);
+      const pdfPath =
+        safePdfPath && articleMediaKindForPath(safePdfPath) === "SLIDE"
+          ? safePdfPath
+          : "";
       if (!pdfPath) {
         return (
           <div
@@ -468,6 +488,13 @@ function renderNode(node: TiptapNode, key: string): ReactNode {
           </div>
         );
       }
+      const rawOriginalPath =
+        typeof attrs.originalPath === "string" ? attrs.originalPath : "";
+      const safeOriginalPath = normalizeArticleMediaPath(rawOriginalPath);
+      const originalPath =
+        safeOriginalPath && articleMediaKindForPath(safeOriginalPath) === "SLIDE"
+          ? safeOriginalPath
+          : pdfPath;
       const size = getArticleSize(attrs.size);
       const align = getArticleAlign(attrs.align);
       const allowDownload = attrs.allowDownload !== false;
@@ -478,11 +505,7 @@ function renderNode(node: TiptapNode, key: string): ReactNode {
         >
           <ArticleSlideEmbed
             pdfPath={pdfPath}
-            originalPath={
-              typeof attrs.originalPath === "string"
-                ? attrs.originalPath
-                : pdfPath
-            }
+            originalPath={originalPath}
             fileName={
               typeof attrs.fileName === "string" ? attrs.fileName : "Slide"
             }

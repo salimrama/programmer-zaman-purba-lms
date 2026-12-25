@@ -217,13 +217,75 @@ export function validateFileUpload(
   return { valid: true };
 }
 
-async function assertRealPathInsideRoot(targetPath: string) {
+function storageDirFromNormalizedPath(normalized: string): StorageDir {
+  const [firstSegment] = normalized.split("/");
+  if (!firstSegment || !isStorageDir(firstSegment)) {
+    throw new Error("Direktori penyimpanan tidak dikenal");
+  }
+  return firstSegment;
+}
+
+export function isStorageFileNotFoundError(error: unknown) {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+async function assertNoSymlinkComponents(normalized: string) {
   const root = getStorageRoot();
-  const realRoot = await fs.realpath(root).catch(() => root);
+  const segments = normalized.split("/");
+  let current = root;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    try {
+      const stats = await fs.lstat(current);
+      if (stats.isSymbolicLink()) {
+        throw new Error("Path penyimpanan tidak boleh melalui symlink");
+      }
+    } catch (error) {
+      if (isStorageFileNotFoundError(error)) {
+        return;
+      }
+      throw error;
+    }
+  }
+}
+
+async function assertRealPathInsideRoot(
+  targetPath: string,
+  expectedDir?: StorageDir,
+) {
+  const root = getStorageRoot();
+  const realRoot = await fs.realpath(root);
+  let realBase = realRoot;
+
+  if (expectedDir) {
+    if (!isStorageDir(expectedDir)) {
+      throw new Error("Direktori penyimpanan tidak dikenal");
+    }
+    const expectedBase = path.join(realRoot, expectedDir);
+    const storageBase = path.join(root, expectedDir);
+    realBase = await fs.realpath(storageBase);
+    if (realBase !== expectedBase) {
+      throw new Error("Direktori penyimpanan tidak aman");
+    }
+  }
+
   const realTarget = await fs.realpath(targetPath);
-  const rootPrefix = `${realRoot}${path.sep}`;
-  if (realTarget !== realRoot && !realTarget.startsWith(rootPrefix)) {
-    throw new Error("Path penyimpanan keluar dari STORAGE_ROOT");
+  const isInside = (base: string, candidate: string) =>
+    candidate === base || candidate.startsWith(`${base}${path.sep}`);
+
+  if (!isInside(realRoot, realBase)) {
+    throw new Error("Direktori penyimpanan keluar dari STORAGE_ROOT");
+  }
+  if (!isInside(realBase, realTarget)) {
+    throw new Error(
+      expectedDir
+        ? "Path penyimpanan berada di luar direktori yang diizinkan"
+        : "Path penyimpanan keluar dari STORAGE_ROOT",
+    );
   }
   return realTarget;
 }
@@ -244,23 +306,14 @@ export async function writeStorageFile(
   data: Buffer | Uint8Array | string,
 ) {
   const normalized = normalizeStoragePath(relativePath);
+  const expectedDir = storageDirFromNormalizedPath(normalized);
   const absolutePath = resolveStoragePath(normalized);
   const parentDir = path.dirname(absolutePath);
-  await fs.mkdir(parentDir, { recursive: true });
-  await assertRealPathInsideRoot(parentDir);
 
-  try {
-    const existing = await fs.lstat(absolutePath);
-    if (existing.isSymbolicLink()) {
-      throw new Error("Path penyimpanan tidak boleh berupa symlink");
-    }
-  } catch (error) {
-    if (
-      !(error instanceof Error && "code" in error && error.code === "ENOENT")
-    ) {
-      throw error;
-    }
-  }
+  await assertNoSymlinkComponents(path.dirname(normalized));
+  await fs.mkdir(parentDir, { recursive: true });
+  await assertRealPathInsideRoot(parentDir, expectedDir);
+  await assertNoSymlinkComponents(normalized);
 
   await fs.writeFile(absolutePath, data);
   return normalized;
@@ -288,27 +341,61 @@ export async function saveUploadedFile(
 }
 
 export async function readStorageFile(relativePath: string) {
-  const absolutePath = resolveStoragePath(relativePath);
-  const safePath = await assertRealPathInsideRoot(absolutePath);
+  const normalized = normalizeStoragePath(relativePath);
+  const expectedDir = storageDirFromNormalizedPath(normalized);
+  const absolutePath = resolveStoragePath(normalized);
+  await assertNoSymlinkComponents(normalized);
+  const safePath = await assertRealPathInsideRoot(absolutePath, expectedDir);
   return fs.readFile(safePath);
 }
 
 export async function statStorageFile(relativePath: string) {
   try {
-    const absolutePath = resolveStoragePath(relativePath);
-    const safePath = await assertRealPathInsideRoot(absolutePath);
+    const normalized = normalizeStoragePath(relativePath);
+    const expectedDir = storageDirFromNormalizedPath(normalized);
+    const absolutePath = resolveStoragePath(normalized);
+    await assertNoSymlinkComponents(normalized);
+    const safePath = await assertRealPathInsideRoot(absolutePath, expectedDir);
     const stats = await fs.stat(safePath);
     if (!stats.isFile()) {
       return null;
     }
     return { absolutePath: safePath, stats };
-  } catch {
-    return null;
+  } catch (error) {
+    if (isStorageFileNotFoundError(error)) {
+      return null;
+    }
+    console.error(
+      `[storage] Gagal membaca metadata berkas ${relativePath}:`,
+      error,
+    );
+    throw error;
   }
 }
 
 export async function deleteStorageFile(relativePath: string) {
-  const absolutePath = resolveStoragePath(relativePath);
-  await assertRealPathInsideRoot(path.dirname(absolutePath));
+  const normalized = normalizeStoragePath(relativePath);
+  const expectedDir = storageDirFromNormalizedPath(normalized);
+  const absolutePath = resolveStoragePath(normalized);
+  await assertNoSymlinkComponents(normalized);
+
+  let existing;
+  try {
+    existing = await fs.lstat(absolutePath);
+  } catch (error) {
+    if (isStorageFileNotFoundError(error)) {
+      return;
+    }
+    throw error;
+  }
+
+  if (existing.isSymbolicLink()) {
+    throw new Error("Path penyimpanan tidak boleh berupa symlink");
+  }
+  if (!existing.isFile()) {
+    throw new Error("Path penyimpanan bukan berkas");
+  }
+
+  await assertRealPathInsideRoot(absolutePath, expectedDir);
   await fs.rm(absolutePath, { force: true });
 }

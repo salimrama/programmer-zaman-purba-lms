@@ -5,7 +5,11 @@ import {
   detectSupportedImageMime,
   parseImageDimensions,
 } from "@/lib/image-dimensions";
-import { normalizeStoragePath, readStorageFile } from "@/lib/storage";
+import {
+  isStorageFileNotFoundError,
+  normalizeStoragePath,
+  readStorageFile,
+} from "@/lib/storage";
 
 export interface VerifiedTemplateBackground {
   path: string;
@@ -32,8 +36,21 @@ export async function verifyTemplateBackground(input: {
   let buffer: Buffer;
   try {
     buffer = await readStorageFile(normalized);
-  } catch {
-    throw new AdminActionError("Berkas background sertifikat tidak ditemukan", 400);
+  } catch (error) {
+    if (isStorageFileNotFoundError(error)) {
+      throw new AdminActionError(
+        "Berkas background sertifikat tidak ditemukan",
+        400,
+      );
+    }
+    console.error(
+      `[certificate-template] Gagal membaca background ${normalized}:`,
+      error,
+    );
+    throw new AdminActionError(
+      "Gagal membaca berkas background sertifikat. Coba lagi beberapa saat.",
+      500,
+    );
   }
 
   if (buffer.length <= 0 || buffer.length > MAX_CERTIFICATE_TEMPLATE_BYTES) {
