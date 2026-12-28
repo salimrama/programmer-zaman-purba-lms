@@ -190,7 +190,12 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
         }),
       });
       const data = (await response.json().catch(() => null)) as
-        | { error?: string; message?: string }
+        | {
+            error?: string;
+            message?: string;
+            requiresReauth?: boolean;
+            redirectTo?: string;
+          }
         | null;
       if (!response.ok) {
         const message = data?.error ?? "Gagal mengganti kata sandi";
@@ -199,6 +204,16 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
           return;
         }
         throw new Error(message);
+      }
+      if (data?.requiresReauth) {
+        const redirectUrl =
+          typeof data.redirectTo === "string" &&
+          data.redirectTo.startsWith("/admin/masuk")
+            ? data.redirectTo
+            : "/admin/masuk?alasan=password-diubah";
+        setPasswordOpen(false);
+        window.location.replace(redirectUrl);
+        return;
       }
       toast.success("Kata sandi diperbarui", { description: data?.message });
       setPasswordOpen(false);

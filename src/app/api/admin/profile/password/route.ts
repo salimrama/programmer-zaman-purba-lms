@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
+import { getCookies } from "better-auth/cookies";
 import {
   actionErrorResponse,
   parseJsonBody,
@@ -7,12 +8,62 @@ import {
 import { requireAdminApi } from "@/app/admin/_lib/auth";
 import { passwordChangeSchema } from "@/app/admin/_lib/validation";
 import { createAuditLog } from "@/lib/audit";
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
   checkRateLimit,
   getClientIp,
   rateLimitResponse,
 } from "@/lib/security/rate-limit";
+
+const PASSWORD_CHANGED_REDIRECT = "/admin/masuk?alasan=password-diubah";
+
+function serializeExpiredCookie(cookie: {
+  name: string;
+  attributes: {
+    path?: string;
+    domain?: string;
+    httpOnly?: boolean;
+    secure?: boolean;
+    sameSite?: string;
+    partitioned?: boolean;
+  };
+}) {
+  const parts = [
+    `${cookie.name}=`,
+    "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    `Path=${cookie.attributes.path ?? "/"}`,
+  ];
+  if (cookie.attributes.domain) {
+    parts.push(`Domain=${cookie.attributes.domain}`);
+  }
+  if (cookie.attributes.httpOnly) {
+    parts.push("HttpOnly");
+  }
+  if (cookie.attributes.secure) {
+    parts.push("Secure");
+  }
+  if (cookie.attributes.sameSite) {
+    const sameSite = cookie.attributes.sameSite;
+    parts.push(
+      `SameSite=${sameSite.charAt(0).toUpperCase()}${sameSite.slice(1).toLowerCase()}`,
+    );
+  }
+  if (cookie.attributes.partitioned) {
+    parts.push("Partitioned");
+  }
+  return parts.join("; ");
+}
+
+function buildClearedSessionCookies() {
+  const cookies = getCookies(auth.options);
+  return [
+    cookies.sessionToken,
+    cookies.sessionData,
+    cookies.dontRememberToken,
+  ].map(serializeExpiredCookie);
+}
 
 export async function POST(request: Request) {
   const authResult = await requireAdminApi();
@@ -84,9 +135,21 @@ export async function POST(request: Request) {
       );
     });
 
-    return NextResponse.json({
-      message: "Kata sandi admin berhasil diperbarui.",
-    });
+    const response = NextResponse.json(
+      {
+        message: "Kata sandi admin berhasil diperbarui.",
+        requiresReauth: true,
+        redirectTo: PASSWORD_CHANGED_REDIRECT,
+      },
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
+    for (const cookie of buildClearedSessionCookies()) {
+      response.headers.append("Set-Cookie", cookie);
+    }
+    return response;
   } catch (error) {
     return actionErrorResponse(error, "Gagal mengganti kata sandi.");
   }

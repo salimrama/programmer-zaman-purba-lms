@@ -74,6 +74,7 @@ async function AdminMasukContent({ searchParams }: AdminMasukPageProps) {
           <AdminLoginForm
             nextPath={safeNext}
             initialError={alasanValue === "akses" ? "akses" : null}
+            passwordChanged={alasanValue === "password-diubah"}
           />
         </AuthFormCard>
       </AuthSplitCard>

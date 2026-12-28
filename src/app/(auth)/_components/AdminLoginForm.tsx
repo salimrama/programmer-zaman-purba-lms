@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { CheckCircle2 } from "lucide-react";
 import { Button, Input, PasswordInput } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import {
@@ -40,11 +41,13 @@ const ADMIN_ROLES = new Set(["ADMIN", "SUPER_ADMIN"]);
 export interface AdminLoginFormProps {
   nextPath?: string | null;
   initialError?: "akses" | null;
+  passwordChanged?: boolean;
 }
 
 export function AdminLoginForm({
   nextPath,
   initialError = null,
+  passwordChanged = false,
 }: AdminLoginFormProps) {
   const router = useRouter();
   const safeNext = getSafeNextPath(nextPath);
@@ -433,6 +436,22 @@ export function AdminLoginForm({
         className="mt-6 space-y-4"
         noValidate
       >
+        {passwordChanged ? (
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-xl border-2 border-[#182218] bg-[#B8E356]/25 px-4 py-3 shadow-hard-sm"
+          >
+            <CheckCircle2
+              aria-hidden="true"
+              className="mt-0.5 h-5 w-5 shrink-0 text-ink"
+            />
+            <p className="min-w-0 text-sm font-medium leading-relaxed text-ink">
+              Kata sandi berhasil diperbarui. Silakan masuk kembali menggunakan
+              kata sandi baru Anda.
+            </p>
+          </div>
+        ) : null}
+
         {formError ? (
           <FormAlert
             title={formError.title}

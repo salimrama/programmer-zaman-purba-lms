@@ -31,6 +31,7 @@ export function SettingsForm({ initial }: SettingsFormProps) {
     Partial<Record<"currentPassword" | "newPassword" | "confirmPassword", string>>
   >({});
   const [saving, setSaving] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
 
   function clearPasswordError(
     field: keyof typeof passwordErrors,
@@ -40,9 +41,28 @@ export function SettingsForm({ initial }: SettingsFormProps) {
     );
   }
 
+  async function saveNotificationPreferences() {
+    const settingsResponse = await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prefAdminNewOrder: prefNewOrder,
+        prefAdminPaymentReceived: prefPaymentReceived,
+        prefAdminDailySummary: prefDailySummary,
+      }),
+    });
+    const settingsData = (await settingsResponse.json().catch(() => null)) as
+      | { error?: string; message?: string }
+      | null;
+    if (!settingsResponse.ok) {
+      throw new Error(settingsData?.error ?? "Gagal menyimpan pengaturan");
+    }
+    return settingsData;
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) {
+    if (saving || redirecting) {
       return;
     }
     setErrorMessage(null);
@@ -77,6 +97,14 @@ export function SettingsForm({ initial }: SettingsFormProps) {
     setSaving(true);
     try {
       if (wantsPasswordChange) {
+        const preferencesChanged =
+          prefNewOrder !== initial.prefAdminNewOrder ||
+          prefPaymentReceived !== initial.prefAdminPaymentReceived ||
+          prefDailySummary !== initial.prefAdminDailySummary;
+        if (preferencesChanged) {
+          await saveNotificationPreferences();
+        }
+
         const passwordResponse = await fetch("/api/admin/profile/password", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -87,37 +115,31 @@ export function SettingsForm({ initial }: SettingsFormProps) {
           }),
         });
         const passwordData = (await passwordResponse.json().catch(() => null)) as
-          | { error?: string; message?: string }
+          | {
+              error?: string;
+              message?: string;
+              requiresReauth?: boolean;
+              redirectTo?: string;
+            }
           | null;
         if (!passwordResponse.ok) {
           throw new Error(passwordData?.error ?? "Gagal mengganti password");
         }
+
+        const redirectUrl =
+          typeof passwordData?.redirectTo === "string" &&
+          passwordData.redirectTo.startsWith("/admin/masuk")
+            ? passwordData.redirectTo
+            : "/admin/masuk?alasan=password-diubah";
+        setRedirecting(true);
+        window.location.replace(redirectUrl);
+        return;
       }
 
-      const settingsResponse = await fetch("/api/admin/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prefAdminNewOrder: prefNewOrder,
-          prefAdminPaymentReceived: prefPaymentReceived,
-          prefAdminDailySummary: prefDailySummary,
-        }),
-      });
-      const settingsData = (await settingsResponse.json().catch(() => null)) as
-        | { error?: string; message?: string }
-        | null;
-      if (!settingsResponse.ok) {
-        throw new Error(settingsData?.error ?? "Gagal menyimpan pengaturan");
-      }
-
+      const settingsData = await saveNotificationPreferences();
       toast.success("Pengaturan disimpan", {
-        description: wantsPasswordChange
-          ? "Password dan preferensi notifikasi berhasil diperbarui."
-          : settingsData?.message,
+        description: settingsData?.message,
       });
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
       router.refresh();
     } catch (error) {
       const message =
@@ -140,9 +162,13 @@ export function SettingsForm({ initial }: SettingsFormProps) {
             type="submit"
             form="admin-settings-form"
             variant="admin"
-            disabled={saving}
+            disabled={saving || redirecting}
           >
-            {saving ? "Menyimpan..." : "Simpan perubahan"}
+            {redirecting
+              ? "Mengalihkan..."
+              : saving
+                ? "Menyimpan..."
+                : "Simpan perubahan"}
           </Button>
         }
       />
