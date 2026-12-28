@@ -24,11 +24,12 @@
 - **Masuk (`/masuk`) & Daftar (`/daftar`):**
   - Menggunakan tata letak *split-card* 2 kolom (`01` kartu limau untuk Masuk; `02` kartu ungu untuk Daftar).
   - Validasi kata sandi wajib minimal 8 karakter dengan kombinasi huruf dan angka.
-  - Pendaftaran mengirim email verifikasi (`email_verification`) dan akun baru dapat masuk setelah tautan verifikasi dibuka; respons pendaftaran selalu generik (termasuk bila email sudah terdaftar) untuk mencegah enumerasi akun. Halaman masuk menyediakan `Kirim ulang email verifikasi` bila email belum terverifikasi.
+  - Pendaftaran mengirim kode OTP 6 digit (`email_verification_otp`) dengan subjek `Kode verifikasi akun Programmer Zaman Purba`; kode berlaku 10 menit dengan maksimal 5 percobaan dan akun baru dapat masuk setelah verifikasi OTP berhasil. Email yang sudah terdaftar ditolak dengan status `409` dan pesan `Alamat email sudah digunakan. Silakan masuk atau gunakan email lain.` beserta tautan masuk. Setelah pendaftaran berhasil, pengguna diarahkan ke `/verifikasi-email?email=...`.
+  - Halaman `/verifikasi-email` menampilkan 6 kotak input kode OTP numerik (mendukung tempel dan fokus otomatis), tombol `Verifikasi akun` yang masuk otomatis lalu mengarah ke `/onboarding` (atau `/kelas-saya` bila onboarding sudah selesai), tombol `Kirim ulang kode OTP` dengan jeda 60 detik, serta pesan galat yang jelas untuk kode salah, kode kedaluwarsa, dan percobaan yang habis. Halaman masuk menampilkan tombol `Verifikasi dengan kode OTP` yang meminta kode OTP baru dan membuka halaman verifikasi bila akun belum terverifikasi.
   - Jika siswa mengaktifkan **Verifikasi dua langkah (2FA)**, sistem menampilkan langkah verifikasi kode OTP 6 digit setelah email & kata sandi valid. Pengguna juga dapat memakai kode cadangan melalui opsi "Gunakan kode cadangan" bila perangkat TOTP tidak tersedia.
   - Halaman `/lupa-sandi` mengirim tautan reset ke email terdaftar (pesan respons generik anti-enumerasi), dan `/reset-password` memungkinkan pembuatan kata sandi baru minimal 8 karakter huruf dan angka; semua sesi lama diakhiri setelah reset.
 - **Onboarding 4 Langkah (`/onboarding`):**
-  - Ditampilkan setelah verifikasi email berhasil dan pengguna masuk (tautan verifikasi mengarah ke `/onboarding`), dilengkapi tombol `Lewati dulu` di pojok kanan atas:
+  - Ditampilkan setelah verifikasi email berhasil dan pengguna masuk (verifikasi OTP mengarah ke `/onboarding`), dilengkapi tombol `Lewati dulu` di pojok kanan atas:
     1. **Fokus / Tujuan Belajar:** Pilih 1 fokus (`Dasar Pemrograman`, `Backend Development`, `Frontend Development`, `Fullstack Web Development`, `DevOps & Cloud`).
     2. **Tingkat Pengalaman:** Pilih tingkat pengalaman coding saat ini.
     3. **Minat Teknologi:** Pilih maksimal 3 bahasa/teknologi yang diminati.
@@ -210,7 +211,7 @@ Seluruh listing admin (`pesanan`, `siswa`, `sertifikat`, `kelas`, `kupon`, `pake
   - Setiap hari pukul 02.30 WIB: menghapus `ArticleMedia` orphan (`materialId = null`) yang berusia lebih dari 24 jam beserta file storage yang tidak lagi direferensikan, dilindungi advisory lock transaksi.
   - Kegagalan job dicatat lengkap dengan nama job, durasi, dan error tanpa mematikan server; registrasi scheduler memvalidasi seluruh ekspresi cron dan rollback bila gagal.
 - **Email Transaksional (`nodemailer` -> Mailpit di Docker / SMTP di produksi):**
-  - Mencatat setiap pengiriman di `EmailLog`. `src/lib/mailer.ts` mendukung template transaksional `order_created`, `access_granted`, `certificate_issued`, `password_reset`, dan `email_verification` (terhubung ke alur verifikasi email Better Auth), serta email operasional admin/refund seperti `admin_invitation`, `admin_account_updated`, `refund_processed`, dan `admin_notification`.
+  - Mencatat setiap pengiriman di `EmailLog`. `src/lib/mailer.ts` mendukung template transaksional `order_created`, `access_granted`, `certificate_issued`, `password_reset`, `email_verification`, dan `email_verification_otp` (kode verifikasi akun 6 digit dengan masa berlaku 10 menit melalui Better Auth `emailOTP`), serta email operasional admin/refund seperti `admin_invitation`, `admin_account_updated`, `refund_processed`, dan `admin_notification`.
   - Pengiriman SMTP memakai timeout eksplisit dan antrean non-blocking: `EmailLog` dibuat `PENDING`, pengiriman berjalan di latar belakang, lalu status akhir selalu di-update ke `SENT` atau `FAILED` tanpa menggagalkan request utama.
   - Status pengiriman dicatat sebagai `PENDING`, `SENT`, atau `FAILED` dengan pesan galat bila gagal.
 

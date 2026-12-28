@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   motion,
   useReducedMotion,
@@ -11,6 +12,7 @@ import { Button, Input } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import { CheckboxControl } from "./FormControls";
 import {
+  DUPLICATE_EMAIL_MESSAGE,
   PASSWORD_REQUIREMENT,
   getAuthErrorCode,
   isValidEmail,
@@ -28,6 +30,7 @@ export interface RegisterFormProps {
 }
 
 export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
+  const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
 
   const containerVariants: Variants = {
@@ -58,7 +61,6 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [agreeError, setAgreeError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
-  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -111,7 +113,6 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
 
     setIsSubmitting(true);
     setFormError(null);
-    setInfoMessage(null);
 
     try {
       const response = await fetch("/api/auth/sign-up/email", {
@@ -122,7 +123,6 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
           name: trimmedName,
           email: trimmedEmail,
           password,
-          callbackURL: "/onboarding",
         }),
       });
       const payload = await readJsonSafe<{
@@ -142,6 +142,18 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
         }
 
         if (
+          response.status === 409 ||
+          errorCode === "USER_ALREADY_EXISTS" ||
+          errorCode === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+        ) {
+          setEmailError({
+            message: DUPLICATE_EMAIL_MESSAGE,
+            showLoginLink: true,
+          });
+          return;
+        }
+
+        if (
           errorCode === "PASSWORD_TOO_SHORT" ||
           errorCode === "PASSWORD_TOO_LONG" ||
           errorCode === "INVALID_PASSWORD" ||
@@ -157,9 +169,8 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
         return;
       }
 
-      setInfoMessage(
-        payload?.message ??
-          "Pendaftaran kamu sedang diproses. Jika email belum terdaftar, kami sudah mengirim tautan verifikasi ke email tersebut.",
+      router.replace(
+        `/verifikasi-email?email=${encodeURIComponent(trimmedEmail)}`,
       );
     } catch {
       setFormError(
@@ -191,24 +202,6 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
       <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
         {formError ? (
           <FormAlert title="Pendaftaran gagal" description={formError} />
-        ) : null}
-        {infoMessage ? (
-          <>
-            <FormAlert
-              variant="success"
-              title="Pendaftaran diterima"
-              description={infoMessage}
-            />
-            <p className="text-sm text-muted">
-              Sudah memverifikasi email?{" "}
-              <Link
-                href="/masuk"
-                className="font-semibold text-ink underline underline-offset-2"
-              >
-                Masuk di sini
-              </Link>
-            </p>
-          </>
         ) : null}
 
         <motion.div variants={itemVariants} className="space-y-1.5">

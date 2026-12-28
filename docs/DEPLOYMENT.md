@@ -73,7 +73,7 @@ docker compose -f docker-compose.prod.yml exec app npx tsx prisma/seed.ts
 
 Catatan keamanan seed: `docker-compose.prod.yml` selalu meng-override `SEED_DEMO` menjadi `false`, sehingga data demo `siswa.demo@example.com` tidak dibuat di produksi. Seeding produksi selalu memvalidasi `ADMIN_DEFAULT_PASSWORD` (minimal 12 karakter, memuat huruf dan angka, serta bukan placeholder/default), walaupun `SEED_DEMO=true` disetel manual. Jangan pernah mengaktifkan `SEED_DEMO=true` di server produksi karena akun siswa demo memakai kata sandi umum yang diketahui untuk pengujian lokal.
 
-Catatan verifikasi email: pendaftaran siswa baru dan akun lama dengan `emailVerified = false` wajib membuka tautan verifikasi yang dikirim melalui SMTP sebelum dapat masuk. Pastikan `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, dan `SMTP_FROM` produksi sudah benar serta email uji dapat diterima sebelum go-live; akun admin hasil seed dan akun yang dibuat manual oleh admin sudah ditandai terverifikasi. Halaman masuk menyediakan tombol `Kirim ulang email verifikasi`.
+Catatan verifikasi email: pendaftaran siswa baru dan akun lama dengan `emailVerified = false` wajib memasukkan kode OTP 6 digit dari email (`email_verification_otp`, subjek `Kode verifikasi akun Programmer Zaman Purba`) melalui halaman `/verifikasi-email` sebelum dapat masuk. Kode OTP berlaku 10 menit dengan maksimal 5 percobaan; halaman verifikasi menyediakan tombol `Kirim ulang kode OTP` dengan jeda 60 detik, sedangkan halaman masuk menyediakan tombol `Verifikasi dengan kode OTP` untuk meminta kode baru. Pendaftaran dengan email yang sudah terdaftar mengembalikan `409` dengan pesan `Alamat email sudah digunakan. Silakan masuk atau gunakan email lain.` Pastikan `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, dan `SMTP_FROM` produksi sudah benar serta email uji dapat diterima sebelum go-live; akun admin hasil seed dan akun yang dibuat manual oleh admin sudah ditandai terverifikasi. Tabel `Verification` yang sudah ada dipakai untuk menyimpan kode OTP sehingga tidak ada perubahan skema tambahan.
 
 ### Indeks GIN `pg_trgm` Opsional (SQL Manual)
 
@@ -265,7 +265,7 @@ Lakukan rotasi minimal setiap 90 hari atau segera setelah ada indikasi kebocoran
 - [ ] Sertifikat HTTPS aktif dan redirect HTTP ke HTTPS berjalan.
 - [ ] `.env` produksi berisi secret acak minimal 32 karakter dan tidak ikut Git.
 - [ ] `BETTER_AUTH_URL` memakai `https://` tanpa trailing slash dan `SEED_DEMO=false`.
-- [ ] SMTP produksi (`SMTP_HOST`/`SMTP_PORT`/kredensial/`SMTP_FROM`) teruji menerima email verifikasi dan reset kata sandi.
+- [ ] SMTP produksi (`SMTP_HOST`/`SMTP_PORT`/kredensial/`SMTP_FROM`) teruji menerima email kode OTP verifikasi dan tautan reset kata sandi.
 - [ ] `POSTGRES_PASSWORD` bukan nilai default `postgres`.
 - [ ] `ADMIN_DEFAULT_PASSWORD` bukan placeholder/default dan minimal 12 karakter dengan huruf serta angka.
 - [ ] Port `5432` dan `1025`/`8025` tidak terbuka ke publik.

@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { admin, twoFactor } from "better-auth/plugins";
+import { admin, emailOTP, twoFactor } from "better-auth/plugins";
 import { adminAc, defaultAc, userAc } from "better-auth/plugins/admin/access";
 import { prisma } from "@/lib/db";
 import { sendTemplateEmail } from "@/lib/mailer";
@@ -130,25 +130,9 @@ export const auth = betterAuth({
     useSecureCookies,
   },
   emailVerification: {
-    sendOnSignUp: true,
-    sendOnSignIn: true,
+    sendOnSignUp: false,
+    sendOnSignIn: false,
     autoSignInAfterVerification: true,
-    sendVerificationEmail: async ({ user, url }) => {
-      try {
-        const result = await sendTemplateEmail("email_verification", user.email, {
-          name: user.name ?? "",
-          verifyUrl: url,
-        });
-        if (!result.success) {
-          console.error("[auth] Gagal mengantrekan email verifikasi.");
-        }
-      } catch (error) {
-        console.error(
-          "[auth] Gagal memproses email verifikasi:",
-          error instanceof Error ? error.message : "kesalahan tidak diketahui",
-        );
-      }
-    },
   },
   emailAndPassword: {
     enabled: true,
@@ -292,6 +276,39 @@ export const auth = betterAuth({
     }),
     twoFactor({
       issuer: "Programmer Zaman Purba",
+    }),
+    emailOTP({
+      otpLength: 6,
+      expiresIn: 600,
+      allowedAttempts: 5,
+      sendVerificationOnSignUp: false,
+      overrideDefaultEmailVerification: true,
+      rateLimit: {
+        window: 60,
+        max: 10,
+      },
+      sendVerificationOTP: async ({ email, otp, type }) => {
+        if (type !== "email-verification") {
+          return;
+        }
+        try {
+          const result = await sendTemplateEmail(
+            "email_verification_otp",
+            email,
+            { otp },
+          );
+          if (!result.success) {
+            console.error(
+              "[auth] Gagal mengantrekan email kode verifikasi OTP.",
+            );
+          }
+        } catch (error) {
+          console.error(
+            "[auth] Gagal memproses email kode verifikasi OTP:",
+            error instanceof Error ? error.message : "kesalahan tidak diketahui",
+          );
+        }
+      },
     }),
     nextCookies(),
   ],

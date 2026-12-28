@@ -6,7 +6,8 @@ export type EmailTemplate =
   | "access_granted"
   | "certificate_issued"
   | "password_reset"
-  | "email_verification";
+  | "email_verification"
+  | "email_verification_otp";
 
 export const EMAIL_TEMPLATES: readonly EmailTemplate[] = [
   "order_created",
@@ -14,6 +15,7 @@ export const EMAIL_TEMPLATES: readonly EmailTemplate[] = [
   "certificate_issued",
   "password_reset",
   "email_verification",
+  "email_verification_otp",
 ];
 
 export interface SendEmailInput {
@@ -252,6 +254,23 @@ export async function sendTemplateEmail(
            <p>Jika kamu tidak merasa membuat akun ini, abaikan email ini.</p>`,
         ),
         text: `Halo ${safe("name")}, verifikasi email akun kamu di ${verifyUrl}`,
+      });
+    }
+    case "email_verification_otp": {
+      const otp = safe("otp");
+      return sendEmail({
+        template,
+        recipient,
+        subject: "Kode verifikasi akun Programmer Zaman Purba",
+        html: wrapEmailBody(
+          "Kode verifikasi akun",
+          `<p>Halo,</p>
+           <p>Gunakan kode berikut untuk memverifikasi alamat email akun Programmer Zaman Purba kamu:</p>
+           <p style="margin:20px 0;padding:18px 12px;border:2px solid #182218;border-radius:12px;background:#F4F2EC;text-align:center;font-size:36px;line-height:1.1;font-weight:700;letter-spacing:0.35em;color:#182218;">${otp}</p>
+           <p>Kode ini berlaku selama 10 menit.</p>
+           <p><strong>Jangan bagikan kode ini kepada siapa pun</strong>, termasuk pihak yang mengaku sebagai admin. Jika kamu tidak merasa membuat akun ini, abaikan email ini.</p>`,
+        ),
+        text: `Halo,\n\nKode verifikasi akun Programmer Zaman Purba kamu adalah:\n\n${otp}\n\nKode ini berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun, termasuk pihak yang mengaku sebagai admin.`,
       });
     }
   }

@@ -151,6 +151,50 @@ export async function waitForMailpitLink(
   );
 }
 
+export async function waitForMailpitOtp(
+  recipient: string,
+  subjectPart: string,
+  length = 6,
+) {
+  const deadline = Date.now() + 12_000;
+  const textPattern = new RegExp(`(?<!\\d)(\\d{${length}})(?!\\d)`);
+  const htmlPattern = new RegExp(`>\\s*(\\d{${length}})\\s*<`);
+  while (Date.now() < deadline) {
+    const messages = await getMailpitMessages();
+    for (const message of messages) {
+      const matchesRecipient = (message.To ?? []).some(
+        (target) =>
+          (target.Address ?? "").toLowerCase() === recipient.toLowerCase(),
+      );
+      if (!message.Subject.includes(subjectPart) || !matchesRecipient) {
+        continue;
+      }
+      const detailResponse = await fetch(
+        `${MAILPIT_URL}/api/v1/message/${encodeURIComponent(message.ID)}`,
+      );
+      if (!detailResponse.ok) {
+        continue;
+      }
+      const detail = (await detailResponse.json()) as {
+        HTML?: string;
+        Text?: string;
+      };
+      const textMatch = (detail.Text ?? "").match(textPattern);
+      if (textMatch?.[1]) {
+        return textMatch[1];
+      }
+      const htmlMatch = (detail.HTML ?? "").match(htmlPattern);
+      if (htmlMatch?.[1]) {
+        return htmlMatch[1];
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(
+    `Kode OTP ${length} digit untuk ${recipient} tidak ditemukan di email Mailpit`,
+  );
+}
+
 export function hostStoragePath(relativePath: string) {
   const storageRoot = path.resolve(ROOT, "storage");
   const absolutePath = path.resolve(storageRoot, relativePath.replace(/^\/+/, ""));

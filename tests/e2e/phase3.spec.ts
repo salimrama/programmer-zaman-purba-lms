@@ -14,8 +14,8 @@ import {
   removeHostStorageFiles,
   runInAppContainer,
   sqlLiteral,
-  waitForMailpitLink,
   waitForMailpitMessage,
+  waitForMailpitOtp,
 } from "./helpers";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
@@ -526,9 +526,15 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
     );
     await studentPage.locator("#register-password").fill(studentPassword);
     await studentPage.getByRole("button", { name: "Buat akun" }).click();
+    await studentPage.waitForURL(
+      (url) =>
+        url.pathname === "/verifikasi-email" &&
+        url.searchParams.get("email") === studentEmail,
+    );
     await expect(
-      studentPage.getByText("Pendaftaran diterima"),
+      studentPage.getByRole("heading", { name: "Verifikasi email" }),
     ).toBeVisible();
+
     const duplicateSignup = await anonContext.request.post(
       `${BASE_URL}/api/auth/sign-up/email`,
       {
@@ -539,23 +545,47 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
         },
       },
     );
-    expect(duplicateSignup.status()).toBe(200);
+    expect(duplicateSignup.status()).toBe(409);
     const duplicatePayload = (await duplicateSignup.json()) as {
-      token?: unknown;
-      user?: unknown;
       message?: unknown;
     };
-    expect(duplicatePayload.token).toBeNull();
-    expect(duplicatePayload.user).toBeNull();
-    expect(String(duplicatePayload.message ?? "")).not.toMatch(
-      /sudah terdaftar|already exists/i,
+    expect(duplicatePayload.message).toBe(
+      "Alamat email sudah digunakan. Silakan masuk atau gunakan email lain.",
     );
-    const verificationUrl = await waitForMailpitLink(
+
+    await studentPage.goto("/daftar");
+    await studentPage.locator("#register-name").fill(studentName);
+    await studentPage.locator("#register-email").fill(studentEmail);
+    await studentPage.locator("#register-password").fill(studentPassword);
+    await studentPage
+      .locator('label[for="register-agree"] span')
+      .first()
+      .click();
+    await studentPage.getByRole("button", { name: "Buat akun" }).click();
+    await expect(
+      studentPage.getByText(
+        "Alamat email sudah digunakan. Silakan masuk atau gunakan email lain.",
+      ),
+    ).toBeVisible();
+    await expect(
+      studentPage.getByRole("link", { name: "Masuk dengan email ini" }),
+    ).toBeVisible();
+
+    await studentPage.goto(
+      `/verifikasi-email?email=${encodeURIComponent(studentEmail)}`,
+    );
+    const otpCode = await waitForMailpitOtp(
       studentEmail,
-      "Verifikasi alamat email",
-      /https?:\/\/[^\s"'<>]+\/api\/auth\/verify-email\?[^\s"'<>]+/,
+      "Kode verifikasi akun",
     );
-    await studentPage.goto(verificationUrl);
+    const wrongOtpCode = otpCode === "000000" ? "000001" : "000000";
+    await studentPage.locator("#otp-code-0").fill(wrongOtpCode);
+    await studentPage.getByRole("button", { name: "Verifikasi akun" }).click();
+    await expect(
+      studentPage.getByText("Kode OTP salah", { exact: true }),
+    ).toBeVisible();
+    await studentPage.locator("#otp-code-0").fill(otpCode);
+    await studentPage.getByRole("button", { name: "Verifikasi akun" }).click();
     await studentPage.waitForURL((url) => url.pathname === "/onboarding");
 
     await studentPage
@@ -1344,7 +1374,8 @@ test("alur E2E kritis fase 3", async ({ browser, request }) => {
       }
 
       psql(
-        `DELETE FROM email_log WHERE recipient = ${sqlLiteral(studentEmail)};`,
+        `DELETE FROM email_log WHERE recipient = ${sqlLiteral(studentEmail)};
+         DELETE FROM verification WHERE identifier LIKE ${sqlLiteral(`%${studentEmail}%`)};`,
       );
       if (invoice) {
         const invoicePattern = sqlLiteral(`%${invoice}%`);

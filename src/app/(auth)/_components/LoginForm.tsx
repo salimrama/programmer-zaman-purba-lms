@@ -10,6 +10,7 @@ import {
 } from "framer-motion";
 import { Button, Input } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
+import { authClient } from "../_lib/auth-client";
 import {
   getAuthErrorCode,
   getSafeNextPath,
@@ -89,8 +90,8 @@ export function LoginForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingEmail, setPendingEmail] = useState(initialEmail);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
-  const [isResendingVerification, setIsResendingVerification] = useState(false);
-  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [otpRequestMessage, setOtpRequestMessage] = useState<string | null>(null);
 
   async function finishLogin(fallbackUser?: SessionUserPayload) {
     const sessionResponse = await fetch("/api/auth/get-session", {
@@ -157,7 +158,7 @@ export function LoginForm({
     setIsSubmitting(true);
     setFormError(null);
     setUnverifiedEmail(null);
-    setResendMessage(null);
+    setOtpRequestMessage(null);
 
     try {
       const response = await fetch("/api/auth/sign-in/email", {
@@ -182,7 +183,7 @@ export function LoginForm({
           setUnverifiedEmail(trimmedEmail);
           setFormError({
             title: "Email belum diverifikasi",
-            description: `Buka tautan verifikasi yang kami kirim ke ${trimmedEmail}, lalu coba masuk lagi.`,
+            description: `Klik tombol di bawah untuk menerima kode OTP 6 digit baru di ${trimmedEmail}.`,
           });
           return;
         }
@@ -232,43 +233,38 @@ export function LoginForm({
     }
   }
 
-  async function handleResendVerification() {
-    if (!unverifiedEmail || isResendingVerification) {
+  async function handleSendOtpVerification() {
+    if (!unverifiedEmail || isSendingOtp) {
       return;
     }
-    setIsResendingVerification(true);
-    setResendMessage(null);
+    setIsSendingOtp(true);
+    setOtpRequestMessage(null);
     try {
-      const response = await fetch("/api/auth/send-verification-email", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: unverifiedEmail,
-          callbackURL: "/onboarding",
-        }),
+      const { error } = await authClient.emailOtp.sendVerificationOtp({
+        email: unverifiedEmail,
+        type: "email-verification",
       });
-      if (response.status === 429) {
-        setResendMessage(
-          "Terlalu banyak permintaan. Tunggu beberapa saat, lalu coba lagi.",
+      if (error) {
+        if (error.status === 429) {
+          setOtpRequestMessage(
+            "Terlalu banyak permintaan. Tunggu beberapa saat, lalu coba lagi.",
+          );
+          return;
+        }
+        setOtpRequestMessage(
+          "Kode OTP belum dapat dikirim. Coba lagi beberapa saat.",
         );
         return;
       }
-      if (!response.ok) {
-        setResendMessage(
-          "Tautan verifikasi belum dapat dikirim. Coba lagi beberapa saat.",
-        );
-        return;
-      }
-      setResendMessage(
-        "Jika email terdaftar dan belum terverifikasi, tautan verifikasi baru sudah kami kirim.",
+      router.push(
+        `/verifikasi-email?email=${encodeURIComponent(unverifiedEmail)}`,
       );
     } catch {
-      setResendMessage(
-        "Gagal mengirim ulang email verifikasi. Periksa koneksi lalu coba lagi.",
+      setOtpRequestMessage(
+        "Gagal mengirim kode OTP. Periksa koneksi lalu coba lagi.",
       );
     } finally {
-      setIsResendingVerification(false);
+      setIsSendingOtp(false);
     }
   }
 
@@ -521,16 +517,16 @@ export function LoginForm({
               variant="secondary"
               size="md"
               className="w-full"
-              onClick={handleResendVerification}
-              disabled={isResendingVerification}
+              onClick={handleSendOtpVerification}
+              disabled={isSendingOtp}
             >
-              {isResendingVerification
-                ? "Mengirim..."
-                : "Kirim ulang email verifikasi"}
+              {isSendingOtp
+                ? "Mengirim kode OTP..."
+                : "Verifikasi dengan kode OTP"}
             </Button>
-            {resendMessage ? (
+            {otpRequestMessage ? (
               <p role="status" className="text-xs leading-relaxed text-muted">
-                {resendMessage}
+                {otpRequestMessage}
               </p>
             ) : null}
           </div>
@@ -555,7 +551,7 @@ export function LoginForm({
               setEmailError(undefined);
               setFormError(null);
               setUnverifiedEmail(null);
-              setResendMessage(null);
+              setOtpRequestMessage(null);
             }}
             error={emailError}
             containerClassName="space-y-0"

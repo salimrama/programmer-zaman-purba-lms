@@ -1,6 +1,12 @@
 export const PASSWORD_REQUIREMENT =
   "Minimal 8 karakter, campur huruf dan angka.";
 
+export const DUPLICATE_EMAIL_MESSAGE =
+  "Alamat email sudah digunakan. Silakan masuk atau gunakan email lain.";
+
+export const OTP_LENGTH = 6;
+export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+
 const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)[\s\S]{8,128}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BACKUP_CODE_PATTERN = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
@@ -15,6 +21,10 @@ export function isValidEmail(value: string) {
 
 export function isValidBackupCode(value: string) {
   return BACKUP_CODE_PATTERN.test(value.trim());
+}
+
+export function isValidOtpCode(value: string) {
+  return /^\d{6}$/.test(value.trim());
 }
 
 export function sanitizeBackupCodeInput(value: string) {
@@ -33,6 +43,23 @@ export function getSafeNextPath(value: string | null | undefined) {
     return null;
   }
   return trimmed;
+}
+
+export interface PostVerificationUserShape {
+  role?: string;
+  onboardingData?: unknown;
+}
+
+export function resolvePostVerificationDestination(
+  user: PostVerificationUserShape | null | undefined,
+) {
+  if (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") {
+    return "/admin";
+  }
+  if (user?.onboardingData && typeof user.onboardingData === "object") {
+    return "/kelas-saya";
+  }
+  return "/onboarding";
 }
 
 export function resolveStudentDestination(
