@@ -690,7 +690,7 @@ export function QuizPlayer({
     <div className="space-y-4">
       <div
         className={cn(
-          "sticky top-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[1.5px] border-ink px-4 py-3 shadow-hard transition-colors",
+          "sticky top-28 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[1.5px] border-ink px-4 py-3 shadow-hard transition-colors",
           timerToneClass,
         )}
       >

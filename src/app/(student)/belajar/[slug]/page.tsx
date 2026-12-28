@@ -734,7 +734,7 @@ export default async function BelajarPage({
             ) : null}
           </div>
 
-          <aside className="space-y-5 pr-1.5 pb-1.5 lg:sticky lg:top-6 lg:self-start lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+          <aside className="space-y-5 pr-1.5 pb-1.5 lg:sticky lg:top-28 lg:self-start lg:max-h-[calc(100vh-8.5rem)] lg:overflow-y-auto">
             <section
               aria-labelledby="progres-kelas-heading"
               className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard"

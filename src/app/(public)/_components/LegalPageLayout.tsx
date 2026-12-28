@@ -28,8 +28,8 @@ export function LegalPageLayout({ document }: { document: LegalDocument }) {
                 id={section.id}
                 className={
                   index > 0
-                    ? "scroll-mt-6 border-t border-subtle pt-5"
-                    : "scroll-mt-6"
+                    ? "scroll-mt-28 border-t border-subtle pt-5"
+                    : "scroll-mt-28"
                 }
               >
                 <h2 className="text-base font-semibold text-ink">
@@ -48,7 +48,7 @@ export function LegalPageLayout({ document }: { document: LegalDocument }) {
           </div>
         </article>
 
-        <aside className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard lg:sticky lg:top-6">
+        <aside className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard lg:sticky lg:top-28">
           <nav aria-label="Daftar isi halaman">
             <p className="text-sm font-semibold text-ink">Di halaman ini</p>
             <ol className="mt-2">

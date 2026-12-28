@@ -85,10 +85,10 @@ export function PublicNavbar({ user = null }: PublicNavbarProps) {
   }
 
   return (
-    <header className="mt-6 px-4 sm:px-6">
+    <header className="pointer-events-none sticky top-0 z-40 bg-linear-to-b from-[#F4F2EC] via-[#F4F2EC]/90 to-transparent px-4 pb-2 pt-6 sm:px-6">
       <nav
         aria-label="Navigasi utama"
-        className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-3xl border-[1.5px] border-ink bg-surface px-4 py-1 shadow-hard sm:rounded-full sm:px-5"
+        className="pointer-events-auto mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-3xl border-[1.5px] border-ink bg-surface px-4 py-1 shadow-hard sm:rounded-full sm:px-5"
       >
         <Link
           href="/"

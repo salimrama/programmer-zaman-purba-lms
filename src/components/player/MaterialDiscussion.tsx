@@ -245,7 +245,7 @@ export function MaterialDiscussion({
               aria-invalid={formError ? true : undefined}
               aria-describedby={formError ? "pertanyaan-baru-error" : undefined}
               className={cn(
-                "min-h-12 w-full flex-1 resize-y rounded-2xl border bg-cream px-4 py-2.5 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+                "min-h-12 w-full flex-1 scroll-mt-28 resize-y rounded-2xl border bg-cream px-4 py-2.5 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
                 formError ? "border-[#a6261e]" : "border-subtle",
               )}
             />
