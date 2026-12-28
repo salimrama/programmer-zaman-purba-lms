@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AdminConfirmButton } from "@/components/admin";
-import { Button, Input, Select, buttonVariants } from "@/components/ui";
+import { Button, Input, PasswordInput, Select, buttonVariants } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 export interface AdminAccountInitial {
@@ -230,14 +230,13 @@ export function AdminAccountForm({
                 ]}
               />
             )}
-            <Input
+            <PasswordInput
               containerClassName={mode === "edit" ? "" : "sm:col-span-2"}
               label={
                 mode === "create"
                   ? "Kata sandi awal"
                   : "Kata sandi baru (opsional)"
               }
-              type="password"
               value={password}
               onChange={(event) => {
                 setPassword(event.target.value);

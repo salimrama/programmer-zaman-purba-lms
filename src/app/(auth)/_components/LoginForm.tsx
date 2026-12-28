@@ -8,7 +8,7 @@ import {
   useReducedMotion,
   type Variants,
 } from "framer-motion";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, PasswordInput } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import { authClient } from "../_lib/auth-client";
 import {
@@ -573,10 +573,9 @@ export function LoginForm({
               Butuh bantuan?
             </Link>
           </div>
-          <Input
+          <PasswordInput
             id="login-password"
             name="password"
-            type="password"
             autoComplete="current-password"
             placeholder="........"
             value={password}

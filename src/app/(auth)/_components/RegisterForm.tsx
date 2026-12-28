@@ -8,7 +8,7 @@ import {
   useReducedMotion,
   type Variants,
 } from "framer-motion";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, PasswordInput } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import { CheckboxControl } from "./FormControls";
 import {
@@ -280,10 +280,9 @@ export function RegisterForm({ onSwitchMode }: RegisterFormProps) {
             </label>
             <span className="text-xs text-muted">Minimal 8 karakter</span>
           </div>
-          <Input
+          <PasswordInput
             id="register-password"
             name="password"
-            type="password"
             autoComplete="new-password"
             placeholder="........"
             value={password}

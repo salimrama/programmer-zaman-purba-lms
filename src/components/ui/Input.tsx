@@ -9,6 +9,7 @@ export interface InputProps extends ComponentProps<"input"> {
   error?: string;
   hint?: string;
   containerClassName?: string;
+  endAdornment?: ReactNode;
 }
 
 export function Input({
@@ -20,6 +21,7 @@ export function Input({
   containerClassName,
   readOnly,
   required,
+  endAdornment,
   ...props
 }: InputProps) {
   const generatedId = useId();
@@ -61,6 +63,7 @@ export function Input({
           )}
           {...props}
         />
+        {endAdornment}
       </div>
       {error ? (
         <p id={errorId} className="text-xs text-[#a6261e]">

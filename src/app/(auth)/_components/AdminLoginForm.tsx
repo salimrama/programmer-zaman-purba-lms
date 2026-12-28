@@ -3,7 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, PasswordInput } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import {
   getAuthErrorCode,
@@ -479,10 +479,9 @@ export function AdminLoginForm({
               Butuh bantuan?
             </Link>
           </div>
-          <Input
+          <PasswordInput
             id="admin-login-password"
             name="password"
-            type="password"
             autoComplete="current-password"
             placeholder="........"
             value={password}

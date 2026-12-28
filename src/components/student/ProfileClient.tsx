@@ -14,8 +14,6 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   Copy,
-  Eye,
-  EyeOff,
   Loader2,
   ShieldCheck,
 } from "lucide-react";
@@ -25,6 +23,7 @@ import {
   Button,
   Input,
   Modal,
+  PasswordInput,
   Switch,
   buttonVariants,
 } from "@/components/ui";
@@ -50,81 +49,6 @@ export interface ProfileClientProps {
     orderCount: number;
     certificateCount: number;
   };
-}
-
-interface PasswordInputProps {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  error?: string;
-  autoComplete?: string;
-  placeholder?: string;
-  inputMode?: "text" | "numeric";
-  maxLength?: number;
-}
-
-function PasswordInput({
-  id,
-  label,
-  value,
-  onChange,
-  error,
-  autoComplete,
-  placeholder,
-  inputMode,
-  maxLength,
-}: PasswordInputProps) {
-  const [visible, setVisible] = useState(false);
-  const errorId = `${id}-error`;
-
-  return (
-    <div className="space-y-1.5">
-      <label
-        htmlFor={id}
-        className="block text-xs font-semibold uppercase tracking-[0.08em] text-muted"
-      >
-        {label}
-      </label>
-      <div className="relative">
-        <input
-          id={id}
-          type={visible ? "text" : "password"}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          autoComplete={autoComplete}
-          placeholder={placeholder}
-          inputMode={inputMode}
-          maxLength={maxLength}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
-          className={cn(
-            "w-full rounded-xl border bg-surface px-3.5 py-2.5 pr-12 text-sm text-ink placeholder:text-[#8e948c] focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
-            error ? "border-[#a6261e]" : "border-subtle",
-          )}
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((current) => !current)}
-          aria-label={
-            visible ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"
-          }
-          className="absolute right-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        >
-          {visible ? (
-            <EyeOff aria-hidden="true" className="h-4 w-4" />
-          ) : (
-            <Eye aria-hidden="true" className="h-4 w-4" />
-          )}
-        </button>
-      </div>
-      {error && (
-        <p id={errorId} className="text-xs text-[#a6261e]">
-          {error}
-        </p>
-      )}
-    </div>
-  );
 }
 
 function getPasswordStrength(password: string) {
@@ -1128,8 +1052,8 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
               id="current-password"
               label="Kata sandi saat ini"
               value={currentPassword}
-              onChange={(value) => {
-                setCurrentPassword(value);
+              onChange={(event) => {
+                setCurrentPassword(event.target.value);
                 if (passwordErrors.current) {
                   setPasswordErrors((current) => ({
                     ...current,
@@ -1146,8 +1070,8 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
                 id="new-password"
                 label="Kata sandi baru"
                 value={newPassword}
-                onChange={(value) => {
-                  setNewPassword(value);
+                onChange={(event) => {
+                  setNewPassword(event.target.value);
                   if (passwordErrors.next) {
                     setPasswordErrors((current) => ({
                       ...current,
@@ -1182,8 +1106,8 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
               id="confirm-password"
               label="Ulangi kata sandi baru"
               value={confirmPassword}
-              onChange={(value) => {
-                setConfirmPassword(value);
+              onChange={(event) => {
+                setConfirmPassword(event.target.value);
                 if (passwordErrors.confirm) {
                   setPasswordErrors((current) => ({
                     ...current,
@@ -1415,8 +1339,8 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
                 id="two-factor-password"
                 label="Kata sandi saat ini"
                 value={twoFactorPassword}
-                onChange={(value) => {
-                  setTwoFactorPassword(value);
+                onChange={(event) => {
+                  setTwoFactorPassword(event.target.value);
                   if (twoFactorError) {
                     setTwoFactorError(null);
                   }
@@ -1526,8 +1450,8 @@ export function ProfileClient({ profile: initialProfile }: ProfileClientProps) {
               id="two-factor-password"
               label="Kata sandi saat ini"
               value={twoFactorPassword}
-              onChange={(value) => {
-                setTwoFactorPassword(value);
+              onChange={(event) => {
+                setTwoFactorPassword(event.target.value);
                 if (twoFactorError) {
                   setTwoFactorError(null);
                 }

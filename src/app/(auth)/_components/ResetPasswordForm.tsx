@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Button, Input, buttonVariants } from "@/components/ui";
+import { Button, PasswordInput, buttonVariants } from "@/components/ui";
 import { FormAlert } from "./FormAlert";
 import {
   PASSWORD_REQUIREMENT,
@@ -191,10 +191,9 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
               </label>
               <span className="text-xs text-muted">Minimal 8 karakter</span>
             </div>
-            <Input
+            <PasswordInput
               id="reset-new-password"
               name="newPassword"
-              type="password"
               autoComplete="new-password"
               maxLength={128}
               placeholder="........"
@@ -217,10 +216,9 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
             >
               Ulangi kata sandi baru
             </label>
-            <Input
+            <PasswordInput
               id="reset-confirm-password"
               name="confirmPassword"
-              type="password"
               autoComplete="new-password"
               maxLength={128}
               placeholder="........"

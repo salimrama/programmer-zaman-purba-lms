@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { Button, Input, Modal } from "@/components/ui";
+import { Button, Input, Modal, PasswordInput } from "@/components/ui";
 import { getInitials } from "@/lib/utils";
 
 export interface ProfileClientProps {
@@ -390,9 +390,8 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
               placeholder="Contoh: Bandung"
               error={profileFieldErrors.city}
             />
-            <Input
+            <PasswordInput
               label="Password"
-              type="password"
               value={currentPassword}
               onChange={(event) => {
                 setCurrentPassword(event.target.value);
@@ -439,9 +438,8 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
           noValidate
         >
           <div className="space-y-4">
-            <Input
+            <PasswordInput
               label="Password saat ini"
-              type="password"
               value={oldPassword}
               onChange={(event) => {
                 setOldPassword(event.target.value);
@@ -451,9 +449,8 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
               required
               autoComplete="current-password"
             />
-            <Input
+            <PasswordInput
               label="Password baru"
-              type="password"
               value={newPassword}
               onChange={(event) => {
                 setNewPassword(event.target.value);
@@ -465,9 +462,8 @@ export function ProfileClient({ admin, security }: ProfileClientProps) {
               minLength={8}
               autoComplete="new-password"
             />
-            <Input
+            <PasswordInput
               label="Konfirmasi password baru"
-              type="password"
               value={confirmPassword}
               onChange={(event) => {
                 setConfirmPassword(event.target.value);

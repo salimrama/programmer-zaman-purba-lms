@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { Button, Input } from "@/components/ui";
+import { Button, PasswordInput } from "@/components/ui";
 
 export interface SettingsFormProps {
   initial: {
@@ -161,9 +161,8 @@ export function SettingsForm({ initial }: SettingsFormProps) {
             Kosongkan kolom password bila tidak ingin mengganti kata sandi.
           </p>
           <div className="mt-4 grid gap-4">
-            <Input
+            <PasswordInput
               label="Password saat ini"
-              type="password"
               value={currentPassword}
               onChange={(event) => {
                 setCurrentPassword(event.target.value);
@@ -173,9 +172,8 @@ export function SettingsForm({ initial }: SettingsFormProps) {
               autoComplete="current-password"
             />
             <div className="grid gap-4 sm:grid-cols-2">
-              <Input
+              <PasswordInput
                 label="Password baru"
-                type="password"
                 value={newPassword}
                 onChange={(event) => {
                   setNewPassword(event.target.value);
@@ -185,9 +183,8 @@ export function SettingsForm({ initial }: SettingsFormProps) {
                 error={passwordErrors.newPassword}
                 autoComplete="new-password"
               />
-              <Input
+              <PasswordInput
                 label="Konfirmasi password baru"
-                type="password"
                 value={confirmPassword}
                 onChange={(event) => {
                   setConfirmPassword(event.target.value);

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Button, Input, buttonVariants } from "@/components/ui";
+import { Button, Input, PasswordInput, buttonVariants } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 export interface StudentCreateFormProps {
@@ -190,9 +190,8 @@ export function StudentCreateForm({ previewCode }: StudentCreateFormProps) {
           Minimal 8 karakter dengan kombinasi huruf dan angka.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Input
+          <PasswordInput
             label="Kata sandi"
-            type="password"
             value={password}
             onChange={(event) => {
               setPassword(event.target.value);
@@ -204,9 +203,8 @@ export function StudentCreateForm({ previewCode }: StudentCreateFormProps) {
             minLength={8}
             autoComplete="new-password"
           />
-          <Input
+          <PasswordInput
             label="Konfirmasi kata sandi"
-            type="password"
             value={confirmPassword}
             onChange={(event) => {
               setConfirmPassword(event.target.value);
