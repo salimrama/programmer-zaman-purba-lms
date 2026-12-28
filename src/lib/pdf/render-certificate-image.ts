@@ -4,18 +4,13 @@ import {
   type BrowserContext,
   type Page,
 } from "playwright-core";
-import { getCertificateFontDefinition } from "@/lib/certificate-fonts";
-import {
-  CERTIFICATE_FIELD_KEYS,
-  normalizeCertificateFieldText,
-  parseCertificateLayoutConfig,
-  type CertificateFieldKey,
-} from "@/lib/certificate-template";
+import type { CertificateFieldKey } from "@/lib/certificate-template";
 import {
   detectSupportedImageMime,
   parseImageDimensions,
 } from "@/lib/image-dimensions";
 import { readStorageFile } from "@/lib/storage";
+import { buildCustomCertificateHtml } from "./certificate-custom-html";
 import {
   buildCertificateHtml,
   type CertificateData,
@@ -44,33 +39,6 @@ export interface RenderedCertificateImage {
   height: number;
   mimeType: "image/png";
   usedCustomTemplate: boolean;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => {
-    switch (char) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      case "'":
-        return "&#39;";
-      default:
-        return char;
-    }
-  });
-}
-
-function fontFallback(family: string) {
-  const definition = getCertificateFontDefinition(family);
-  if (!definition) {
-    return `"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif`;
-  }
-  return `"${definition.family}", ${definition.fallback}`;
 }
 
 interface LoadedTemplateBackground {
@@ -133,87 +101,6 @@ async function loadTemplateBackground(
     width: dimensions.width,
     height: dimensions.height,
   };
-}
-
-function buildCustomCertificateHtml(input: {
-  data: Omit<CertificateData, "fontCss">;
-  template: CertificateImageTemplateInput;
-  background: LoadedTemplateBackground;
-  fontCss?: string;
-  fieldTexts?: Partial<Record<CertificateFieldKey, string>>;
-}) {
-  const layout = parseCertificateLayoutConfig(input.template.layoutConfig);
-  const backgroundWidth = input.background.width;
-  const backgroundHeight = input.background.height;
-  const fontScale = backgroundWidth / input.template.bgWidth;
-  const dynamicTexts: Record<CertificateFieldKey, string> = {
-    name: normalizeCertificateFieldText(input.data.studentName),
-    course: normalizeCertificateFieldText(input.data.courseName),
-    code: normalizeCertificateFieldText(input.data.certificateCode),
-    date: normalizeCertificateFieldText(input.data.issueDate),
-  };
-
-  const fieldsHtml = CERTIFICATE_FIELD_KEYS.map((key) => {
-    const field = layout.fields[key];
-    if (!field.visible) {
-      return "";
-    }
-    const rawText = input.fieldTexts?.[key] ?? dynamicTexts[key];
-    const safeText = escapeHtml(normalizeCertificateFieldText(rawText ?? ""));
-    const fontSize = Math.max(8, field.fontSizePx * fontScale);
-    return `<div class="cert-field" style="left:${field.xPercent}%;top:${field.yPercent}%;width:${field.maxWidthPercent}%;font-family:${fontFallback(field.fontFamily)};font-size:${fontSize}px;font-weight:${field.fontWeight};color:${field.color};text-align:${field.align};">${safeText}</div>`;
-  })
-    .filter(Boolean)
-    .join("\n");
-
-  const fontStyleBlock = input.fontCss
-    ? `<style>${input.fontCss}</style>`
-    : "";
-
-  return `<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=${backgroundWidth}, initial-scale=1.0" />
-  <title>Sertifikat</title>
-  ${fontStyleBlock}
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: ${backgroundWidth}px;
-      height: ${backgroundHeight}px;
-      overflow: hidden;
-      background: #FAF9F5;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .certificate {
-      position: relative;
-      width: ${backgroundWidth}px;
-      height: ${backgroundHeight}px;
-      overflow: hidden;
-      background-image: url("${input.background.dataUrl}");
-      background-size: ${backgroundWidth}px ${backgroundHeight}px;
-      background-position: center;
-      background-repeat: no-repeat;
-    }
-    .cert-field {
-      position: absolute;
-      line-height: 1.15;
-      white-space: normal;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-      padding: 0;
-      margin: 0;
-    }
-  </style>
-</head>
-<body>
-  <div class="certificate">
-    ${fieldsHtml}
-  </div>
-</body>
-</html>`;
 }
 
 async function renderCertificatePngBufferOnce(
