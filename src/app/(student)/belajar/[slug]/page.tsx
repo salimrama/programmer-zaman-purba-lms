@@ -18,6 +18,15 @@ import { QuizPlayer } from "@/components/player/QuizPlayer";
 import { MaterialNavigation } from "@/components/player/MaterialNavigation";
 import { MaterialDiscussion } from "@/components/player/MaterialDiscussion";
 import { CourseOutline } from "@/components/player/CourseOutline";
+import {
+  CertificateRequirements,
+  type CertificateQuizItem,
+} from "@/components/player/CertificateRequirements";
+import {
+  sortChaptersByOrder,
+  sortMaterialsByOrder,
+  sortQuizItemsByOrder,
+} from "@/components/player/outline-utils";
 import { buttonVariants } from "@/components/ui/Button";
 import type {
   ForumThreadItem,
@@ -52,6 +61,7 @@ interface FlatMaterial {
   chapterId: string;
   chapterTitle: string;
   chapterNumber: number;
+  chapterOrder: number;
   position: number;
   index: number;
   isRequired: boolean;
@@ -74,14 +84,6 @@ type ActiveFlatMaterial = FlatMaterial & MaterialDetailFields;
 
 const INITIAL_FORUM_THREAD_LIMIT = 50;
 const INITIAL_FORUM_REPLY_LIMIT = 50;
-
-interface QuizSummaryItem {
-  materialId: string;
-  title: string;
-  bestScore: number | null;
-  passed: boolean;
-  hasQuestions: boolean;
-}
 
 function buildMaterialMeta(material: FlatMaterial, totalMaterials: number) {
   const parts = [`Materi ${material.position} dari ${totalMaterials}`];
@@ -167,6 +169,13 @@ export default async function BelajarPage({
     notFound();
   }
 
+  const orderedChapters = sortChaptersByOrder(course.chapters).map(
+    (chapter) => ({
+      ...chapter,
+      materials: sortMaterialsByOrder(chapter.materials),
+    }),
+  );
+
   const shellUser = {
     name: user.name,
     role: user.role,
@@ -236,7 +245,7 @@ export default async function BelajarPage({
 
   const flatMaterials: FlatMaterial[] = [];
   let previousRequiredMaterialId: string | null = null;
-  for (const [chapterIndex, chapter] of course.chapters.entries()) {
+  for (const [chapterIndex, chapter] of orderedChapters.entries()) {
     for (const material of chapter.materials) {
       const index = flatMaterials.length;
       const quizQuestionCount = material._count.quizQuestions;
@@ -258,6 +267,7 @@ export default async function BelajarPage({
         chapterId: chapter.id,
         chapterTitle: chapter.title,
         chapterNumber: chapterIndex + 1,
+        chapterOrder: chapter.order,
         position: index + 1,
         index,
         isRequired,
@@ -326,19 +336,23 @@ export default async function BelajarPage({
       bestScoreByQuizMaterial.set(attempt.materialId, attempt.scorePercent);
     }
   }
-  const quizSummary: QuizSummaryItem[] = quizMaterials.map((material) => {
-    const hasQuestions = material.quizQuestionCount > 0;
-    const bestScore = hasQuestions
-      ? (bestScoreByQuizMaterial.get(material.id) ?? null)
-      : null;
-    return {
-      materialId: material.id,
-      title: material.title,
-      bestScore,
-      passed: bestScore !== null && isQuizScorePassing(bestScore),
-      hasQuestions,
-    };
-  });
+  const quizSummary: CertificateQuizItem[] = sortQuizItemsByOrder(
+    quizMaterials.map((material) => {
+      const hasQuestions = material.quizQuestionCount > 0;
+      const bestScore = hasQuestions
+        ? (bestScoreByQuizMaterial.get(material.id) ?? null)
+        : null;
+      return {
+        materialId: material.id,
+        title: material.title,
+        bestScore,
+        passed: bestScore !== null && isQuizScorePassing(bestScore),
+        hasQuestions,
+        chapterOrder: material.chapterOrder,
+        materialOrder: material.order,
+      };
+    }),
+  );
 
   const requestedId = Array.isArray(materi) ? materi[0] : materi;
   const requestedMaterial = requestedId
@@ -453,7 +467,7 @@ export default async function BelajarPage({
   const materialStatusMap = new Map(
     flatMaterials.map((material) => [material.id, material]),
   );
-  const outlineChapters: OutlineChapter[] = course.chapters.map((chapter) => ({
+  const outlineChapters: OutlineChapter[] = orderedChapters.map((chapter) => ({
     id: chapter.id,
     title: chapter.title,
     order: chapter.order,
@@ -473,7 +487,7 @@ export default async function BelajarPage({
   }));
 
   const headerMetaParts = [
-    `${course.chapters.length} bab`,
+    `${orderedChapters.length} bab`,
     `${totalMaterials} materi`,
     `${progressPercent}% selesai`,
   ];
@@ -536,7 +550,7 @@ export default async function BelajarPage({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0 space-y-5">
             {!activeMaterial ? (
               <div className="rounded-2xl border-[1.5px] border-ink bg-surface p-8 text-center shadow-hard">
@@ -720,7 +734,7 @@ export default async function BelajarPage({
             ) : null}
           </div>
 
-          <aside className="space-y-5">
+          <aside className="space-y-5 pr-1.5 pb-1.5 lg:sticky lg:top-6 lg:self-start lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
             <section
               aria-labelledby="progres-kelas-heading"
               className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard"
@@ -757,73 +771,10 @@ export default async function BelajarPage({
               </p>
             </section>
 
-            <section
-              aria-labelledby="syarat-sertifikat-heading"
-              className="rounded-2xl border-[1.5px] border-ink bg-surface p-5 shadow-hard"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h2
-                  id="syarat-sertifikat-heading"
-                  className="text-sm font-semibold text-ink"
-                >
-                  Syarat sertifikat
-                </h2>
-                <span className="inline-flex min-h-7 items-center rounded-full border border-ink bg-sand px-2.5 text-[11px] font-semibold text-ink">
-                  Target {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs text-muted">
-                Selesaikan semua materi dan capai skor terbaik setiap kuis
-                minimal {CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}%.
-              </p>
-              {quizSummary.length === 0 ? (
-                <p className="mt-3 text-xs text-muted">
-                  Kelas ini tidak memiliki kuis. Sertifikat tersedia setelah
-                  seluruh materi selesai.
-                </p>
-              ) : (
-                <ul className="mt-3 space-y-2">
-                  {quizSummary.map((quiz) => (
-                    <li
-                      key={quiz.materialId}
-                      className="rounded-xl border border-subtle bg-cream px-3 py-2"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="min-w-0 text-xs font-medium text-ink">
-                          {quiz.title}
-                        </p>
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                            !quiz.hasQuestions
-                              ? "bg-sand text-muted"
-                              : quiz.passed
-                                ? "bg-[#e3f1d8] text-[#265c2b]"
-                                : "bg-[#f7dcd8] text-[#a6261e]",
-                          )}
-                        >
-                          {!quiz.hasQuestions
-                            ? "Belum ada soal"
-                            : quiz.passed
-                              ? "Memenuhi target"
-                              : "Belum memenuhi target"}
-                        </span>
-                      </div>
-                      {quiz.hasQuestions && (
-                        <p className="mt-1 text-[11px] text-muted">
-                          Skor terbaik:{" "}
-                          <strong className="font-semibold text-ink">
-                            {quiz.bestScore === null
-                              ? "Belum dikerjakan"
-                              : `${quiz.bestScore}%`}
-                          </strong>
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <CertificateRequirements
+              quizzes={quizSummary}
+              targetScore={CERTIFICATE_MIN_QUIZ_SCORE_PERCENT}
+            />
 
             <CourseOutline
               courseSlug={course.slug}
