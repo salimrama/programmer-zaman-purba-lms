@@ -1,13 +1,17 @@
 import nodemailer from "nodemailer";
 import { prisma } from "@/lib/db";
 
-export type EmailTemplate =
+export type TransactionalEmailTemplate =
   | "order_created"
   | "access_granted"
   | "certificate_issued"
   | "password_reset"
   | "email_verification"
   | "email_verification_otp";
+
+export type EmailTemplate =
+  | TransactionalEmailTemplate
+  | "contact_admin_notification";
 
 export const EMAIL_TEMPLATES: readonly EmailTemplate[] = [
   "order_created",
@@ -16,6 +20,7 @@ export const EMAIL_TEMPLATES: readonly EmailTemplate[] = [
   "password_reset",
   "email_verification",
   "email_verification_otp",
+  "contact_admin_notification",
 ];
 
 export interface SendEmailInput {
@@ -24,6 +29,7 @@ export interface SendEmailInput {
   subject: string;
   html: string;
   text?: string;
+  replyTo?: string;
 }
 
 export interface SendEmailResult {
@@ -90,11 +96,15 @@ async function deliverEmail(logId: string, input: SendEmailInput) {
   let transporter: ReturnType<typeof createTransporter> | null = null;
   try {
     transporter = createTransporter();
+    const replyTo = input.replyTo
+      ?.replace(/[\r\n\u2028\u2029]+/g, " ")
+      .trim();
     await transporter.sendMail({
       from:
         process.env.SMTP_FROM?.trim() ||
         "Programmer Zaman Purba <no-reply@programmerzamanpurba.id>",
       to: input.recipient,
+      ...(replyTo ? { replyTo } : {}),
       subject: input.subject,
       html: input.html,
       text: input.text,
@@ -174,7 +184,7 @@ function wrapEmailBody(title: string, body: string) {
 }
 
 export async function sendTemplateEmail(
-  template: EmailTemplate,
+  template: TransactionalEmailTemplate,
   recipient: string,
   data: Record<string, string>,
 ) {

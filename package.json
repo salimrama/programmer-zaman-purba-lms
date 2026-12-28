@@ -12,8 +12,9 @@
     "test:security-core": "tsx tests/security-core.test.ts",
     "test:order-rules": "tsx tests/order-rules.test.ts",
     "test:quiz-certificate-core": "tsx tests/quiz-certificate-core.test.ts",
+    "test:contact-email": "tsx tests/contact-email.test.ts",
     "test:audit-core": "npm run test:security-core && npm run test:order-rules && npm run test:quiz-certificate-core",
-    "test:unit": "npm run test:fuzzy && npm run test:certificate-template && npm run test:audit-core",
+    "test:unit": "npm run test:fuzzy && npm run test:certificate-template && npm run test:audit-core && npm run test:contact-email",
     "test:e2e": "playwright test"
   },
   "dependencies": {

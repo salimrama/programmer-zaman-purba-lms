@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { notifyContactAdmins } from "@/lib/contact-email";
 import { CONTACT_CATEGORIES } from "@/app/(public)/_lib/contact";
 import {
   checkRateLimit,
@@ -78,8 +79,9 @@ export async function POST(request: Request) {
     console.error("Gagal membaca sesi pada form kontak:", error);
   }
 
+  let savedMessage: Awaited<ReturnType<typeof prisma.supportMessage.create>>;
   try {
-    await prisma.supportMessage.create({
+    savedMessage = await prisma.supportMessage.create({
       data: {
         userId,
         senderName: parsed.data.senderName,
@@ -90,12 +92,22 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    console.error("Gagal menyimpan pesan kontak:", error);
+    console.error(
+      `Gagal menyimpan pesan kontak (kategori: ${parsed.data.category}, pengirim: ${userId ?? "tamu"}):`,
+      error,
+    );
     return NextResponse.json(
       { error: "Pesan gagal disimpan. Coba lagi beberapa saat." },
       { status: 500 },
     );
   }
+
+  void notifyContactAdmins(savedMessage).catch((error) => {
+    console.error(
+      `Gagal memicu notifikasi email kontak admin untuk pesan ${savedMessage.id}:`,
+      error,
+    );
+  });
 
   return NextResponse.json({ ok: true }, { status: 201 });
 }
