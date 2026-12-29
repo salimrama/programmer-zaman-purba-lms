@@ -22,6 +22,24 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 - **Email, CSV & Cron:** `nodemailer` (Mailpit lokal), `papaparse`, `node-cron`.
 - **Pengujian:** `@playwright/test`, `tsx`.
 
+## Dua Versi Repo & Profil Rilis
+
+| Sumber | Isi |
+|---|---|
+| Branch `main` (dan `origin/main`) | **Versi kosongan (default).** Fresh start hanya membuat 1 akun `SUPER_ADMIN` awal dari `.env`. Tidak ada kelas, paket, siswa demo, rekening dummy, sertifikat, template sertifikat, maupun aset seed bawaan (`prisma/seed-assets/` dan `storage/templates/certificate-base.pdf` sudah dihapus). `storage/` hanya berisi `.gitkeep`. |
+| Branch `demo/with-sample-courses` | **Versi berisi kelas bawaan.** Menyimpan seed demo lama: 5 kelas contoh (Golang, React, JavaScript, HTML/CSS, SQL), 1 paket bundling, siswa demo, rekening dummy, dan aset contoh (`prisma/seed-assets/` + `storage/templates/certificate-base.pdf`). Gunakan branch ini untuk mencoba aplikasi dengan data contoh atau menjalankan `tests/e2e/phase3.spec.ts` apa adanya. |
+| Tag/release `v1.0-lite` dan `v1.0-complete` | Distribusi rilis. `v1.0-complete` menyediakan 10 arsip ZIP materi (±4,0 GB) sebagai aset GitHub Release (tidak disimpan di riwayat Git) untuk diimpor dengan `npm run import:materi`; lihat bagian Materi Bawaan di bawah dan `docs/MATERI.md`. |
+
+Fitur aplikasi (membuat/mengedit kelas, paket, editor sertifikat, dan impor materi) tetap utuh di `main`; yang dihapus hanya data bawaan serta aset/template seed.
+
+### Langkah Awal Admin di `main` (Setelah Stack Sehat)
+
+1. Salin `.env.example` menjadi `.env` (default pengembangan sudah siap pakai) lalu jalankan `docker compose up -d --build`.
+2. Login sebagai `SUPER_ADMIN` di `http://localhost:3000/admin/masuk` memakai `ADMIN_DEFAULT_EMAIL` dan `ADMIN_DEFAULT_PASSWORD`.
+3. Buat rekening bank di `/admin/rekening` bila akan berjualan dengan verifikasi transfer manual.
+4. Buat template sertifikat di `/admin/sertifikat`, lalu hubungkan ke kelas saat membuat/mengedit kelas.
+5. Buat kelas di `/admin/kelas` dan paket di `/admin/paket`, atau impor 10 materi via `npm run import:materi` (lihat bagian Materi Bawaan).
+
 ## Prasyarat
 
 - **Docker Engine** dan **Docker Compose v2** (wajib untuk cara yang direkomendasikan).
@@ -31,7 +49,7 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 
 ## Menjalankan dengan Docker (Rekomendasi — 2 Langkah, Langsung Jalan)
 
-`.env.example` sudah berisi default khusus pengembangan lokal (akun admin, siswa demo, 5 kelas contoh, Mailpit, dan kredensial dev) sehingga **tidak perlu mengedit apa pun** untuk mencoba di komputer lokal.
+`.env.example` sudah berisi default khusus pengembangan lokal (akun admin, Mailpit, dan kredensial dev) sehingga **tidak perlu mengedit apa pun** untuk mencoba di komputer lokal. Fresh start branch `main` hanya membuat 1 akun `SUPER_ADMIN` awal; tidak ada kelas, paket, siswa demo, rekening dummy, sertifikat, atau template bawaan.
 
 ### 1. Salin `.env.example` ke `.env`
 
@@ -72,7 +90,7 @@ Container `app` otomatis:
 1. Menyiapkan subfolder runtime di `/app/storage` dan memastikan dapat ditulis user `node`.
 2. Menunggu PostgreSQL siap (retry dengan timeout).
 3. Menjalankan `prisma db push` karena `AUTO_DB_PUSH=true` di `docker-compose.yml`.
-4. Menjalankan seed data awal dari `prisma/seed-assets/` karena `AUTO_SEED=true`; seed hanya berjalan saat database masih kosong (`AUTO_SEED_IF_EMPTY=true`).
+4. Menjalankan seed akun admin awal (mode kosongan; tanpa kelas/aset demo) karena `AUTO_SEED=true`; seed hanya berjalan saat database masih kosong (`AUTO_SEED_IF_EMPTY=true`).
 5. Menjalankan server Next.js.
 
 Tunggu hingga ketiga service sehat, lalu buka `http://localhost:3000`. Image dibangun multi-stage: dependency produksi dipisah dari devDependencies, sedangkan `tsx` untuk seed disalin terisolasi agar `docker compose exec app npx tsx prisma/seed.ts` tetap berfungsi. Rotasi log `json-file` (`10m`, 3 file) aktif untuk service Docker pengembangan maupun produksi.
@@ -93,7 +111,7 @@ Lihat komentar lengkap di `.env.example`. Ringkasannya:
 | `BETTER_AUTH_URL` | `http://localhost:3000` untuk lokal. |
 | `BETTER_AUTH_SECRET` | Default dev di `.env.example` siap pakai (panjang >= 32 karakter, ditandai `DEV_ONLY_...`). Produksi wajib ganti dengan `openssl rand -base64 32`; nilai default ditolak fail-fast. |
 | `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD` | Akun `SUPER_ADMIN` awal yang dibuat seed. Default dev `.env.example` siap pakai untuk lokal; `ADMIN_DEFAULT_PASSWORD` produksi wajib diganti dengan kata sandi kuat (minimal 12 karakter, huruf dan angka). |
-| `ADMIN_DEFAULT_PASSWORD` + `SEED_DEMO` | `.env.example` default `SEED_DEMO="true"` agar fresh clone langsung membuat siswa demo `siswa.demo@example.com` (password lihat `prisma/seed.ts`) beserta 5 kelas contoh dan 1 paket bundling. `SEED_DEMO="true"` **khusus pengembangan lokal**; produksi wajib `"false"` (`docker-compose.prod.yml` memaksa `false`). |
+| `ADMIN_DEFAULT_PASSWORD` + `SEED_DEMO` | `.env.example` default `SEED_DEMO="false"`: branch `main` adalah versi kosongan yang hanya membuat 1 akun `SUPER_ADMIN` awal. Data contoh 5 kelas, paket, siswa demo, rekening dummy, dan sertifikat bawaan hanya ada di branch `demo/with-sample-courses`. Produksi wajib `SEED_DEMO="false"` (`docker-compose.prod.yml` memaksa `false`). |
 | `CERTIFICATE_RENDER_MAX_CONCURRENCY` | Opsional, default `1`, nilai valid `1`–`4`; membatasi jumlah render Chromium sertifikat bersamaan. |
 
 Variabel yang otomatis di-override oleh `docker-compose.yml` (pengembangan):
@@ -103,9 +121,9 @@ Variabel yang otomatis di-override oleh `docker-compose.yml` (pengembangan):
 - `ALLOW_INSECURE_DEV_DEFAULTS=true` (hanya compose pengembangan; image Docker dan `docker-compose.prod.yml` default `false`)
 - `AUTO_DB_PUSH=true`, `AUTO_SEED=true`, `AUTO_SEED_IF_EMPTY=true`
 
-Image Docker memiliki default `AUTO_DB_PUSH=false`, `AUTO_SEED=false`, dan `ALLOW_INSECURE_DEV_DEFAULTS=false`, sehingga `docker-compose.prod.yml` dan deployment produksi tidak pernah otomatis mengubah skema, menjalankan demo seed, atau menerima kredensial default tanpa izin eksplisit.
+Image Docker memiliki default `AUTO_DB_PUSH=false`, `AUTO_SEED=false`, dan `ALLOW_INSECURE_DEV_DEFAULTS=false`, sehingga `docker-compose.prod.yml` dan deployment produksi tidak pernah otomatis mengubah skema, menjalankan seed data demo, atau menerima kredensial default tanpa izin eksplisit.
 
-## Akses Layanan & Akun Seed Lokal
+## Akses Layanan & Akun Admin Awal
 
 - Aplikasi: `http://localhost:3000`
 - Katalog kelas: `http://localhost:3000/kelas`
@@ -115,7 +133,161 @@ Image Docker memiliki default `AUTO_DB_PUSH=false`, `AUTO_SEED=false`, dan `ALLO
 - Kesehatan aplikasi & database: `http://localhost:3000/api/health` (`200` saat sehat, `503` bila database tidak tersedia)
 - Mailpit (UI email lokal): `http://localhost:8025` (SMTP `127.0.0.1:1025`)
 
-Pada `SEED_DEMO="true"`, seed membuat akun siswa demo `siswa.demo@example.com` serta data contoh kelas dan paket. Seed membaca aset contoh resmi dari `prisma/seed-assets/` (PNG, PPTX, PDF, MP4) lalu menyalinnya ke `STORAGE_ROOT` hanya jika file tujuan belum ada.
+Pada branch `main`, seed hanya membuat akun `SUPER_ADMIN` dari `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, dan `ADMIN_DEFAULT_PASSWORD`; tidak ada siswa demo, kelas, paket, rekening dummy, sertifikat, maupun template sertifikat bawaan. Versi dengan data contoh (siswa demo `siswa.demo@example.com`, 5 kelas contoh, 1 paket bundling, dan aset `prisma/seed-assets/`) tersimpan di branch `demo/with-sample-courses`.
+
+## Materi Bawaan: Versi Lite vs Complete
+
+Repo ini menyediakan dua versi distribusi dari codebase yang sama. Materi bawaan 10 kelas tidak disimpan di riwayat Git karena ukurannya ±4,0 GB, melebihi batas single push Git 2 GiB, sehingga dibagikan sebagai aset GitHub Release.
+
+| Versi | Sumber | Isi |
+|---|---|---|
+| `v1.0-lite` | Branch `main` / release `v1.0-lite` | Source LMS bersih tanpa materi bawaan, cocok untuk instalasi ringan atau kustom. |
+| `v1.0-complete` | Release `v1.0-complete` | Source LMS + 10 arsip ZIP materi (`materi-*.zip`, ±4,0 GB) sebagai aset GitHub Release. |
+
+Isi 10 arsip materi:
+
+| Folder kelas | Arsip ZIP |
+|---|---|
+| `css dasar` | `materi-css-dasar.zip` |
+| `git dasar` | `materi-git-dasar.zip` |
+| `html dasar` | `materi-html-dasar.zip` |
+| `java dasar` | `materi-java-dasar.zip` |
+| `javascript dasar` | `materi-javascript-dasar.zip` |
+| `laravel dasar` | `materi-laravel-dasar.zip` |
+| `nodejs dasar` | `materi-nodejs-dasar.zip` |
+| `php dasar` | `materi-php-dasar.zip` |
+| `postgresql database` | `materi-postgresql-database.zip` |
+| `python dasar` | `materi-python-dasar.zip` |
+
+Total isi seluruh arsip: **380 video `.mp4`**, **92 `slide-bab-XX.pdf`**, dan **92 `kuis.json` (460 soal)** (±4,0 GB). Setiap folder kelas berisi subfolder `bab 1/`, `bab 2/`, dan seterusnya.
+
+### Langkah Memakai 10 Materi (Versi `v1.0-complete`)
+
+#### Langkah 1: Pastikan Docker berjalan dan image up-to-date
+
+Pastikan ketiga service berstatus `healthy`:
+
+```bash
+docker compose ps
+# db, mailpit, dan app harus berstatus healthy
+```
+
+Jika container `app` sebelumnya dibangun dari commit lama sebelum skrip `scripts/import-materi.ts` tersedia, rebuild image terlebih dahulu:
+
+```bash
+docker compose up -d --build
+```
+
+#### Langkah 2: Unduh aset Release `v1.0-complete`
+
+Buka halaman release [v1.0-complete](https://github.com/salimrama/programmer-zaman-purba-lms/releases/tag/v1.0-complete), lalu unduh kesepuluh file `materi-*.zip` ke folder `storage/import-materi/`. Alternatif lewat GitHub CLI:
+
+```bash
+mkdir -p storage/import-materi
+gh release download v1.0-complete \
+  --repo salimrama/programmer-zaman-purba-lms \
+  --pattern "materi-*.zip" \
+  --dir storage/import-materi
+```
+
+#### Langkah 3: Ekstrak ke `storage/import-materi/`
+
+Linux / macOS / Git Bash:
+
+```bash
+mkdir -p storage/import-materi
+for f in storage/import-materi/materi-*.zip; do
+  unzip -q "$f" -d storage/import-materi
+done
+```
+
+Windows PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force -Path storage\import-materi | Out-Null
+Get-ChildItem storage\import-materi\materi-*.zip | ForEach-Object {
+  Expand-Archive -Path $_.FullName -DestinationPath storage\import-materi -Force
+}
+```
+
+Struktur folder yang benar (10 folder kelas langsung di dalam `storage/import-materi/`, bukan bersarang ganda):
+
+```text
+storage/import-materi/
+├── css dasar/
+│   ├── bab 1/
+│   │   ├── 01-....mp4
+│   │   ├── slide-bab-01.pdf
+│   │   └── kuis.json
+│   ├── bab 2/
+│   └── ...
+├── git dasar/
+├── html dasar/
+├── java dasar/
+├── javascript dasar/
+├── laravel dasar/
+├── nodejs dasar/
+├── php dasar/
+├── postgresql database/
+└── python dasar/
+```
+
+Jika UID user host Linux berbeda dari `1000` (container berjalan sebagai `uid=1000(node)`) dan muncul error izin, jalankan:
+
+```bash
+sudo chown -R 1000:1000 storage/import-materi
+```
+
+#### Langkah 4: Uji coba aman (`--dry-run`)
+
+```bash
+docker compose exec app npm run import:materi -- --dry-run
+```
+
+Tanpa opsi `--source`, importer membaca folder default `<STORAGE_ROOT>/import-materi` (di container: `/app/storage/import-materi`). Untuk folder sumber lain:
+
+```bash
+docker compose exec app npm run import:materi -- --source /app/storage/<folder-materi> --dry-run
+```
+
+Mode `--dry-run` memvalidasi struktur folder, file video dan slide, durasi, jumlah halaman PDF, dan `kuis.json` tanpa menulis apa pun ke database atau `storage/`.
+
+> **Catatan tooling:** image Docker runner belum memasang `ffmpeg`/`ffprobe` (lihat `Dockerfile`). `scripts/import-materi.ts` mencoba `ffprobe` lebih dulu lalu otomatis memakai parser durasi MP4 `mvhd` bawaan untuk video `.mp4` standar, sehingga impor tetap dapat berjalan tanpa `ffmpeg`; pasang `ffmpeg`/`ffprobe` di container/host hanya bila membutuhkan probing tambahan.
+
+#### Langkah 5: Jalankan impor sebenarnya
+
+```bash
+docker compose exec app npm run import:materi
+```
+
+Opsi folder kustom juga berlaku tanpa `--dry-run`:
+
+```bash
+docker compose exec app npm run import:materi -- --source /app/storage/<folder-materi>
+```
+
+Proses ini **idempoten**: kelas dengan `Course.slug` atau `certPrefix` yang sudah ada akan dilewati tanpa menimpa data lama. Setiap kelas dibuat dalam satu transaksi Prisma (kelas, bab, materi, dan kuis); jika transaksi gagal, file yang sudah disalin untuk kelas tersebut otomatis di-rollback atau dihapus. Kelas hasil impor dibuat dengan status **Draft** (`DRAFT`), `hasCertificateTemplate = false`, dan seluruh materi Bab 1 ditandai sebagai pratinjau gratis.
+
+#### Langkah 6: Tinjau dan publikasikan di Panel Admin
+
+1. Masuk ke panel admin di `http://localhost:3000/admin/masuk` memakai `ADMIN_DEFAULT_EMAIL` dan `ADMIN_DEFAULT_PASSWORD` dari `.env`.
+2. Buka menu Kelas (`http://localhost:3000/admin/kelas`) lalu filter status **Draft** untuk meninjau bab, materi, kuis, deskripsi, dan harga kesepuluh kelas.
+3. Kelas hasil impor belum memiliki template sertifikat (`hasCertificateTemplate = false`), sehingga status **Terbit** (`PUBLISHED`) masih terkunci di form kelas. Hubungkan kelas ke template sertifikat terlebih dahulu melalui halaman edit kelas atau menu Sertifikat (`/admin/sertifikat`).
+4. Setelah template sertifikat terhubung dan isi kelas sudah sesuai, ubah status kelas menjadi **Terbit** lalu simpan. Kelas baru akan tampil di katalog publik.
+
+Detail teknis perilaku importer dan cara menjalankan importer dari host tersedia di [docs/MATERI.md](docs/MATERI.md).
+
+Setelah impor selesai dan diverifikasi, folder sumber sementara boleh dihapus untuk membebaskan ruang ±4,0 GB:
+
+```bash
+rm -rf storage/import-materi
+```
+
+Di Windows PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force storage\import-materi
+```
 
 ## Perintah Harian Docker
 
@@ -166,17 +338,17 @@ docker compose down --remove-orphans
 # Kosongkan data PostgreSQL (kecuali .gitkeep bila ada)
 find docker-data -mindepth 1 -depth ! -name .gitkeep -delete
 
-# Kosongkan file runtime storage (kecuali .gitkeep dan template dasar)
-for d in articles avatars certificates proofs slides videos; do
+# Kosongkan file runtime storage (kecuali .gitkeep)
+for d in articles avatars certificates proofs slides templates videos; do
   find "storage/$d" -mindepth 1 -depth ! -name .gitkeep -delete
 done
 
 docker compose up -d --build
 ```
 
-`storage/templates/certificate-base.pdf` tetap dipertahankan. Setelah container sehat, seed akan berjalan ulang dari `prisma/seed-assets/` dan membuat ulang data awal.
+Semua isi runtime `storage/` (termasuk `storage/templates/`) dikosongkan kecuali `.gitkeep`; tidak ada lagi `certificate-base.pdf`. Setelah container sehat, seed berjalan ulang dan hanya membuat akun `SUPER_ADMIN` awal (mode kosongan; tidak ada kelas/aset demo yang dibuat ulang).
 
-### Reset Cepat untuk Demo (Satu Perintah)
+### Reset Cepat ke Kondisi 0 (Satu Perintah)
 
 Khusus lingkungan pengembangan lokal (`docker-compose.yml`), gunakan script berikut untuk memulai ulang proyek dari kondisi 0:
 
@@ -197,7 +369,7 @@ Khusus lingkungan pengembangan lokal (`docker-compose.yml`), gunakan script beri
 ./scripts/demo-reset.sh --clean-only --rmi
 ```
 
-Script akan menghentikan stack dev, mengosongkan `docker-data/` dan subfolder runtime `storage/` (kecuali semua `.gitkeep` dan `storage/templates/certificate-base.pdf`), membuat `.env` dari `.env.example` hanya bila `.env` belum ada, lalu menyalakan ulang `db`, `mailpit`, dan `app` hingga semuanya `healthy`. Setelah sehat, data awal (admin, siswa demo, 5 kelas, 1 paket bundling, dan aset media) dibuat otomatis saat startup. Opsi `--clean-only` berhenti setelah pembersihan tanpa menyalakan ulang container, dan `--rmi` ikut menghapus image Docker lokal proyek ini.
+Script akan menghentikan stack dev, mengosongkan `docker-data/` dan seluruh subfolder runtime `storage/` (termasuk `storage/templates/`, kecuali semua `.gitkeep`), membuat `.env` dari `.env.example` hanya bila `.env` belum ada, lalu menyalakan ulang `db`, `mailpit`, dan `app` hingga semuanya `healthy`. Setelah sehat, seed hanya membuat 1 akun admin awal (mode kosongan; tanpa kelas, siswa demo, paket, atau aset media). Opsi `--clean-only` berhenti setelah pembersihan tanpa menyalakan ulang container, dan `--rmi` ikut menghapus image Docker lokal proyek ini.
 
 ## Backup & Deployment
 
@@ -290,13 +462,13 @@ Catatan:
 
 - Global setup E2E me-restart container `app` agar rate-limit bucket bersih; lewati dengan `E2E_SKIP_RESTART=true` bila perlu.
 - Test membuat data uji sendiri lalu membersihkannya (termasuk file storage, email log, notifikasi, audit log, dan sesi admin yang dibuat test) sehingga data seed tetap bersih.
-- Aset slide uji E2E diambil dari `prisma/seed-assets/slides/contoh_slide.pptx`.
+- **Kompatibilitas `tests/e2e/phase3.spec.ts`:** file test ini tetap ada di `main`, tetapi bergantung pada data/aset demo (`golang-untuk-pemula`, `siswa.demo@example.com`, rekening aktif, `prisma/seed-assets/slides/contoh_slide.pptx`, dan `prisma/seed-assets/videos/contoh_video.mp4`) yang sudah dihapus dari `main`. Jalankan suite E2E demo di branch `demo/with-sample-courses`, atau sediakan data/aset ekuivalen terlebih dahulu di `main`.
 - `E2E_BASE_URL` dapat diubah bila aplikasi berjalan di URL lain.
 
 ## Troubleshooting
 
-- **`ENOENT ... storage/slides/contoh_slide.pptx` atau aset seed tidak ditemukan**
-  Pastikan `prisma/seed-assets/` ada di image/repo. Seed menyalin aset dari folder tersebut ke `STORAGE_ROOT` bila belum ada. Jika database setengah jadi akibat seed lama, lakukan Fresh Reset lalu `docker compose up -d --build`.
+- **`Folder sumber tidak ditemukan: /app/storage/import-materi` saat `npm run import:materi`**
+  Branch `main` tidak menyertakan materi/aset bawaan. Unduh dan ekstrak 10 arsip materi Release `v1.0-complete` ke `storage/import-materi/`, atau jalankan importer dengan `--source <folder>` (lihat bagian Materi Bawaan dan `docs/MATERI.md`). Aset demo 5 kelas hanya tersedia di branch `demo/with-sample-courses`.
 
 - **`P1001 Can't reach database server at db`**
   Perintah npm dijalankan di host memakai `.env` versi Docker (`db` tidak dapat di-resolve dari host). Untuk pengembangan tanpa Docker ganti `DATABASE_URL` ke `localhost:5432` dan sediakan PostgreSQL lokal; atau jalankan perintah di dalam container (`docker compose exec app ...`).

@@ -206,7 +206,7 @@ export function hostStoragePath(relativePath: string) {
 
 export function removeHostStorageFiles(paths: Array<string | null | undefined>) {
   for (const relativePath of paths) {
-    if (!relativePath || relativePath.includes("templates/certificate-base.pdf")) {
+    if (!relativePath) {
       continue;
     }
     try {
