@@ -15,7 +15,8 @@
     "test:contact-email": "tsx tests/contact-email.test.ts",
     "test:audit-core": "npm run test:security-core && npm run test:order-rules && npm run test:quiz-certificate-core",
     "test:unit": "npm run test:fuzzy && npm run test:certificate-template && npm run test:audit-core && npm run test:contact-email",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "import:materi": "tsx scripts/import-materi.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.21",
