@@ -29,12 +29,43 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 - Port **`3000`** (aplikasi), **`1025`** (SMTP Mailpit), dan **`8025`** (UI Mailpit) bebas.
 - **Node.js 20+ dan npm** hanya diperlukan bila menjalankan perintah `npm`/lint/E2E di luar container.
 
-## Menjalankan dengan Docker (Rekomendasi — 2 Perintah)
+## Menjalankan dengan Docker (Rekomendasi — 2 Langkah, Langsung Jalan)
+
+`.env.example` sudah berisi default khusus pengembangan lokal (akun admin, siswa demo, 5 kelas contoh, Mailpit, dan kredensial dev) sehingga **tidak perlu mengedit apa pun** untuk mencoba di komputer lokal.
+
+### 1. Salin `.env.example` ke `.env`
+
+Linux / macOS / Git Bash:
 
 ```bash
 cp .env.example .env
+```
+
+Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Windows CMD:
+
+```cmd
+copy .env.example .env
+```
+
+### 2. Jalankan Docker
+
+```bash
 docker compose up -d --build
 ```
+
+> **Peringatan produksi:** nilai default `.env.example` **khusus pengembangan lokal**. Untuk server/VPS produksi wajib ganti `BETTER_AUTH_SECRET` (gunakan `openssl rand -base64 32`), `ADMIN_DEFAULT_PASSWORD`, `POSTGRES_PASSWORD`, dan set `SEED_DEMO="false"`. Aplikasi dan seed akan menolak (fail-fast) nilai default `.env.example` di produksi bila `ALLOW_INSECURE_DEV_DEFAULTS` tidak aktif.
+
+### Catatan per Sistem Operasi
+
+- **Windows:** gunakan Docker Desktop dengan backend **WSL2**. Disarankan clone repo di dalam filesystem WSL2 (misalnya `~/projects/...`), bukan di `/mnt/c/...`, agar performa dan stabilitas bind mount PostgreSQL `./docker-data` lebih baik. Skrip `./scripts/*.sh` dan perintah shell POSIX lain di README (misalnya `find`, `for`, `USE_DEV_COMPOSE=true ./scripts/...`) membutuhkan Git Bash atau WSL2.
+- **Linux:** container `app` berjalan sebagai `uid=1000(node)`. Jika UID user host berbeda dan muncul error izin `storage`, jalankan `sudo chown -R 1000:1000 storage` (lihat bagian Izin Penyimpanan Linux).
+- **macOS (MacBook Intel/Apple Silicon):** gunakan Docker Desktop dengan alokasi memori memadai (disarankan minimal 4 GB RAM untuk build + Chromium + LibreOffice). Port bawaan macOS seperti AirPlay Receiver (`5000`/`7000`) tidak bentrok dengan `3000`/`1025`/`8025`. Untuk `scripts/backup.sh`, `sha256sum` GNU diperlukan (misalnya `brew install coreutils`, lalu tambahkan `$(brew --prefix coreutils)/libexec/gnubin` ke `PATH`).
 
 Container `app` otomatis:
 
@@ -57,21 +88,22 @@ Lihat komentar lengkap di `.env.example`. Ringkasannya:
 
 | Variabel | Keterangan |
 |---|---|
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Kredensial PostgreSQL; harus konsisten dengan `DATABASE_URL`. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Kredensial PostgreSQL; harus konsisten dengan `DATABASE_URL`. Default `.env.example` khusus lokal; wajib diganti di produksi. |
 | `DATABASE_URL` | Untuk Docker host harus `db` (contoh `@db:5432`), **bukan** `localhost`. Untuk aplikasi di host gunakan `localhost`. |
 | `BETTER_AUTH_URL` | `http://localhost:3000` untuk lokal. |
-| `BETTER_AUTH_SECRET` | **Wajib minimal 32 karakter acak.** Buat dengan `openssl rand -base64 32`. |
-| `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD` | Akun `SUPER_ADMIN` awal yang dibuat seed. Ganti sebelum dipakai produksi. |
-| `ADMIN_DEFAULT_PASSWORD` + `SEED_DEMO` | Jika `SEED_DEMO="true"`, seed juga membuat siswa demo `siswa.demo@example.com` (password lihat `prisma/seed.ts`) beserta 5 kelas contoh dan 1 paket bundling. `SEED_DEMO="true"` **khusus pengembangan lokal**; set `"false"` untuk produksi. |
+| `BETTER_AUTH_SECRET` | Default dev di `.env.example` siap pakai (panjang >= 32 karakter, ditandai `DEV_ONLY_...`). Produksi wajib ganti dengan `openssl rand -base64 32`; nilai default ditolak fail-fast. |
+| `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD` | Akun `SUPER_ADMIN` awal yang dibuat seed. Default dev `.env.example` siap pakai untuk lokal; `ADMIN_DEFAULT_PASSWORD` produksi wajib diganti dengan kata sandi kuat (minimal 12 karakter, huruf dan angka). |
+| `ADMIN_DEFAULT_PASSWORD` + `SEED_DEMO` | `.env.example` default `SEED_DEMO="true"` agar fresh clone langsung membuat siswa demo `siswa.demo@example.com` (password lihat `prisma/seed.ts`) beserta 5 kelas contoh dan 1 paket bundling. `SEED_DEMO="true"` **khusus pengembangan lokal**; produksi wajib `"false"` (`docker-compose.prod.yml` memaksa `false`). |
 | `CERTIFICATE_RENDER_MAX_CONCURRENCY` | Opsional, default `1`, nilai valid `1`–`4`; membatasi jumlah render Chromium sertifikat bersamaan. |
 
 Variabel yang otomatis di-override oleh `docker-compose.yml` (pengembangan):
 
 - `SMTP_HOST=mailpit` dan `SMTP_PORT=1025`
 - `STORAGE_ROOT=/app/storage` (bind mount `./storage`)
+- `ALLOW_INSECURE_DEV_DEFAULTS=true` (hanya compose pengembangan; image Docker dan `docker-compose.prod.yml` default `false`)
 - `AUTO_DB_PUSH=true`, `AUTO_SEED=true`, `AUTO_SEED_IF_EMPTY=true`
 
-Image Docker memiliki default `AUTO_DB_PUSH=false` dan `AUTO_SEED=false`, sehingga `docker-compose.prod.yml` dan deployment produksi tidak pernah otomatis mengubah skema atau menjalankan seed tanpa izin eksplisit.
+Image Docker memiliki default `AUTO_DB_PUSH=false`, `AUTO_SEED=false`, dan `ALLOW_INSECURE_DEV_DEFAULTS=false`, sehingga `docker-compose.prod.yml` dan deployment produksi tidak pernah otomatis mengubah skema, menjalankan demo seed, atau menerima kredensial default tanpa izin eksplisit.
 
 ## Akses Layanan & Akun Seed Lokal
 
@@ -178,7 +210,7 @@ Script akan menghentikan stack dev, mengosongkan `docker-data/` dan subfolder ru
   USE_DEV_COMPOSE=true ./scripts/backup.sh restore <timestamp> --yes
   ```
 - Skrip backup default memakai `docker-compose.prod.yml` bila file tersebut ada. Log skrip akan menampilkan file compose yang dipakai dan mengingatkan `USE_DEV_COMPOSE=true` untuk lokal. Script mewajibkan `sha256sum` untuk membuat file checksum `backup-<timestamp>.sha256` dan memverifikasinya sebelum restore, memvalidasi timestamp serta isi arsip `storage/` (menolak path absolut, `..`, symlink/hardlink, dan tipe khusus), serta mem-parse `.env` tanpa `source`/evaluasi shell.
-- **Deployment produksi:** lihat `docs/DEPLOYMENT.md` dan `docker-compose.prod.yml`. Di produksi pastikan `SEED_DEMO` nonaktif (`false`), `BETTER_AUTH_SECRET` minimal 32 karakter, dan `ADMIN_DEFAULT_PASSWORD` kuat. `prisma db push` dan seed produksi dijalankan manual setelah backup.
+- **Deployment produksi:** lihat `docs/DEPLOYMENT.md` dan `docker-compose.prod.yml`. Di produksi wajib ganti `BETTER_AUTH_SECRET`, `ADMIN_DEFAULT_PASSWORD`, dan `POSTGRES_PASSWORD`, set `SEED_DEMO=false`, serta pastikan `ALLOW_INSECURE_DEV_DEFAULTS=false`. Nilai default `.env.example` ditolak fail-fast di produksi. `prisma db push` dan seed produksi dijalankan manual setelah backup.
 
 ## Izin Penyimpanan Linux
 

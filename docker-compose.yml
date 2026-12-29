@@ -12,6 +12,7 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       ALLOW_LOCAL_SMTP: "true"
+      ALLOW_INSECURE_DEV_DEFAULTS: "true"
       STORAGE_ROOT: /app/storage
       SEED_DEMO: ${SEED_DEMO:-false}
       AUTO_DB_PUSH: "true"

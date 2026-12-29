@@ -10,6 +10,11 @@ import { generateCode } from "@/lib/sequence";
 
 const adminRoles = ["ADMIN", "SUPER_ADMIN"];
 
+const DEV_DEFAULT_AUTH_SECRET =
+  "DEV_ONLY_CHANGE_IN_PRODUCTION_4f8a2c9e1b7d6a3f5c0e9b2d7a4f6c1e";
+const allowInsecureDevDefaults =
+  process.env.ALLOW_INSECURE_DEV_DEFAULTS === "true";
+
 const adminRestrictedAc = defaultAc.newRole({
   user: ["list", "get", "update"],
   session: ["list", "revoke"],
@@ -53,19 +58,31 @@ function isWeakOrPlaceholderSecret(value: string) {
   return (
     value.length < 32 ||
     /[<>]/.test(value) ||
-    /ganti[-_ ]?(dengan|secret|password)|change[-_ ]?me|changeme|placeholder|contoh|example|dummy|secret[-_ ]?here|your[-_ ]?secret|minimal[-_ ]?32|acak[-_ ]?minimal/.test(
+    /DEV_ONLY_|CHANGE_IN_PRODUCTION|ganti[-_ ]?(dengan|secret|password)|change[-_ ]?me|changeme|placeholder|contoh|example|dummy|secret[-_ ]?here|your[-_ ]?secret|minimal[-_ ]?32|acak[-_ ]?minimal/.test(
       lower,
     ) ||
     new Set(value).size < 8
   );
 }
 
+function isDevDefaultAuthSecret(value: string) {
+  return (
+    value === DEV_DEFAULT_AUTH_SECRET ||
+    /DEV_ONLY_|CHANGE_IN_PRODUCTION|ganti-dengan|</i.test(value)
+  );
+}
+
 const parsedAuthUrl = parseHttpUrl(configuredAuthUrl);
 
-if (isProductionRuntime) {
+if (isProductionRuntime && !allowInsecureDevDefaults) {
   if (!configuredAuthSecret) {
     throw new Error(
       "BETTER_AUTH_SECRET wajib diisi di .env untuk produksi. Gunakan secret acak minimal 32 karakter (openssl rand -base64 32).",
+    );
+  }
+  if (isDevDefaultAuthSecret(configuredAuthSecret)) {
+    throw new Error(
+      "BETTER_AUTH_SECRET masih memakai nilai default .env.example atau penanda placeholder pengembangan. Untuk produksi, ganti dengan secret acak minimal 32 karakter (openssl rand -base64 32).",
     );
   }
   if (isWeakOrPlaceholderSecret(configuredAuthSecret)) {
@@ -88,9 +105,17 @@ if (isProductionRuntime) {
       );
     }
   }
-} else if (configuredAuthSecret && isWeakOrPlaceholderSecret(configuredAuthSecret)) {
+} else if (
+  configuredAuthSecret &&
+  !allowInsecureDevDefaults &&
+  isWeakOrPlaceholderSecret(configuredAuthSecret)
+) {
   console.warn(
     "[auth] Peringatan: BETTER_AUTH_SECRET masih lemah/placeholder atau kurang dari 32 karakter. Gunakan hasil `openssl rand -base64 32` untuk setup yang aman.",
+  );
+} else if (isProductionRuntime && allowInsecureDevDefaults) {
+  console.warn(
+    "[auth] Peringatan: ALLOW_INSECURE_DEV_DEFAULTS=true aktif (khusus pengembangan lokal). Jangan gunakan pengaturan ini di produksi.",
   );
 }
 

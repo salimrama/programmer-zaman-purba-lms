@@ -1,0 +1,25 @@
+# Paksa file teks memakai LF agar aman di Windows/Linux/macOS.
+*.sh text eol=lf
+*.env.example text eol=lf
+.env.example text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+
+# File biner tidak boleh dikonversi line ending-nya.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.pdf binary
+*.pptx binary
+*.ppt binary
+*.mp4 binary
+*.woff2 binary
+*.woff binary
+*.ttf binary
