@@ -92,9 +92,9 @@ if [[ "${AUTO_DB_PUSH:-false}" == "true" ]]; then
 fi
 
 if [[ "${AUTO_SEED:-false}" == "true" ]]; then
-  echo "[entrypoint] Menjalankan seed data awal..."
+  echo "[entrypoint] Menjalankan seed akun admin awal (mode kosongan, tanpa kelas/aset demo)..."
   if ! SEED_IF_EMPTY="${AUTO_SEED_IF_EMPTY:-true}" npx tsx prisma/seed.ts; then
-    echo "[entrypoint] Gagal menjalankan seed data awal." >&2
+    echo "[entrypoint] Gagal menjalankan seed akun admin awal." >&2
     exit 1
   fi
 fi

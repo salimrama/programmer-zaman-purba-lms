@@ -118,7 +118,7 @@ echo "[demo-reset] Membersihkan data PostgreSQL (docker-data/)..."
 clean_runtime_dir "docker-data"
 
 echo "[demo-reset] Membersihkan file runtime storage/..."
-for dir in articles avatars certificates proofs slides videos; do
+for dir in articles avatars certificates proofs slides templates videos; do
   clean_runtime_dir "storage/${dir}"
 done
 
@@ -175,4 +175,4 @@ echo "  Aplikasi    : http://localhost:3000"
 echo "  Panel Admin : http://localhost:3000/admin/masuk"
 echo "  Mailpit     : http://localhost:8025"
 echo ""
-echo "Catatan: data awal (admin, siswa demo, 5 kelas, 1 paket bundling, dan aset media) dibuat otomatis saat startup."
+echo "Catatan: mode kosongan hanya membuat 1 akun admin awal saat startup (tanpa kelas, siswa demo, paket, atau aset media)."
