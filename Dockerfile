@@ -60,6 +60,7 @@ ENV CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 ENV AUTO_DB_PUSH=false
 ENV AUTO_SEED=false
 ENV AUTO_SEED_IF_EMPTY=true
+ENV ALLOW_INSECURE_DEV_DEFAULTS=false
 
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=seed-tools --chown=node:node /opt/seed-tools/node_modules /opt/seed-tools/node_modules

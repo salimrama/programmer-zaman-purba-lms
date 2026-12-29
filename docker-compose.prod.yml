@@ -8,6 +8,7 @@ services:
       - .env
     environment:
       NODE_ENV: production
+      ALLOW_INSECURE_DEV_DEFAULTS: "false"
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET wajib diisi di .env}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi di .env}@db:5432/${POSTGRES_DB:-programmer_zaman_purba}?schema=public
       STORAGE_ROOT: /app/storage

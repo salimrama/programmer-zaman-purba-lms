@@ -123,6 +123,11 @@ function isLocalAuthUrl(value: string | undefined) {
   }
 }
 
+const DEV_DEFAULT_ADMIN_PASSWORD = "DevOnlyAdminPass2026!";
+const DEV_DEFAULT_AUTH_SECRET =
+  "DEV_ONLY_CHANGE_IN_PRODUCTION_4f8a2c9e1b7d6a3f5c0e9b2d7a4f6c1e";
+const DEV_DEFAULT_MARKER_PATTERN = /DEV_ONLY_|CHANGE_IN_PRODUCTION|ganti-dengan|</i;
+
 const WEAK_ADMIN_PASSWORD_BLACKLIST = new Set(
   [
     "AdminPassword123!",
@@ -170,6 +175,13 @@ function getAdminPasswordIssue(
     return "terlalu sederhana atau berulang";
   }
   return null;
+}
+
+function isDevDefaultAdminPassword(password: string) {
+  return (
+    password === DEV_DEFAULT_ADMIN_PASSWORD ||
+    /DEV_ONLY_|CHANGE_IN_PRODUCTION|ganti-dengan/i.test(password)
+  );
 }
 
 const SEED_ASSET_ROOT = fileURLToPath(new URL("./seed-assets/", import.meta.url));
@@ -872,16 +884,49 @@ async function main() {
   }
 
   const isProduction = process.env.NODE_ENV === "production";
+  const allowInsecureDevDefaults =
+    process.env.ALLOW_INSECURE_DEV_DEFAULTS === "true";
+  const enforceProductionSecurity = isProduction && !allowInsecureDevDefaults;
+
+  if (enforceProductionSecurity) {
+    const authSecret = process.env.BETTER_AUTH_SECRET?.trim();
+    if (!authSecret) {
+      throw new Error(
+        "BETTER_AUTH_SECRET wajib diisi di .env untuk produksi. Gunakan secret acak minimal 32 karakter (openssl rand -base64 32).",
+      );
+    }
+    if (
+      authSecret.length < 32 ||
+      authSecret === DEV_DEFAULT_AUTH_SECRET ||
+      DEV_DEFAULT_MARKER_PATTERN.test(authSecret)
+    ) {
+      throw new Error(
+        "BETTER_AUTH_SECRET masih memakai nilai default .env.example, placeholder, atau kurang dari 32 karakter. Ganti dengan secret acak (openssl rand -base64 32) sebelum seeding produksi.",
+      );
+    }
+  }
+
   const isLocalDevDocker = isLocalAuthUrl(process.env.BETTER_AUTH_URL);
-  const adminPasswordMinimumLength = isLocalDevDocker ? 10 : 12;
+  const adminPasswordMinimumLength = enforceProductionSecurity
+    ? 12
+    : isLocalDevDocker
+      ? 10
+      : 12;
   const passwordIssue = getAdminPasswordIssue(
     adminPassword,
     adminPasswordMinimumLength,
   );
-  if (isProduction && passwordIssue) {
-    throw new Error(
-      `ADMIN_DEFAULT_PASSWORD tidak memenuhi kebijakan keamanan: ${passwordIssue}. Gunakan kata sandi kuat minimal ${adminPasswordMinimumLength} karakter yang memuat huruf dan angka serta bukan placeholder sebelum seeding produksi.`,
-    );
+  if (enforceProductionSecurity) {
+    if (passwordIssue) {
+      throw new Error(
+        `ADMIN_DEFAULT_PASSWORD tidak memenuhi kebijakan keamanan: ${passwordIssue}. Gunakan kata sandi kuat minimal ${adminPasswordMinimumLength} karakter yang memuat huruf dan angka serta bukan placeholder sebelum seeding produksi.`,
+      );
+    }
+    if (isDevDefaultAdminPassword(adminPassword)) {
+      throw new Error(
+        "ADMIN_DEFAULT_PASSWORD masih memakai nilai default .env.example atau penanda placeholder pengembangan. Ganti dengan kata sandi kuat sebelum seeding produksi.",
+      );
+    }
   }
   if (!isProduction && passwordIssue) {
     console.warn(
@@ -901,7 +946,7 @@ async function main() {
   }
 
   const shouldSeedDemo = process.env.SEED_DEMO === "true";
-  if (isProduction && shouldSeedDemo) {
+  if (isProduction && !allowInsecureDevDefaults && shouldSeedDemo) {
     console.warn(
       "[seed] PERINGATAN: SEED_DEMO=true aktif di NODE_ENV=production. Data demo termasuk akun siswa dengan kata sandi umum hanya untuk pengembangan lokal; jangan aktifkan di server produksi dan set SEED_DEMO=false.",
     );
