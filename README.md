@@ -324,11 +324,6 @@ Catatan:
 
 ## Daftar Dokumentasi Lain
 
-- `PRD.md` — aturan bisnis Publik, Portal Siswa, dan Panel Admin.
-- `SCHEMA.md` — model Prisma 7, relasi, enum, dan state machine.
-- `DESIGN_SYSTEM.md` — token warna, tipografi, komponen, dan standar animasi.
-- `AGENTS.md` — panduan orkestrasi agen, pembagian wilayah file, stack, dan guardrail keamanan.
-- `TASKS.md` — peta eksekusi dan status fitur.
 - `docs/DEPLOYMENT.md` — panduan deployment produksi, reverse proxy, backup/restore, rotasi secret, dan checklist go-live.
 - `docs/MATERI.md` — dua profil distribusi (Lite dan Complete), aset GitHub Release, dan cara impor materi bawaan dengan `npm run import:materi`.
 - `docs/design/user/` dan `docs/design/admin/` — referensi visual desain (file ekspor PNG).
