@@ -122,6 +122,15 @@ for dir in articles avatars certificates proofs slides templates videos; do
   clean_runtime_dir "storage/${dir}"
 done
 
+echo "[demo-reset] Menghapus folder sumber impor sementara (storage/import-materi)..."
+if [[ -e "storage/import-materi" || -L "storage/import-materi" ]]; then
+  if ! rm -rf -- "storage/import-materi"; then
+    echo "Gagal menghapus folder storage/import-materi. Kemungkinan ada file/folder milik user lain (root/uid berbeda)." >&2
+    echo "Jalankan ulang script dengan sudo, misalnya: sudo ./scripts/demo-reset.sh --yes" >&2
+    exit 1
+  fi
+fi
+
 if [[ "$CLEAN_ONLY" == "true" ]]; then
   echo ""
   echo "[demo-reset] Semua container dan data lokal sudah bersih."

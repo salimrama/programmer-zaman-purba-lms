@@ -9,7 +9,7 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 - **Pembayaran Manual & Refund:** transfer bank dengan batas bayar 24 jam, pesanan total Rp0 aktif otomatis tanpa transfer, verifikasi admin, serta refund berbasis progres belajar dengan pencabutan akses dan arsip sertifikat.
 - **Sequential Learning, Kuis & Forum:** materi berurutan, kuis dengan timer server-side 5 menit per soal dan batas lulus 85%, reset progres saat re-enroll, serta forum tanya-jawab dengan balasan siswa dan notifikasi.
 - **Sertifikat & Panel Admin:** sertifikat PNG dengan editor template visual `react-konva`, snapshot/arsip riwayat regenerasi berversi, katalog kelas/paket, kupon, siswa, laporan pendapatan, audit log, dan inbox pesan kontak.
-- **Autentikasi & Verifikasi Email:** Better Auth dengan verifikasi email wajib sebelum masuk, respons pendaftaran generik anti-enumerasi, kirim ulang tautan verifikasi, dan 2FA TOTP.
+- **Autentikasi & Verifikasi Email:** Better Auth dengan verifikasi email wajib sebelum masuk berupa kode OTP 6 digit di `/verifikasi-email` (subjek email `Kode verifikasi akun Programmer Zaman Purba`, tombol `Kirim ulang kode OTP` dengan jeda 60 detik dan `Verifikasi dengan kode OTP` di halaman masuk), duplikat email ditolak `409` dengan pesan spesifik, serta 2FA TOTP.
 - **Operasional:** endpoint kesehatan `/api/health`, healthcheck Docker, pipeline backup `.sha256` yang wajib diverifikasi, validasi arsip restore, paginasi server-side listing admin, ekspor CSV streaming, antrean render Chromium, retensi log otomatis, serta `src/proxy.ts` dan `global-error.tsx`.
 
 ## Ringkasan Proyek & Tech Stack
@@ -27,8 +27,8 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 | Sumber | Isi |
 |---|---|
 | Branch `main` (dan `origin/main`) | **Versi kosongan (default).** Fresh start hanya membuat 1 akun `SUPER_ADMIN` awal dari `.env`. Tidak ada kelas, paket, siswa demo, rekening dummy, sertifikat, template sertifikat, maupun aset seed bawaan (`prisma/seed-assets/` dan `storage/templates/certificate-base.pdf` sudah dihapus). `storage/` hanya berisi `.gitkeep`. |
-| Branch `demo/with-sample-courses` | **Versi berisi kelas bawaan.** Menyimpan seed demo lama: 5 kelas contoh (Golang, React, JavaScript, HTML/CSS, SQL), 1 paket bundling, siswa demo, rekening dummy, dan aset contoh (`prisma/seed-assets/` + `storage/templates/certificate-base.pdf`). Gunakan branch ini untuk mencoba aplikasi dengan data contoh atau menjalankan `tests/e2e/phase3.spec.ts` apa adanya. |
-| Tag/release `v1.0-lite` dan `v1.0-complete` | Distribusi rilis. `v1.0-complete` menyediakan 10 arsip ZIP materi (±4,0 GB) sebagai aset GitHub Release (tidak disimpan di riwayat Git) untuk diimpor dengan `npm run import:materi`; lihat bagian Menambahkan 10 Kelas untuk Bahan Test di bawah dan `docs/MATERI.md`. |
+| Branch `demo/with-sample-courses` | **Versi berisi kelas bawaan.** Menyimpan seed demo lama: 5 kelas contoh (Golang, React, JavaScript, HTML/CSS, SQL), 1 paket bundling, siswa demo, rekening dummy, dan aset contoh (`prisma/seed-assets/` + file fisik legacy `storage/templates/certificate-base.pdf`). Tabel database `certificate_template` pada seed demo ini bernilai `0` (kelas demo memakai flag legacy `hasCertificateTemplate=true` dengan `certificateTemplateId=null`). Gunakan branch ini untuk mencoba aplikasi dengan data contoh atau menjalankan `tests/e2e/phase3.spec.ts` apa adanya. |
+| Tag/release `v1.0-lite` dan `v1.0-complete` | Distribusi rilis. `v1.0-complete` menyediakan 10 arsip ZIP materi ±4,0 GiB (±4,3 GB desimal) sebagai aset GitHub Release (tidak disimpan di riwayat Git) untuk diimpor dengan `npm run import:materi`; lihat bagian Menambahkan 10 Kelas untuk Bahan Test di bawah dan `docs/MATERI.md`. |
 
 Fitur aplikasi (membuat/mengedit kelas, paket, editor sertifikat, dan impor materi) tetap utuh di `main`; yang dihapus hanya data bawaan serta aset/template seed.
 
@@ -77,7 +77,7 @@ copy .env.example .env
 docker compose up -d --build
 ```
 
-> **Peringatan produksi:** nilai default `.env.example` **khusus pengembangan lokal**. Untuk server/VPS produksi wajib ganti `BETTER_AUTH_SECRET` (gunakan `openssl rand -base64 32`), `ADMIN_DEFAULT_PASSWORD`, `POSTGRES_PASSWORD`, dan set `SEED_DEMO="false"`. Aplikasi dan seed akan menolak (fail-fast) nilai default `.env.example` di produksi bila `ALLOW_INSECURE_DEV_DEFAULTS` tidak aktif.
+> **Peringatan produksi:** nilai default `.env.example` **khusus pengembangan lokal**. Untuk server/VPS produksi wajib ganti `BETTER_AUTH_SECRET` (gunakan `openssl rand -base64 32`), `ADMIN_DEFAULT_PASSWORD`, `POSTGRES_PASSWORD`, dan set `SEED_DEMO="false"`. Pada mode produksi (`NODE_ENV=production` dan `ALLOW_INSECURE_DEV_DEFAULTS` tidak aktif), `prisma/seed.ts` keluar non-zero bila `BETTER_AUTH_SECRET`, `ADMIN_DEFAULT_PASSWORD`, atau `POSTGRES_PASSWORD` (jika diset) masih sama dengan nilai default `.env.example`. Server Next.js sendiri tetap dapat menyala dan `/api/health` mengembalikan `200`, tetapi halaman/endpoint auth akan gagal selama `BETTER_AUTH_SECRET` masih default; `POSTGRES_PASSWORD` tidak divalidasi oleh container `db` maupun Docker Compose sehingga wajib diganti sebelum database pertama kali diinisialisasi.
 
 ### Catatan per Sistem Operasi
 
@@ -109,8 +109,8 @@ Lihat komentar lengkap di `.env.example`. Ringkasannya:
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Kredensial PostgreSQL; harus konsisten dengan `DATABASE_URL`. Default `.env.example` khusus lokal; wajib diganti di produksi. |
 | `DATABASE_URL` | Untuk Docker host harus `db` (contoh `@db:5432`), **bukan** `localhost`. Untuk aplikasi di host gunakan `localhost`. |
 | `BETTER_AUTH_URL` | `http://localhost:3000` untuk lokal. |
-| `BETTER_AUTH_SECRET` | Default dev di `.env.example` siap pakai (panjang >= 32 karakter, ditandai `DEV_ONLY_...`). Produksi wajib ganti dengan `openssl rand -base64 32`; nilai default ditolak fail-fast. |
-| `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD` | Akun `SUPER_ADMIN` awal yang dibuat seed. Default dev `.env.example` siap pakai untuk lokal; `ADMIN_DEFAULT_PASSWORD` produksi wajib diganti dengan kata sandi kuat (minimal 12 karakter, huruf dan angka). |
+| `BETTER_AUTH_SECRET` | Default dev di `.env.example` siap pakai (panjang >= 32 karakter, ditandai `DEV_ONLY_...`). Produksi wajib ganti dengan `openssl rand -base64 32`; nilai default ditolak saat runtime auth (server dapat menyala dan `/api/health` 200, tetapi halaman/endpoint auth gagal) dan seed produksi keluar non-zero. |
+| `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD` | Akun `SUPER_ADMIN` awal yang dibuat seed. Default dev `.env.example` siap pakai untuk lokal; `ADMIN_DEFAULT_PASSWORD` produksi wajib diganti dengan kata sandi kuat (minimal 12 karakter, huruf dan angka) dan ditolak seed jika masih default/placeholder. |
 | `ADMIN_DEFAULT_PASSWORD` + `SEED_DEMO` | `.env.example` default `SEED_DEMO="false"`: branch `main` adalah versi kosongan yang hanya membuat 1 akun `SUPER_ADMIN` awal. Data contoh 5 kelas, paket, siswa demo, rekening dummy, dan sertifikat bawaan hanya ada di branch `demo/with-sample-courses`. Produksi wajib `SEED_DEMO="false"` (`docker-compose.prod.yml` memaksa `false`). |
 | `CERTIFICATE_RENDER_MAX_CONCURRENCY` | Opsional, default `1`, nilai valid `1`–`4`; membatasi jumlah render Chromium sertifikat bersamaan. |
 
@@ -121,7 +121,7 @@ Variabel yang otomatis di-override oleh `docker-compose.yml` (pengembangan):
 - `ALLOW_INSECURE_DEV_DEFAULTS=true` (hanya compose pengembangan; image Docker dan `docker-compose.prod.yml` default `false`)
 - `AUTO_DB_PUSH=true`, `AUTO_SEED=true`, `AUTO_SEED_IF_EMPTY=true`
 
-Image Docker memiliki default `AUTO_DB_PUSH=false`, `AUTO_SEED=false`, dan `ALLOW_INSECURE_DEV_DEFAULTS=false`, sehingga `docker-compose.prod.yml` dan deployment produksi tidak pernah otomatis mengubah skema, menjalankan seed data demo, atau menerima kredensial default tanpa izin eksplisit.
+Image Docker memiliki default `AUTO_DB_PUSH=false`, `AUTO_SEED=false`, dan `ALLOW_INSECURE_DEV_DEFAULTS=false`, sehingga `docker-compose.prod.yml` dan deployment produksi tidak pernah otomatis mengubah skema atau menjalankan seed data demo. Kredensial default `.env.example` tetap wajib diganti: seed produksi menolak `BETTER_AUTH_SECRET`, `ADMIN_DEFAULT_PASSWORD`, dan `POSTGRES_PASSWORD` (jika diset) yang masih default; server Next.js tetap dapat menyala dengan `/api/health` 200, tetapi halaman dan endpoint auth gagal selama `BETTER_AUTH_SECRET` masih default. `POSTGRES_PASSWORD` tidak divalidasi oleh container `db` maupun Docker Compose sehingga wajib diganti sebelum database pertama kali diinisialisasi.
 
 ## Akses Layanan & Akun Admin Awal
 
@@ -141,17 +141,17 @@ Branch `main` adalah **versi kosongan**: fresh clone dengan `cp .env.example .en
 
 Untuk mencoba aplikasi dengan data uji, tersedia dua opsi:
 
-- **Opsi A (Direkomendasikan, 10 kelas lengkap ±4,0 GB via Release Complete):** impor 380 video `.mp4`, 92 `slide-bab-XX.pdf`, dan 92 `kuis.json` (460 soal) ke database lokal memakai `scripts/import-materi.ts`.
-- **Opsi B (Ringan, 5 kelas demo bawaan tanpa unduh 4 GB):** gunakan branch `demo/with-sample-courses` yang menyimpan seed demo lama. Branch `main` tetap kosongan dan tidak membuat data demo.
+- **Opsi A (Direkomendasikan, 10 kelas lengkap ±4,0 GiB (±4,3 GB desimal) via Release Complete):** impor 380 video `.mp4`, 92 `slide-bab-XX.pdf`, dan 92 `kuis.json` (460 soal) ke database lokal memakai `scripts/import-materi.ts`.
+- **Opsi B (Ringan, 5 kelas demo bawaan tanpa unduh ±4,0 GiB (±4,3 GB desimal)):** gunakan branch `demo/with-sample-courses` yang menyimpan seed demo lama. Branch `main` tetap kosongan dan tidak membuat data demo.
 
 ### Profil Rilis: Lite vs Complete
 
-Materi bawaan 10 kelas tidak disimpan di riwayat Git karena ukurannya ±4,0 GB, melebihi batas single push Git 2 GiB, sehingga dibagikan sebagai aset GitHub Release.
+Materi bawaan 10 kelas tidak disimpan di riwayat Git karena ukurannya ±4,0 GiB (±4,3 GB desimal), melebihi batas single push Git 2 GiB, sehingga dibagikan sebagai aset GitHub Release.
 
 | Versi | Sumber | Isi |
 |---|---|---|
 | `v1.0-lite` | Branch `main` / release [`v1.0-lite`](https://github.com/salimrama/programmer-zaman-purba-lms/releases/tag/v1.0-lite) | Source LMS bersih tanpa materi bawaan, cocok untuk mulai dari 0 atau kustom. |
-| `v1.0-complete` | Release [`v1.0-complete`](https://github.com/salimrama/programmer-zaman-purba-lms/releases/tag/v1.0-complete) | Source LMS + 10 arsip ZIP materi (`materi-*.zip`, ±4,0 GB) sebagai aset GitHub Release. |
+| `v1.0-complete` | Release [`v1.0-complete`](https://github.com/salimrama/programmer-zaman-purba-lms/releases/tag/v1.0-complete) | Source LMS + 10 arsip ZIP materi `materi-*.zip` — total ±4,0 GiB (±4,3 GB desimal) — sebagai aset GitHub Release. |
 
 Isi 10 arsip materi:
 
@@ -168,9 +168,9 @@ Isi 10 arsip materi:
 | `postgresql database` | `materi-postgresql-database.zip` |
 | `python dasar` | `materi-python-dasar.zip` |
 
-Total isi seluruh arsip: **380 video `.mp4`**, **92 `slide-bab-XX.pdf`**, dan **92 `kuis.json` (460 soal)** (±4,0 GB). Setiap folder kelas berisi subfolder `bab 1/`, `bab 2/`, dan seterusnya.
+Total isi seluruh arsip: **380 video `.mp4`**, **92 `slide-bab-XX.pdf`**, dan **92 `kuis.json` (460 soal)** — total ±4,0 GiB (±4,3 GB desimal). Setiap folder kelas berisi subfolder `bab 1/`, `bab 2/`, dan seterusnya.
 
-### Opsi A: Menambahkan 10 Kelas Lengkap (±4,0 GB) via Release `v1.0-complete`
+### Opsi A: Menambahkan 10 Kelas Lengkap — ±4,0 GiB (±4,3 GB desimal) — via Release `v1.0-complete`
 
 #### Langkah 1: Pastikan Docker berjalan dan image up-to-date
 
@@ -286,7 +286,7 @@ Proses ini **idempoten**: kelas dengan `Course.slug` atau `certPrefix` yang suda
    - Ubah status kelas yang sudah terhubung template menjadi **Terbit** (`PUBLISHED`) di `/admin/kelas`, lalu simpan. Kelas tampil di katalog publik `/kelas`.
    - Buat akun siswa uji lewat `/daftar`, lalu buka Mailpit lokal `http://localhost:8025` untuk melihat email verifikasi/notifikasi. Verifikasi email sebelum login sebagai siswa.
 
-Setelah impor selesai dan diverifikasi, folder sumber sementara boleh dihapus untuk membebaskan ruang ±4,0 GB:
+Setelah impor selesai dan diverifikasi, folder sumber sementara boleh dihapus untuk membebaskan ruang ±4,0 GiB (±4,3 GB desimal):
 
 ```bash
 rm -rf storage/import-materi
@@ -298,9 +298,9 @@ Di Windows PowerShell:
 Remove-Item -Recurse -Force storage\import-materi
 ```
 
-### Opsi B: 5 Kelas Demo Bawaan (Tanpa Unduh ±4,0 GB)
+### Opsi B: 5 Kelas Demo Bawaan — Tanpa Unduh ±4,0 GiB (±4,3 GB desimal)
 
-Jika tidak ingin mengunduh ±4,0 GB, gunakan branch `demo/with-sample-courses`:
+Jika tidak ingin mengunduh ±4,0 GiB (±4,3 GB desimal), gunakan branch `demo/with-sample-courses`:
 
 ```bash
 git switch demo/with-sample-courses
@@ -308,7 +308,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Branch tersebut menjalankan seed demo lama yang membuat 5 kelas contoh (Golang, React, JavaScript, HTML/CSS, SQL), 1 paket bundling, siswa demo, rekening dummy, dan aset contoh `prisma/seed-assets/` beserta template dasar. Branch `main` tetap kosongan; untuk kembali ke versi kosongan jalankan `git switch main`. Catatan: `tests/e2e/phase3.spec.ts` bergantung pada data/aset demo branch ini.
+Branch tersebut menjalankan seed demo lama yang membuat 5 kelas contoh (Golang, React, JavaScript, HTML/CSS, SQL), 1 paket bundling, siswa demo, rekening dummy, dan aset contoh `prisma/seed-assets/` beserta file fisik legacy `storage/templates/certificate-base.pdf`. Tabel `certificate_template` di seed demo bernilai `0` (kelas demo memakai flag legacy `hasCertificateTemplate=true` dengan `certificateTemplateId=null`). Branch `main` tetap kosongan; untuk kembali ke versi kosongan jalankan `git switch main`. Catatan: `tests/e2e/phase3.spec.ts` bergantung pada data/aset demo branch ini.
 
 ### Catatan Tooling & Troubleshooting Singkat
 
@@ -371,10 +371,13 @@ for d in articles avatars certificates proofs slides templates videos; do
   find "storage/$d" -mindepth 1 -depth ! -name .gitkeep -delete
 done
 
+# Hapus folder sumber impor sementara bila ada
+rm -rf storage/import-materi
+
 docker compose up -d --build
 ```
 
-Semua isi runtime `storage/` (termasuk `storage/templates/`) dikosongkan kecuali `.gitkeep`; tidak ada lagi `certificate-base.pdf`. Setelah container sehat, seed berjalan ulang dan hanya membuat akun `SUPER_ADMIN` awal (mode kosongan; tidak ada kelas/aset demo yang dibuat ulang).
+Semua isi runtime `storage/` (termasuk `storage/templates/`) dikosongkan kecuali `.gitkeep`; folder sementara `storage/import-materi` ikut dihapus bila ada, dan tidak ada lagi `certificate-base.pdf`. Setelah container sehat, seed berjalan ulang dan hanya membuat akun `SUPER_ADMIN` awal (mode kosongan; tidak ada kelas/aset demo yang dibuat ulang).
 
 ### Reset Cepat ke Kondisi 0 (Satu Perintah)
 
@@ -397,7 +400,7 @@ Khusus lingkungan pengembangan lokal (`docker-compose.yml`), gunakan script beri
 ./scripts/demo-reset.sh --clean-only --rmi
 ```
 
-Script akan menghentikan stack dev, mengosongkan `docker-data/` dan seluruh subfolder runtime `storage/` (termasuk `storage/templates/`, kecuali semua `.gitkeep`), membuat `.env` dari `.env.example` hanya bila `.env` belum ada, lalu menyalakan ulang `db`, `mailpit`, dan `app` hingga semuanya `healthy`. Setelah sehat, seed hanya membuat 1 akun admin awal (mode kosongan; tanpa kelas, siswa demo, paket, atau aset media). Opsi `--clean-only` berhenti setelah pembersihan tanpa menyalakan ulang container, dan `--rmi` ikut menghapus image Docker lokal proyek ini.
+Script akan menghentikan stack dev, mengosongkan `docker-data/` dan seluruh subfolder runtime `storage/` (termasuk `storage/templates/`, kecuali semua `.gitkeep`), menghapus folder sementara `storage/import-materi` bila ada, membuat `.env` dari `.env.example` hanya bila `.env` belum ada, lalu menyalakan ulang `db`, `mailpit`, dan `app` hingga semuanya `healthy`. Setelah sehat, seed hanya membuat 1 akun admin awal (mode kosongan; tanpa kelas, siswa demo, paket, atau aset media). Opsi `--clean-only` berhenti setelah pembersihan tanpa menyalakan ulang container, dan `--rmi` ikut menghapus image Docker lokal proyek ini.
 
 ## Backup & Deployment
 
@@ -409,8 +412,9 @@ Script akan menghentikan stack dev, mengosongkan `docker-data/` dan seluruh subf
   ```bash
   USE_DEV_COMPOSE=true ./scripts/backup.sh restore <timestamp> --yes
   ```
+  Jika container `app` sedang berjalan saat restore, script otomatis me-restart `app` setelah database dan `storage/` dipulihkan, lalu menunggu hingga `app` kembali `healthy` agar bind mount `./storage` membaca inode direktori baru. Jika `app` tidak sedang berjalan, script mencetak pengingat untuk menyalakannya (`docker compose up -d`). Sebagai langkah jaga-jaga manual, jalankan `docker compose restart app` (atau `docker compose up -d --no-build --force-recreate app`) lalu cek `/api/health`.
 - Skrip backup default memakai `docker-compose.prod.yml` bila file tersebut ada. Log skrip akan menampilkan file compose yang dipakai dan mengingatkan `USE_DEV_COMPOSE=true` untuk lokal. Script mewajibkan `sha256sum` untuk membuat file checksum `backup-<timestamp>.sha256` dan memverifikasinya sebelum restore, memvalidasi timestamp serta isi arsip `storage/` (menolak path absolut, `..`, symlink/hardlink, dan tipe khusus), serta mem-parse `.env` tanpa `source`/evaluasi shell.
-- **Deployment produksi:** lihat `docs/DEPLOYMENT.md` dan `docker-compose.prod.yml`. Di produksi wajib ganti `BETTER_AUTH_SECRET`, `ADMIN_DEFAULT_PASSWORD`, dan `POSTGRES_PASSWORD`, set `SEED_DEMO=false`, serta pastikan `ALLOW_INSECURE_DEV_DEFAULTS=false`. Nilai default `.env.example` ditolak fail-fast di produksi. `prisma db push` dan seed produksi dijalankan manual setelah backup.
+- **Deployment produksi:** lihat `docs/DEPLOYMENT.md` dan `docker-compose.prod.yml`. Di produksi wajib ganti `BETTER_AUTH_SECRET`, `ADMIN_DEFAULT_PASSWORD`, dan `POSTGRES_PASSWORD`, set `SEED_DEMO=false`, serta pastikan `ALLOW_INSECURE_DEV_DEFAULTS=false`. Seed produksi (`prisma/seed.ts`) keluar non-zero bila `BETTER_AUTH_SECRET`, `ADMIN_DEFAULT_PASSWORD`, atau `POSTGRES_PASSWORD` (jika diset) masih memakai nilai default `.env.example`. Server Next.js tetap dapat menyala dengan `/api/health` mengembalikan `200`, tetapi halaman dan endpoint auth gagal selama `BETTER_AUTH_SECRET` masih default; `POSTGRES_PASSWORD` tidak divalidasi oleh container `db` maupun Docker Compose sehingga wajib diganti sebelum database pertama kali diinisialisasi. `prisma db push` dan seed produksi dijalankan manual setelah backup.
 
 ## Izin Penyimpanan Linux
 
@@ -455,18 +459,21 @@ npm run test:certificate-template
 npx tsx tests/certificate-template-assignment.test.ts
 ```
 
-Catatan: `npm run build` sudah menjalankan `prisma generate && next build`. `npm run dev`/`npm run start` memakai port `3000`; pastikan container `app` sudah dihentikan agar tidak terjadi `EADDRINUSE`.
+Catatan: `npm run build` sudah menjalankan `prisma generate && next build`. `npm run dev`/`npm run start` memakai port `3000`; pastikan container `app` sudah dihentikan agar tidak terjadi `EADDRINUSE`. `npx tsc --noEmit` juga memerlukan Prisma Client hasil `npx prisma generate` terlebih dahulu bila dijalankan terpisah dari `npm run build`.
+
+Catatan `npm run start`: `next start` berjalan dengan `NODE_ENV=production`, sehingga `BETTER_AUTH_SECRET` default `DEV_ONLY_...` dari `.env.example` ditolak oleh `src/lib/auth.ts`; `/api/health` tetap dapat mengembalikan `200`, tetapi halaman dan endpoint auth gagal. Untuk uji cepat lokal, jalankan `ALLOW_INSECURE_DEV_DEFAULTS=true npm run start` (PowerShell: `$env:ALLOW_INSECURE_DEV_DEFAULTS="true"; npm run start`), atau isi `BETTER_AUTH_SECRET` acak dengan `openssl rand -base64 32` di `.env` sebelum `npm run start`. `npm run dev` berjalan dalam mode pengembangan sehingga tidak memerlukan langkah ini.
 
 ### Pengujian Unit & Integration
 
 ```bash
-npm run test:unit                     # fuzzy + certificate-template + audit-core
+npm run test:unit                     # fuzzy + certificate-template + audit-core + contact-email
 npm run test:fuzzy                    # mesin pencarian fuzzy
 npm run test:certificate-template     # aturan penugasan template sertifikat
 npm run test:security-core            # rate limit, origin/body guard, storage realpath
 npm run test:order-rules              # kupon, paket, snapshot order, konflik, status
 npm run test:quiz-certificate-core    # snapshot/versi kuis, helper sertifikat, antrean render
 npm run test:audit-core               # security-core + order-rules + quiz-certificate-core
+npm run test:contact-email            # email notifikasi kontak admin
 ```
 
 Seluruh test unit berjalan tanpa Docker/DB jaringan; test storage memakai direktori sementara dan test kupon/konflik memakai mock Prisma client.
@@ -490,7 +497,7 @@ Catatan:
 
 - Global setup E2E me-restart container `app` agar rate-limit bucket bersih; lewati dengan `E2E_SKIP_RESTART=true` bila perlu.
 - Test membuat data uji sendiri lalu membersihkannya (termasuk file storage, email log, notifikasi, audit log, dan sesi admin yang dibuat test) sehingga data seed tetap bersih.
-- **Kompatibilitas `tests/e2e/phase3.spec.ts`:** file test ini tetap ada di `main`, tetapi bergantung pada data/aset demo (`golang-untuk-pemula`, `siswa.demo@example.com`, rekening aktif, `prisma/seed-assets/slides/contoh_slide.pptx`, dan `prisma/seed-assets/videos/contoh_video.mp4`) yang sudah dihapus dari `main`. Jalankan suite E2E demo di branch `demo/with-sample-courses`, atau sediakan data/aset ekuivalen terlebih dahulu di `main`.
+- **Kompatibilitas `tests/e2e/phase3.spec.ts`:** file ini berisi dua test (`alur E2E kritis fase 3` dan `cron worker mengubah pesanan kedaluwarsa dan membersihkan audit log lama`) dan keduanya bergantung pada data/aset demo (`golang-untuk-pemula`, `siswa.demo@example.com`, rekening aktif, `prisma/seed-assets/slides/contoh_slide.pptx`, dan `prisma/seed-assets/videos/contoh_video.mp4`) yang sudah dihapus dari `main`. Pada `main` fresh, test pertama gagal (`ENOENT` aset demo) dan test kedua tidak dijalankan karena mode serial; tidak ada test E2E di `main` yang lulus tanpa menyediakan data/aset ekuivalen. Jalankan suite E2E penuh di branch `demo/with-sample-courses`, atau sediakan data/aset ekuivalen terlebih dahulu di `main`.
 - `E2E_BASE_URL` dapat diubah bila aplikasi berjalan di URL lain.
 
 ## Troubleshooting
@@ -517,7 +524,7 @@ Catatan:
   Pada Docker Compose pengembangan, entrypoint menunggu DB lalu menjalankan `prisma db push` + seed otomatis. Cek `docker compose ps`, `docker compose logs app`, dan endpoint `/api/health`. Untuk inisialisasi manual gunakan `docker compose exec app npx prisma db push`.
 
 - **Akun baru belum bisa masuk (`Email belum diverifikasi`)**
-  Buka tautan verifikasi yang dikirim ke email terdaftar (Mailpit di lokal: `http://localhost:8025`). Bila email tidak diterima, gunakan tombol `Kirim ulang email verifikasi` di halaman masuk; pastikan `SMTP_HOST`/`SMTP_PORT` dan kredensial SMTP benar. Akun yang dibuat manual oleh admin atau seed sudah berstatus terverifikasi.
+  Buka `/verifikasi-email` (halaman tujuan setelah pendaftaran), lalu masukkan kode OTP 6 digit dari email terdaftar; Mailpit lokal ada di `http://localhost:8025` dengan subjek `Kode verifikasi akun Programmer Zaman Purba`. Kode berlaku 10 menit; gunakan tombol `Kirim ulang kode OTP` di halaman verifikasi (jeda 60 detik) atau tombol `Verifikasi dengan kode OTP` di halaman masuk untuk meminta kode baru. Pastikan `SMTP_HOST`/`SMTP_PORT` dan kredensial SMTP benar. Akun yang dibuat manual oleh admin atau seed sudah berstatus terverifikasi.
 
 - **Data upload/sertifikat tidak dapat ditulis**
   Pastikan `./storage` dan subfoldernya writable oleh uid `1000`, font offline tersedia di `assets/fonts/`, dan Chromium/LibreOffice terpasang di image runner.
