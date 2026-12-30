@@ -28,7 +28,7 @@ Platform *Learning Management System* (LMS) mandiri bertema pemrograman dengan a
 |---|---|
 | Branch `main` (dan `origin/main`) | **Versi kosongan (default).** Fresh start hanya membuat 1 akun `SUPER_ADMIN` awal dari `.env`. Tidak ada kelas, paket, siswa demo, rekening dummy, sertifikat, template sertifikat, maupun aset seed bawaan (`prisma/seed-assets/` dan `storage/templates/certificate-base.pdf` sudah dihapus). `storage/` hanya berisi `.gitkeep`. |
 | Branch `demo/with-sample-courses` | **Versi berisi kelas bawaan.** Menyimpan seed demo lama: 5 kelas contoh (Golang, React, JavaScript, HTML/CSS, SQL), 1 paket bundling, siswa demo, rekening dummy, dan aset contoh (`prisma/seed-assets/` + `storage/templates/certificate-base.pdf`). Gunakan branch ini untuk mencoba aplikasi dengan data contoh atau menjalankan `tests/e2e/phase3.spec.ts` apa adanya. |
-| Tag/release `v1.0-lite` dan `v1.0-complete` | Distribusi rilis. `v1.0-complete` menyediakan 10 arsip ZIP materi (±4,0 GB) sebagai aset GitHub Release (tidak disimpan di riwayat Git) untuk diimpor dengan `npm run import:materi`; lihat bagian Materi Bawaan di bawah dan `docs/MATERI.md`. |
+| Tag/release `v1.0-lite` dan `v1.0-complete` | Distribusi rilis. `v1.0-complete` menyediakan 10 arsip ZIP materi (±4,0 GB) sebagai aset GitHub Release (tidak disimpan di riwayat Git) untuk diimpor dengan `npm run import:materi`; lihat bagian Menambahkan 10 Kelas untuk Bahan Test di bawah dan `docs/MATERI.md`. |
 
 Fitur aplikasi (membuat/mengedit kelas, paket, editor sertifikat, dan impor materi) tetap utuh di `main`; yang dihapus hanya data bawaan serta aset/template seed.
 
@@ -38,7 +38,7 @@ Fitur aplikasi (membuat/mengedit kelas, paket, editor sertifikat, dan impor mate
 2. Login sebagai `SUPER_ADMIN` di `http://localhost:3000/admin/masuk` memakai `ADMIN_DEFAULT_EMAIL` dan `ADMIN_DEFAULT_PASSWORD`.
 3. Buat rekening bank di `/admin/rekening` bila akan berjualan dengan verifikasi transfer manual.
 4. Buat template sertifikat di `/admin/sertifikat`, lalu hubungkan ke kelas saat membuat/mengedit kelas.
-5. Buat kelas di `/admin/kelas` dan paket di `/admin/paket`, atau impor 10 materi via `npm run import:materi` (lihat bagian Materi Bawaan).
+5. Buat kelas di `/admin/kelas` dan paket di `/admin/paket`, atau impor 10 materi via `npm run import:materi` (lihat bagian Menambahkan 10 Kelas untuk Bahan Test).
 
 ## Prasyarat
 
@@ -135,14 +135,23 @@ Image Docker memiliki default `AUTO_DB_PUSH=false`, `AUTO_SEED=false`, dan `ALLO
 
 Pada branch `main`, seed hanya membuat akun `SUPER_ADMIN` dari `ADMIN_DEFAULT_NAME`, `ADMIN_DEFAULT_EMAIL`, dan `ADMIN_DEFAULT_PASSWORD`; tidak ada siswa demo, kelas, paket, rekening dummy, sertifikat, maupun template sertifikat bawaan. Versi dengan data contoh (siswa demo `siswa.demo@example.com`, 5 kelas contoh, 1 paket bundling, dan aset `prisma/seed-assets/`) tersimpan di branch `demo/with-sample-courses`.
 
-## Materi Bawaan: Versi Lite vs Complete
+## Menambahkan 10 Kelas untuk Bahan Test
 
-Repo ini menyediakan dua versi distribusi dari codebase yang sama. Materi bawaan 10 kelas tidak disimpan di riwayat Git karena ukurannya ±4,0 GB, melebihi batas single push Git 2 GiB, sehingga dibagikan sebagai aset GitHub Release.
+Branch `main` adalah **versi kosongan**: fresh clone dengan `cp .env.example .env` lalu `docker compose up -d --build` langsung jalan tanpa mengedit `.env`, dan hanya membuat 1 akun `SUPER_ADMIN`. Pada kondisi awal ini jumlah kelas, paket, sertifikat, template sertifikat, rekening dummy, dan siswa demo semuanya `0`.
+
+Untuk mencoba aplikasi dengan data uji, tersedia dua opsi:
+
+- **Opsi A (Direkomendasikan, 10 kelas lengkap ±4,0 GB via Release Complete):** impor 380 video `.mp4`, 92 `slide-bab-XX.pdf`, dan 92 `kuis.json` (460 soal) ke database lokal memakai `scripts/import-materi.ts`.
+- **Opsi B (Ringan, 5 kelas demo bawaan tanpa unduh 4 GB):** gunakan branch `demo/with-sample-courses` yang menyimpan seed demo lama. Branch `main` tetap kosongan dan tidak membuat data demo.
+
+### Profil Rilis: Lite vs Complete
+
+Materi bawaan 10 kelas tidak disimpan di riwayat Git karena ukurannya ±4,0 GB, melebihi batas single push Git 2 GiB, sehingga dibagikan sebagai aset GitHub Release.
 
 | Versi | Sumber | Isi |
 |---|---|---|
-| `v1.0-lite` | Branch `main` / release `v1.0-lite` | Source LMS bersih tanpa materi bawaan, cocok untuk instalasi ringan atau kustom. |
-| `v1.0-complete` | Release `v1.0-complete` | Source LMS + 10 arsip ZIP materi (`materi-*.zip`, ±4,0 GB) sebagai aset GitHub Release. |
+| `v1.0-lite` | Branch `main` / release [`v1.0-lite`](https://github.com/salimrama/programmer-zaman-purba-lms/releases/tag/v1.0-lite) | Source LMS bersih tanpa materi bawaan, cocok untuk mulai dari 0 atau kustom. |
+| `v1.0-complete` | Release [`v1.0-complete`](https://github.com/salimrama/programmer-zaman-purba-lms/releases/tag/v1.0-complete) | Source LMS + 10 arsip ZIP materi (`materi-*.zip`, ±4,0 GB) sebagai aset GitHub Release. |
 
 Isi 10 arsip materi:
 
@@ -161,7 +170,7 @@ Isi 10 arsip materi:
 
 Total isi seluruh arsip: **380 video `.mp4`**, **92 `slide-bab-XX.pdf`**, dan **92 `kuis.json` (460 soal)** (±4,0 GB). Setiap folder kelas berisi subfolder `bab 1/`, `bab 2/`, dan seterusnya.
 
-### Langkah Memakai 10 Materi (Versi `v1.0-complete`)
+### Opsi A: Menambahkan 10 Kelas Lengkap (±4,0 GB) via Release `v1.0-complete`
 
 #### Langkah 1: Pastikan Docker berjalan dan image up-to-date
 
@@ -178,7 +187,7 @@ Jika container `app` sebelumnya dibangun dari commit lama sebelum skrip `scripts
 docker compose up -d --build
 ```
 
-#### Langkah 2: Unduh aset Release `v1.0-complete`
+#### Langkah 2: Unduh 10 arsip `materi-*.zip` dari Release `v1.0-complete`
 
 Buka halaman release [v1.0-complete](https://github.com/salimrama/programmer-zaman-purba-lms/releases/tag/v1.0-complete), lalu unduh kesepuluh file `materi-*.zip` ke folder `storage/import-materi/`. Alternatif lewat GitHub CLI:
 
@@ -190,7 +199,7 @@ gh release download v1.0-complete \
   --dir storage/import-materi
 ```
 
-#### Langkah 3: Ekstrak ke `storage/import-materi/`
+#### Langkah 3: Ekstrak langsung ke `storage/import-materi/`
 
 Linux / macOS / Git Bash:
 
@@ -252,8 +261,6 @@ docker compose exec app npm run import:materi -- --source /app/storage/<folder-m
 
 Mode `--dry-run` memvalidasi struktur folder, file video dan slide, durasi, jumlah halaman PDF, dan `kuis.json` tanpa menulis apa pun ke database atau `storage/`.
 
-> **Catatan tooling:** image Docker runner belum memasang `ffmpeg`/`ffprobe` (lihat `Dockerfile`). `scripts/import-materi.ts` mencoba `ffprobe` lebih dulu lalu otomatis memakai parser durasi MP4 `mvhd` bawaan untuk video `.mp4` standar, sehingga impor tetap dapat berjalan tanpa `ffmpeg`; pasang `ffmpeg`/`ffprobe` di container/host hanya bila membutuhkan probing tambahan.
-
 #### Langkah 5: Jalankan impor sebenarnya
 
 ```bash
@@ -266,16 +273,18 @@ Opsi folder kustom juga berlaku tanpa `--dry-run`:
 docker compose exec app npm run import:materi -- --source /app/storage/<folder-materi>
 ```
 
-Proses ini **idempoten**: kelas dengan `Course.slug` atau `certPrefix` yang sudah ada akan dilewati tanpa menimpa data lama. Setiap kelas dibuat dalam satu transaksi Prisma (kelas, bab, materi, dan kuis); jika transaksi gagal, file yang sudah disalin untuk kelas tersebut otomatis di-rollback atau dihapus. Kelas hasil impor dibuat dengan status **Draft** (`DRAFT`), `hasCertificateTemplate = false`, dan seluruh materi Bab 1 ditandai sebagai pratinjau gratis.
+Proses ini **idempoten**: kelas dengan `Course.slug` atau `certPrefix` yang sudah ada akan dilewati tanpa menimpa data lama. Setiap kelas dibuat dalam satu transaksi Prisma (kelas, bab, materi, dan kuis); jika transaksi gagal, file yang sudah disalin untuk kelas tersebut otomatis di-rollback atau dihapus. Kelas hasil impor dibuat dengan status **Draft** (`DRAFT`), harga awal `Rp139.000`, level `PEMULA`, `hasCertificateTemplate = false`, `certificateTemplateId = null`, serta seluruh materi pada Bab 1 (video, slide, dan kuis) ditandai `isFreePreview = true`; Bab 2 dan seterusnya `isFreePreview = false`.
 
-#### Langkah 6: Tinjau dan publikasikan di Panel Admin
+#### Langkah 6: Siapkan bahan test penuh di Panel Admin
 
 1. Masuk ke panel admin di `http://localhost:3000/admin/masuk` memakai `ADMIN_DEFAULT_EMAIL` dan `ADMIN_DEFAULT_PASSWORD` dari `.env`.
-2. Buka menu Kelas (`http://localhost:3000/admin/kelas`) lalu filter status **Draft** untuk meninjau bab, materi, kuis, deskripsi, dan harga kesepuluh kelas.
-3. Kelas hasil impor belum memiliki template sertifikat (`hasCertificateTemplate = false`), sehingga status **Terbit** (`PUBLISHED`) masih terkunci di form kelas. Hubungkan kelas ke template sertifikat terlebih dahulu melalui halaman edit kelas atau menu Sertifikat (`/admin/sertifikat`).
-4. Setelah template sertifikat terhubung dan isi kelas sudah sesuai, ubah status kelas menjadi **Terbit** lalu simpan. Kelas baru akan tampil di katalog publik.
-
-Detail teknis perilaku importer dan cara menjalankan importer dari host tersedia di [docs/MATERI.md](docs/MATERI.md).
+2. Buka menu Kelas (`http://localhost:3000/admin/kelas`) lalu filter status **Draft** untuk melihat kesepuluh kelas hasil impor.
+3. Jika ingin mengetes katalog publik dan alur siswa:
+   - Tinjau harga, deskripsi, bab, materi, kuis, dan cakupan *free preview* Bab 1 (semua materi Bab 1 gratis dipreview, Bab 2+ terkunci), lalu sesuaikan bila diperlukan.
+   - Buat **template sertifikat** di `/admin/sertifikat`, lalu pasangkan template ke kelas yang akan diterbitkan. Status **Terbit** (`PUBLISHED`) terkunci sampai kelas terhubung ke template; satu template dapat dipakai banyak kelas.
+   - Tambahkan **rekening bank aktif** di `/admin/rekening` jika ingin mengetes checkout dan verifikasi pembayaran transfer manual.
+   - Ubah status kelas yang sudah terhubung template menjadi **Terbit** (`PUBLISHED`) di `/admin/kelas`, lalu simpan. Kelas tampil di katalog publik `/kelas`.
+   - Buat akun siswa uji lewat `/daftar`, lalu buka Mailpit lokal `http://localhost:8025` untuk melihat email verifikasi/notifikasi. Verifikasi email sebelum login sebagai siswa.
 
 Setelah impor selesai dan diverifikasi, folder sumber sementara boleh dihapus untuk membebaskan ruang ±4,0 GB:
 
@@ -288,6 +297,25 @@ Di Windows PowerShell:
 ```powershell
 Remove-Item -Recurse -Force storage\import-materi
 ```
+
+### Opsi B: 5 Kelas Demo Bawaan (Tanpa Unduh ±4,0 GB)
+
+Jika tidak ingin mengunduh ±4,0 GB, gunakan branch `demo/with-sample-courses`:
+
+```bash
+git switch demo/with-sample-courses
+cp .env.example .env
+docker compose up -d --build
+```
+
+Branch tersebut menjalankan seed demo lama yang membuat 5 kelas contoh (Golang, React, JavaScript, HTML/CSS, SQL), 1 paket bundling, siswa demo, rekening dummy, dan aset contoh `prisma/seed-assets/` beserta template dasar. Branch `main` tetap kosongan; untuk kembali ke versi kosongan jalankan `git switch main`. Catatan: `tests/e2e/phase3.spec.ts` bergantung pada data/aset demo branch ini.
+
+### Catatan Tooling & Troubleshooting Singkat
+
+- Image Docker runner belum memasang `ffmpeg`/`ffprobe` (lihat `Dockerfile`). `scripts/import-materi.ts` mencoba `ffprobe` lebih dulu lalu otomatis memakai parser durasi MP4 `mvhd` bawaan untuk video `.mp4` standar, sehingga impor tetap dapat berjalan tanpa `ffmpeg`; pasang `ffmpeg`/`ffprobe` di container/host hanya bila membutuhkan probing tambahan.
+- Jika muncul `Folder sumber tidak ditemukan: /app/storage/import-materi`, pastikan 10 folder kelas berada langsung di `storage/import-materi/` (tidak bersarang ganda), atau jalankan importer dengan `--source /app/storage/<folder-materi>`.
+- Jika terjadi error izin file di Linux, jalankan `sudo chown -R 1000:1000 storage/import-materi`, lalu ulangi uji `--dry-run`.
+- Detail perilaku importer dan cara menjalankan importer dari host tersedia di [docs/MATERI.md](docs/MATERI.md).
 
 ## Perintah Harian Docker
 
@@ -468,7 +496,7 @@ Catatan:
 ## Troubleshooting
 
 - **`Folder sumber tidak ditemukan: /app/storage/import-materi` saat `npm run import:materi`**
-  Branch `main` tidak menyertakan materi/aset bawaan. Unduh dan ekstrak 10 arsip materi Release `v1.0-complete` ke `storage/import-materi/`, atau jalankan importer dengan `--source <folder>` (lihat bagian Materi Bawaan dan `docs/MATERI.md`). Aset demo 5 kelas hanya tersedia di branch `demo/with-sample-courses`.
+  Branch `main` tidak menyertakan materi/aset bawaan. Unduh dan ekstrak 10 arsip materi Release `v1.0-complete` ke `storage/import-materi/`, atau jalankan importer dengan `--source <folder>` (lihat bagian Menambahkan 10 Kelas untuk Bahan Test dan `docs/MATERI.md`). Aset demo 5 kelas hanya tersedia di branch `demo/with-sample-courses`.
 
 - **`P1001 Can't reach database server at db`**
   Perintah npm dijalankan di host memakai `.env` versi Docker (`db` tidak dapat di-resolve dari host). Untuk pengembangan tanpa Docker ganti `DATABASE_URL` ke `localhost:5432` dan sediakan PostgreSQL lokal; atau jalankan perintah di dalam container (`docker compose exec app ...`).
