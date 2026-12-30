@@ -27,6 +27,7 @@ function isLocalAuthUrl(value: string | undefined) {
 const DEV_DEFAULT_ADMIN_PASSWORD = "DevOnlyAdminPass2026!";
 const DEV_DEFAULT_AUTH_SECRET =
   "DEV_ONLY_CHANGE_IN_PRODUCTION_4f8a2c9e1b7d6a3f5c0e9b2d7a4f6c1e";
+const DEV_DEFAULT_POSTGRES_PASSWORD = "dev_only_postgres_password";
 const DEV_DEFAULT_MARKER_PATTERN = /DEV_ONLY_|CHANGE_IN_PRODUCTION|ganti-dengan|</i;
 
 const WEAK_ADMIN_PASSWORD_BLACKLIST = new Set(
@@ -161,6 +162,15 @@ async function main() {
     ) {
       throw new Error(
         "BETTER_AUTH_SECRET masih memakai nilai default .env.example, placeholder, atau kurang dari 32 karakter. Ganti dengan secret acak (openssl rand -base64 32) sebelum seeding produksi.",
+      );
+    }
+    const postgresPassword = process.env.POSTGRES_PASSWORD;
+    if (
+      postgresPassword &&
+      postgresPassword === DEV_DEFAULT_POSTGRES_PASSWORD
+    ) {
+      throw new Error(
+        "POSTGRES_PASSWORD masih memakai nilai default .env.example. Ganti POSTGRES_PASSWORD dan DATABASE_URL dengan kata sandi database yang kuat sebelum seeding produksi.",
       );
     }
   }

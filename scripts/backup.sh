@@ -102,6 +102,24 @@ compose() {
   docker compose -f "$COMPOSE_FILE" "$@"
 }
 
+wait_for_app_healthy() {
+  local attempts=0
+  local status=""
+
+  while (( attempts < 60 )); do
+    status="$(compose ps --format '{{.Service}}={{.State}}/{{.Health}}' 2>/dev/null || true)"
+    if printf '%s\n' "$status" | grep -qx 'app=running/healthy'; then
+      return 0
+    fi
+    attempts=$((attempts + 1))
+    sleep 2
+  done
+
+  echo "ERROR: Container app belum sehat setelah 120 detik pasca-restore." >&2
+  compose ps >&2 || true
+  return 1
+}
+
 validate_storage_archive() {
   local archive="$1"
   local members detail member line
@@ -292,6 +310,11 @@ do_restore() {
   echo "Memulihkan database dari $db_file ..."
   gunzip -c "$db_file" | compose exec -T db psql -v ON_ERROR_STOP=1 -U "$db_user" -d "$db_name" >/dev/null
 
+  local app_was_running="false"
+  if compose ps --status running --services 2>/dev/null | grep -qx "app"; then
+    app_was_running="true"
+  fi
+
   echo "Memasang folder storage hasil restore ..."
   local target_dir="$ROOT_DIR/storage"
   local previous_dir="$ROOT_DIR/.storage-restore-old-$$"
@@ -316,6 +339,21 @@ do_restore() {
 
   if [[ -e "$previous_dir" || -L "$previous_dir" ]]; then
     rm -rf -- "$previous_dir"
+  fi
+
+  if [[ "$app_was_running" == "true" ]]; then
+    echo "Me-restart container app agar bind mount storage/ membaca inode baru ..."
+    if ! compose restart app; then
+      echo "Gagal me-restart container app setelah restore. Jalankan manual: docker compose -f \"$COMPOSE_FILE\" restart app" >&2
+      exit 1
+    fi
+    if ! wait_for_app_healthy; then
+      echo "Restore database dan storage selesai, tetapi container app belum sehat. Periksa 'docker compose -f \"$COMPOSE_FILE\" ps' dan log app." >&2
+      exit 1
+    fi
+    echo "Container app sehat kembali setelah restart."
+  else
+    echo "Container app tidak sedang berjalan. Jalankan 'docker compose -f \"$COMPOSE_FILE\" up -d' agar storage hasil restore terbaca."
   fi
 
   echo "Restore selesai untuk timestamp $timestamp."
